@@ -1,0 +1,1200 @@
+// Reads a free-form description into a scene recipe: which flowers, which colors, where they live,
+// the sky and weather around them, any creatures keeping them company, and the feeling behind it all.
+// Deterministic, so a recipient's link regrows exactly what the sender saw.
+import type { CollageLayout } from "./collage.ts";
+import { bursts, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type Sky, type Style, type Surface, type Tie, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
+
+export const flowerKinds = ["rose", "peony", "tulip", "lotus", "sunflower", "daisy", "lily"] as const;
+export type FlowerKind = typeof flowerKinds[number];
+export const colorNames = ["red", "pink", "white", "lavender", "blue", "yellow", "orange"] as const;
+export type ColorName = typeof colorNames[number];
+/**
+ * spray: one plant whose stem branches into several blooms and buds. moonpond: one flower opening from a glowing bud on
+ * a dark mirror pond, fireflies rising from its heart, the sender's photos floating over little flowers around it.
+ */
+/** christmas: a Christmas gift on a snowy plate (`present` says which design), any flowers named nestled in the snow. */
+/**
+ * underwater: below the surface of clear, sunlit sea water, schools of fish swimming round. Any flowers named stand as a
+ * bouquet on the sand; with none, the fish are the gift. Nothing that lives on land comes down there (no cats, people,
+ * robots or gifts on the floor), and no weather.
+ */
+export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterfall" | "meadow" | "moonpond" | "photobouquet" | "conebouquet" | "conecup" | "flowerbox" | "heartbox" | "christmas" | "underwater";
+export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
+export type Shade = "deep" | "true" | "soft";
+export type { Burst, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, Weather, WrapPattern, WrapShape };
+/** The characters that come when named. the snowman is staged the way the robots are (the same creature kind, "robot"). */
+export type Robot = "WALL-E" | "EVE" | "Snowman";
+/**
+ * Where each named character stands, from the middle of their stage (x to the viewer's right, z toward the viewer),
+ * and the room each needs. One alone stands in the middle; two take the left and right places; all three stand in a
+ * row, WALL-E and EVE where they always meet and the snowman to EVE's right. Shared by the 3D cast, the arrangements that
+ * leave them a clearing, and the tests.
+ */
+export function castPlaces(cast: Robot[]): { who: Robot; x: number; z: number; r: number }[] {
+  const order: Robot[] = ["WALL-E", "EVE", "Snowman"], here = order.filter(r => cast.includes(r));
+  if (here.length === 1) return [{ who: here[0], x: 0, z: 0, r: 0.42 }];
+  const left = { x: -0.62, z: -0.12, r: 0.42 }, right = { x: 0.45, z: 0.1, r: 0.38 };
+  if (here.length === 2) return [{ who: here[0], ...left }, { who: here[1], ...right }];
+  // (the snowman a good step from EVE, so her arms, out to WALL-E, never brush his.)
+  return [{ who: "WALL-E", ...left }, { who: "EVE", ...right }, { who: "Snowman", x: 1.4, z: -0.06, r: 0.4 }];
+}
+/**
+ * The snowman on his own beside a vase, a box or a bouquet on its stand stands to one side of it (in front of glass he'd
+ * look as if he were inside it): how far from the cast's usual place. Null where he stands in the usual place.
+ */
+export function standAside(spec: Pick<FlowerSpec, "creatures" | "bare" | "setting">): { x: number; z: number } | null {
+  const cast = spec.creatures.filter(c => c.kind === "robot");
+  const aside: Setting[] = ["vase", "flowerbox", "heartbox", "bouquet", "photobouquet", "conebouquet", "conecup", "single", "spray"];
+  return cast.length === 1 && cast[0].species === "Snowman" && !spec.bare && aside.includes(spec.setting) ? { x: 0.52, z: -0.1 } : null;
+}
+/** Something one robot does, e.g. EVE flying. */
+export type RobotMove = { robot: Robot; move: Move };
+
+/**
+ * form: the flower's own head shape, when it only borrows `kind`'s stem and staging (a hydrangea on a peony's).
+ * color: the color the flower is by nature (a dahlia is red); colors: the ones the prompt gave it ("red and pink roses").
+ */
+export type FlowerEntry = { kind: FlowerKind; name: [string, string]; color?: ColorName; colors?: ColorName[]; form?: FlowerForm };
+/** tint: a color named right before the creature ("red butterfly"), which belongs to it rather than the flowers. */
+/** How big a character is asked to be: small, its usual medium, or large (as tall as the flowers, a bouquet's height). */
+export type CreatureSize = "small" | "medium" | "large";
+/** Characters a size can be said of: the cats and the blocky people. */
+export const sizedKinds: CreatureKind[] = ["cat", "blocky"];
+/** `feeling`: how a blocky person feels, said right beside them ("a shy blocky girl", "a blocky boy <3"): it shows on their face. */
+/** Together, for a blocky couple (or any two blocky people). */
+export type PairAct = "hands" | "hug" | "kiss" | "dance" | "propose";
+/** The words for each, most telling first: a proposal over a hug, a hug over a kiss, a kiss over a dance. */
+const pairWords: [PairAct, RegExp][] = [
+  ["propose", /\b(propos\w*|marry me|on one knee|engaged|engagement|asks? (her|him) to marry)\b/],
+  ["hug", /\b(hug|hugs|hugging|hugged|cuddl\w*|embrac\w*)\b/],
+  ["kiss", /\b(kiss|kisses|kissing|kissed|smooch\w*|peck on the cheek)\b/],
+  ["dance", /\b(danc\w*|waltz\w*|swaying together)\b/],
+  ["hands", /\b(holding hands|hold hands|holds hands|hand in hand|hand-in-hand|hands held)\b/],
+];
+
+export type Creature = { kind: CreatureKind; species: string; color: string; count: number; tint?: ColorName; size?: CreatureSize; feeling?: Move };
+
+export type FlowerSpec = {
+  flowers: FlowerEntry[];
+  kinds: FlowerKind[];
+  colors: ColorName[];
+  colorful: boolean;
+  shade: Shade;
+  setting: Setting;
+  count: number;
+  mood: Mood;
+  sky: Sky;
+  weather: Weather[];
+  effects: Effect[];
+  creatures: Creature[];
+  flowing: boolean;
+  seed: number;
+  /** Only characters were named (no place, no number): no arrangement is grown, the characters are the scene. */
+  bare?: boolean;
+  /** Which robot holds a single small flower. */
+  holder?: Robot;
+  /** Which of `flowers` that is, when it isn't the first ("pink tulips, WALL-E giving EVE a rose"). */
+  held?: number;
+  /**
+   * What the snowman holds, when it's more than one stem: "bunch" is a little hand-tied bouquet of `count` flowers, hugged in
+   * both arms ("the snowman holding a bouquet of red roses", "the snowman with seven tulips").
+   */
+  carry?: "bunch";
+  /** the snowman's own little snow cloud, snowing just on him ("his personal flurry", "the snowman in summer"). */
+  flurry?: true;
+  /** What the robots do, in the order the prompt says it. */
+  moves?: RobotMove[];
+  /** What two blocky people do together: hold hands, hug, kiss (on the cheek), slow dance, or he proposes on one knee. */
+  pair?: PairAct;
+  /** The bouquet's wrapping paper and ribbon, when the prompt colors them ("black wrapping", "gold ribbon"). */
+  wrap?: Trim;
+  ribbon?: Trim;
+  /**
+   * The paper's print or film ("pink gingham", "polka dot paper", "frosted wrap", "clear cellophane"). Its color is `wrap`
+   * (unnamed, the flowers' own); `wrapAccent` is a second color said with it ("navy and gold stripes"), white if none.
+   */
+  pattern?: WrapPattern;
+  wrapAccent?: Trim;
+  /**
+   * A hand-tied bouquet's shape: tall and slim, laid down on its side, the flared Korean wrap, diamond-folded sheets, a
+   * petite paper cone, or gathered paper with a skirt. Unset is the classic round, open bouquet.
+   */
+  wrapShape?: WrapShape;
+  /** Its paper carries on down over the stems below the tie (asked for, or part of the flared, diamond and gathered shapes). */
+  sleeve?: true;
+  /**
+   * Stood in a photo studio, against a plain wall that curves down into the floor, the way florists photograph a bouquet:
+   * asked for ("against a pink wall", "a pastel backdrop"), or whenever a hand-tied bouquet is dressed in one of the
+   * florist styles (a print, a film, a shape, a sleeve). `color`: the wall's color when said, else one that sets off the
+   * flowers. Only by day, in clear weather.
+   */
+  studio?: { color?: Trim };
+  /**
+   * A real place the flowers are set down in: a wooden table, a marble café table, the bed, a sunny window sill, a picnic
+   * blanket, the beach, a garden bench. A bouquet lies on it (one of the standing shapes stands), a vase stands on it.
+   * Only for a hand-tied bouquet or a vase.
+   */
+  surface?: Surface;
+  /** What fills between the flowers instead of baby's breath: only greenery, or eucalyptus. */
+  filler?: Filler;
+  /** How the bouquet is tied, when not with the usual satin bow: a ribbon with long trailing tails, or twine. */
+  tie?: Tie;
+  /**
+   * Gifts given with the flowers, in the order said, each in the color said with it ("pink macarons", "a white teddy
+   * bear"): a heart box of chocolates, chocolate strawberries, macarons, a teddy bear, candles, a love letter, a ring box,
+   * champagne for two, balloons, a cake, perfume. They stand on the floor in front of the flowers.
+   */
+  gifts?: { kind: GiftProp; color?: Trim }[];
+  /** The gift arrives in a box that pops open ("unboxing", "a surprise box"). Only when the prompt asks for it. */
+  unbox?: true;
+  /**
+   * The gift is a pop-up paper book ("in a pop-up book", "a paper diorama"): a little drawn paper room unfolds as it
+   * opens, the flowers and gifts standing in it. Not for flowers growing outdoors (a pond, a meadow, a waterfall).
+   */
+  popup?: true;
+  /**
+   * The pop-up book's room is real 3D furniture in mesh toon (a bed, a desk and chair, a plant, a lamp, a window with
+   * curtains, a shelf), a little cutaway dollhouse room, instead of a drawing ("a toon room", "a dollhouse", or the
+   * pop-up book said with mesh toon). Its flowers are drawn in clean mesh toon too.
+   */
+  room?: true;
+  /**
+   * The box's own colors, when said with it: "a red gift box" (red paper), "a black and gold surprise box" (black
+   * paper, gold ribbon), "a surprise box in lavender". A box with none dresses as the wrapping and ribbon, else the scene.
+   */
+  box?: { paper: Trim; ribbon?: Trim };
+  /** What bursts out as the gift appears ("an explosion of petals", "confetti"). A box always bursts with something. */
+  bursts?: Burst[];
+  /**
+   * Colors said for a burst ("an explosion of pink flower", "gold confetti", "a pink explosion"): they color what
+   * bursts, not the flowers. A burst with none uses the flowers' own colors (petals) or its usual mix.
+   */
+  burstTints?: { burst: Burst; name: string; hex: string }[];
+  /**
+   * The prompt talks about photos ("our photos", "a heart of photos"), and how to arrange them when it says. Only a gift
+   * with photos shows a collage; this just picks its layout.
+   */
+  collage?: { layout?: CollageLayout };
+  /** How the scene is drawn: "toon" is mesh toon, inked and cel-shaded. Unset is the usual lifelike look. */
+  style?: Style;
+  /**
+   * The Christmas gift's design (always set on the christmas setting). Its flowers are only the ones the prompt asks
+   * for: with none named, `count` is 0 and the present stands alone on its snowy plate.
+   */
+  present?: Present;
+  /** Under the sea: the color the fish were asked in ("pink fish"), else the blues and aquas they come in. */
+  fish?: ColorName;
+};
+
+/** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
+export type Trim = { name: string; hex: string; metallic: boolean };
+
+/** The held flower's color: as named, or a red rose by default. */
+export function heldColor(spec: FlowerSpec): ColorName {
+  if (spec.held) {
+    const entry = spec.flowers[spec.held];
+    return !entry.colors?.length && !entry.color && entry.kind === "rose" ? "red" : colorFor(spec, entry.kind, 0, entry);
+  }
+  const kind = spec.kinds[0];
+  const named = spec.colors.length > 0 || spec.colorful || Boolean(spec.flowers[0]?.color);
+  return !named && kind === "rose" ? "red" : colorFor(spec, kind, 0);
+}
+
+/** The color the scene dresses itself in (sky, tissue, ribbon): the first flower's. None for white flowers or a mixed bunch. */
+export function themeColor(spec: FlowerSpec): Exclude<ColorName, "white"> | undefined {
+  if (spec.colorful && !spec.colors.length) return undefined;
+  const color = colorFor(spec, spec.kinds[0], 0);
+  return color === "white" ? undefined : color;
+}
+
+export type Tone = { base: string; body: string; edge: string; vein: string; sheen: string };
+
+const numberWords: Record<string, number> = {
+  one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20, hundred: 99, pair: 2, couple: 2, few: 3, several: 5, many: 15,
+};
+// Numbers only count flowers: "two hearts" or "three birds" must not change how many roses grow.
+const countable = `(?:${[...flowerWords().sort((a, b) => b.length - a.length), "flowers?", "stems?", "blooms?", "buds?"].join("|")})`;
+const countPattern = new RegExp(`\\b(two dozen|half a dozen|a dozen|a pair of|a couple of|a few|\\d{1,3}|${Object.keys(numberWords).join("|")})\\b(?:\\s+[\\w'-]+){0,3}?\\s+${countable}\\b`);
+/** Words for a character's size. */
+const sizeWords: Record<string, CreatureSize> = {
+  tiny: "small", small: "small", little: "small", mini: "small", petite: "small", wee: "small", baby: "small",
+  medium: "medium", regular: "medium", normal: "medium", average: "medium", midsize: "medium", "mid-size": "medium", "mid-sized": "medium", "medium-sized": "medium",
+  big: "large", large: "large", giant: "large", huge: "large", tall: "large", jumbo: "large", oversized: "large", "life-size": "large", "life-sized": "large", "bouquet-sized": "large", "bouquet-size": "large", "flower-sized": "large", "full-size": "large", "full-sized": "large",
+};
+const sizeLabels: Record<CreatureSize, string> = { small: "small", medium: "medium", large: "big" };
+const pluralCreature: Record<CreatureKind, number> = { toad: 2, bird: 3, butterfly: 3, koi: 3, cat: 2, robot: 1, blocky: 2 };
+// The named characters, in the order they're always listed. "robots" or "robot couple" means WALL-E and EVE.
+const robotPair: Creature[] = [
+  { kind: "robot", species: "WALL-E", color: "#d9a521", count: 1 },
+  { kind: "robot", species: "EVE", color: "#f4f6f8", count: 1 },
+  { kind: "robot", species: "Snowman", color: "#f4f8fb", count: 1 },
+];
+
+export const occasionMoods: Record<string, Mood> = {
+  "I’m sorry": "apology", "I miss you": "longing", "Let’s celebrate": "joy", "A little encouragement": "gratitude", "Just because": "tender",
+  "I love you": "passion", "Thank you": "gratitude", "Happy birthday": "joy", "Happy anniversary": "passion", "Get well soon": "serene", "Good night": "serene",
+  "Happy monthsary": "passion", "Happy Valentine’s Day": "passion", "Happy Mother’s Day": "gratitude", "Happy Father’s Day": "gratitude", "Congratulations": "joy",
+  "Happy graduation": "joy", "Welcome, little one": "tender", "Happy wedding day": "joy", "Merry Christmas": "joy", "Happy New Year": "joy",
+  "Thinking of you": "serene", "Good luck": "gratitude", "Farewell": "longing",
+};
+const moodPriority: Mood[] = ["apology", "longing", "passion", "gratitude", "joy", "serene"];
+
+const defaultColor: Record<FlowerKind, ColorName> = {
+  rose: "pink", peony: "pink", tulip: "red", lotus: "pink", sunflower: "yellow", daisy: "white", lily: "white",
+};
+const accents: ColorName[] = ["pink", "yellow", "orange", "lavender", "white", "blue"];
+// The moonlit pond has one flower of its own; the little ones around it come with the photos, one for each.
+const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, underwater: 12 };
+const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 12], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [3, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], underwater: [1, 21] };
+const settingPriority: Setting[] = ["underwater", "christmas", "photobouquet", "conecup", "conebouquet", "heartbox", "flowerbox", "moonpond", "waterfall", "pond", "meadow", "spray", "single", "vase", "bouquet"];
+/** Words that may sit between a color and its flower without breaking the link: "pink and red roses", "a few soft white tulips". */
+const colorJoiners = new Set(["and", "or", "n", "a", "an", "few", "some", "little", "small", "big", "tiny", "bright", "pale", "light", "pastel", "fresh", "lovely", "beautiful", "pretty", "long", "stemmed", "garden", "wild"]);
+
+/** How each color word looks as paper or satin. Words not listed fall back to their flower color's tone. */
+const trimHex: Record<string, string> = {
+  black: "#1d1c1f", "jet black": "#141316", onyx: "#18171a", ebony: "#221e1c", noir: "#151416",
+  gray: "#8a8d93", grey: "#8a8d93", charcoal: "#3b3d42", slate: "#5d6572", graphite: "#45474c", smoke: "#9a9ea6", smoky: "#9a9ea6",
+  brown: "#7a5232", kraft: "#b48c5e", chocolate: "#4e3122", mocha: "#7b5a45", coffee: "#6f4e37", caramel: "#b07a3e", tan: "#c9a77c",
+  beige: "#dccbb0", nude: "#e3c3ac", taupe: "#8f7f73", sand: "#d8c39d", latte: "#c8a98a",
+  green: "#4f7d4a", emerald: "#2f7a55", sage: "#9cae8c", mint: "#b9e3cc", olive: "#727a3c", "forest green": "#2d4f32", jade: "#3f9b7a", pistachio: "#b7cf8f",
+  gold: "#c9a24a", golden: "#c9a24a", silver: "#b9bdc4", "rose gold": "#d4a08f", champagne: "#e8d6b3", copper: "#b5693c",
+  navy: "#1d3765", "midnight blue": "#1b2a4d", burgundy: "#6e1424", wine: "#6e1a2c", maroon: "#6a1626", plum: "#5b2f53",
+  white: "#fbfbf8", ivory: "#f3efe6", cream: "#efe6d2", pearl: "#f1eee8", "snow white": "#ffffff",
+  red: "#b3202d", crimson: "#9e1830", scarlet: "#c42430", pink: "#ef9db0", blush: "#f2c7cf", "baby pink": "#f6cfd8", "dusty pink": "#d9a3ad",
+  "hot pink": "#e2457f", fuchsia: "#c8337a", magenta: "#b8327a", blue: "#4f78c4", "baby blue": "#bcd5ef", "sky blue": "#9cc5ea",
+  "powder blue": "#c3d7ec", teal: "#2e7f86", turquoise: "#3fb8b0", lavender: "#c9b7e2", lilac: "#c8a9d9", purple: "#6c4a9a", violet: "#7d55b0",
+  yellow: "#f2cf55", lemon: "#f4e27a", orange: "#ec8a48", peach: "#f6bb98", coral: "#ee7f6c",
+};
+const metallicTrims = new Set(["gold", "golden", "silver", "rose gold", "champagne", "copper"]);
+
+function trimOf(word: string, concept: { group: string; id?: string }, shade?: string): Trim {
+  let hex = trimHex[word] ?? (concept.group === "color" ? tones[concept.id as ColorName].body : "#8a8d93");
+  if (shade === "deep") hex = mix(hex, "#14090c", 0.3);
+  if (shade === "soft") hex = mix(hex, "#ffffff", 0.4);
+  return { name: word, hex, metallic: metallicTrims.has(word) };
+}
+
+function hash(text: string) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
+  const text = ` ${prompt.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ")} `;
+  const matches = readConcepts(prompt);
+
+  const flowers: FlowerEntry[] = [];
+  const colors: ColorName[] = [], weather = new Set<Weather>(), effects = new Set<Effect>(), settings = new Set<Setting>(), moods = new Set<Mood>();
+  const creatures = new Map<string, Creature>();
+  let colorful = false, deep = false, soft = false, flowing = false;
+  let sky: Sky | undefined, impliedSky: Sky | undefined;
+
+  const tokens = tokenize(prompt), breaks = commaBreaks(prompt);
+  /** Whether the words from token `from` up to `to` read on as one phrase: no comma, and no "with" or "and" between. */
+  const readsOn = (from: number, to: number) => !tokens.slice(from, to).some(t => t === "with" || t === "and") && ![...breaks].some(b => b > from && b <= to);
+  const numberAt = (i: number) => {
+    // (Never across "with" or "and": "a blocky couple with koi" isn't a couple of koi.)
+    for (const t of tokens[i - 1] === "with" || tokens[i - 1] === "and" ? [] : [tokens[i - 1], tokens[i - 2]]) {
+      if (t && /^\d{1,2}$/.test(t)) return Number(t);
+      if (t && numberWords[t] && t !== "many") return numberWords[t];
+    }
+    return undefined;
+  };
+  /**
+   * A size said with a character: right before it ("a big cat", "two tiny blocky knights", "a medium sized kitten"), or
+   * after it as the flowers' size ("a blocky boy as tall as the bouquet", "a cat the same size as the flowers").
+   */
+  const sizeAt = (at: number, length: number): CreatureSize | undefined => {
+    for (let k = 1; k <= 4; k++) {
+      const t = tokens[at - k];
+      if (!t || t === "with" || t === "and" || [...breaks].some(b => b > at - k && b <= at)) break;
+      if ((t === "size" || t === "sized") && ["life", "bouquet", "flower", "flowers", "full"].includes(tokens[at - k - 1] ?? "")) return "large";
+      if (sizeWords[t]) return sizeWords[t];
+    }
+    return sizedAfter(at, length) ? "large" : undefined;
+  };
+  /** How many words after a character say it's the flowers' size ("as tall as the bouquet"), or 0. */
+  const sizedAfter = (at: number, length: number) => {
+    const after = tokens.slice(at + length, at + length + 7).join(" ");
+    const said = /^(?:that is |who is |is )?(?:as (?:big|tall|large|high) as|(?:the )?same (?:size|height) as)(?: the| their| those| these)? (?:bouquet|flowers?|vase|roses?)(?![a-z])|^(?:bouquet|flower)[- ]sized?(?![a-z])/.exec(after);
+    return said ? said[0].split(" ").length : 0;
+  };
+  // A color word right before a creature ("red butterfly", "deep blue bird") describes that creature, not the flowers.
+  const owned = new Map<number, ColorName>(); // match index of the creature → its color
+  const claimed = new Set<number>();          // match indexes of color words used that way
+  matches.forEach((m, i) => {
+    if (m.concept.group !== "creature" || m.concept.kind === "robot") return;
+    for (let j = i - 1; j >= 0 && m.at - matches[j].at <= 3; j--) {
+      const prev = matches[j].concept;
+      // ("pink gingham with butterflies", "champagne, butterflies": the color is the paper's, or the drink.)
+      if (!readsOn(matches[j].at + matches[j].text.split(" ").length, m.at)) break;
+      if (prev.group === "shade" || (prev.group === "wrapping" && prev.part === "pattern")) continue; // "an orange striped cat"
+      if (prev.group === "color") { owned.set(i, prev.id); claimed.add(j); }
+      break;
+    }
+  });
+  // The bouquet a character is sized against ("a blocky boy as tall as the bouquet") is that comparison, not a place asked for.
+  matches.forEach((m, i) => {
+    if (m.concept.group !== "creature") return;
+    const length = m.text.split(" ").length, reach = sizedAfter(m.at, length);
+    if (reach) matches.forEach((x, j) => { if (j > i && x.at >= m.at + length && x.at < m.at + length + reach && x.concept.group === "setting") claimed.add(j); });
+  });
+  // A color right before the wrapping or ribbon ("black wrapping", "deep red ribbon"), or just after it ("ribbon in
+  // gold"), colors that instead of the flowers.
+  const trims: { wrap?: Trim; ribbon?: Trim; backdrop?: Trim } = {};
+  /** Colors the wrap or ribbon (or the studio wall) named at `i` from the color before it (or, `after`, just after it), if `allow`ed. */
+  const dress = (i: number, id: "wrap" | "ribbon" | "backdrop", allow: (j: number) => boolean = () => true, after = true) => {
+    const m = matches[i];
+    const take = (j: number, shadeAt?: number) => {
+      // A shade right before the color belongs to it too: "soft pink tissue", "deep red bow".
+      if (shadeAt === undefined && matches[j - 1]?.concept.group === "shade" && matches[j].at - matches[j - 1].at === 1) shadeAt = j - 1;
+      claimed.add(j);
+      if (shadeAt !== undefined) claimed.add(shadeAt);
+      const shade = shadeAt !== undefined ? matches[shadeAt] : undefined;
+      const trim = trimOf(matches[j].text, matches[j].concept as { group: string; id?: string }, shade?.concept.group === "shade" ? shade.concept.id : undefined);
+      trims[id] = shade ? { ...trim, name: `${shade.text} ${trim.name}` } : trim;
+    };
+    let shadeAt: number | undefined;
+    for (let j = i - 1; j >= 0 && m.at - matches[j].at <= 3; j--) {
+      const prev = matches[j].concept;
+      if (prev.group === "shade") { shadeAt ??= j; continue; }
+      if (prev.group === "wrapping") continue; // "pink gingham wrap", "a gold long ribbon": the print is the paper's
+      if ((prev.group === "color" || prev.group === "hue") && !claimed.has(j) && allow(j)) take(j, shadeAt);
+      break;
+    }
+    const next = matches[i + 1];
+    if (after && !trims[id] && next && (next.concept.group === "color" || next.concept.group === "hue") && next.at - m.at === 2 && ["in", "of", "colored", "coloured"].includes(tokens[m.at + 1])) take(i + 1);
+    // Kraft paper is a color in itself.
+    if (!trims[id] && id === "wrap" && m.text.includes("kraft")) trims.wrap = { ...trimOf("kraft", { group: "hue" }), name: "kraft" };
+  };
+  // A print is the paper, and twine (or a long ribbon) the ribbon: a color said with one dresses it. A print said with two
+  // colors takes both ("red and white gingham", "navy and gold stripes"): the first that isn't white is the paper's own,
+  // the other, if it isn't white, its second color.
+  let wrapAccent: Trim | undefined;
+  const giftColors = new Map<number, Trim>();
+  const printColors = (i: number) => {
+    const run: number[] = [];
+    let start = matches[i].at;
+    for (let j = i - 1; j >= 0 && !claimed.has(j); j--) {
+      const prev = matches[j];
+      if (!["color", "hue", "shade"].includes(prev.concept.group)) break;
+      if (!tokens.slice(prev.at + prev.text.split(" ").length, start).every(t => colorJoiners.has(t))) break;
+      if (prev.concept.group !== "shade") run.unshift(j);
+      start = prev.at;
+    }
+    if (run.length < 2) return false;
+    const trimAt = (j: number) => {
+      const shade = matches[j - 1]?.concept.group === "shade" && matches[j].at - matches[j - 1].at === 1 ? matches[j - 1] : undefined;
+      const trim = trimOf(matches[j].text, matches[j].concept as { group: string; id?: string }, shade?.concept.group === "shade" ? shade.concept.id : undefined);
+      if (shade) claimed.add(j - 1);
+      claimed.add(j);
+      return shade ? { ...trim, name: `${shade.text} ${trim.name}` } : trim;
+    };
+    const said = run.slice(0, 2).map(trimAt);
+    run.slice(2).forEach(j => claimed.add(j));
+    const white = (t: Trim) => /\b(white|ivory|cream|snow white|pearl)$/.test(t.name);
+    const own = said.find(t => !white(t)) ?? said[0], other = said.find(t => t !== own);
+    trims.wrap = { ...own, name: said.map(t => t.name).join(" & ") };
+    if (other && !white(other)) wrapAccent = other;
+    return true;
+  };
+  // "Champagne" on its own, describing nothing after it, is the drink ("roses with champagne"); before a flower or a
+  // ribbon it's a color ("champagne roses").
+  let bubbly = false;
+  matches.forEach((m, i) => {
+    if (m.concept.group !== "color" || m.text !== "champagne" || claimed.has(i)) return;
+    const next = matches[i + 1];
+    // (A place said with its preposition, "champagne in a glass vase", isn't one champagne colors.)
+    const placeSaid = next?.concept.group === "setting" && /^(in|on|at|by|beneath|under|inside|over)(?![a-z])/.test(next.text);
+    if (next && next.at === m.at + 1 && !breaks.has(next.at) && !placeSaid && ["flower", "accessory", "wrapping", "keepsake", "creature", "setting", "hue", "present"].includes(next.concept.group)) return;
+    claimed.add(i); bubbly = true;
+  });
+  matches.forEach((m, i) => {
+    const c = m.concept;
+    if (c.group === "accessory") dress(i, c.id);
+    else if (c.group === "wrapping" && c.part === "pattern") { if (!trims.wrap && !printColors(i)) dress(i, "wrap"); }
+    else if (c.group === "wrapping" && c.part === "tie") dress(i, "ribbon");
+    else if (c.group === "wrapping" && c.part === "backdrop") dress(i, "backdrop");
+    else if (c.group === "keepsake") {
+      // A color right before a gift is the gift's own ("pink macarons", "a white teddy bear", "red heart balloons").
+      for (let j = i - 1, start = m.at; j >= 0; j--) {
+        const prev = matches[j];
+        if (prev.at + prev.text.split(" ").length !== start) break; // (said right before it, nothing between)
+        start = prev.at;
+        if (prev.concept.group === "shade") continue;
+        if ((prev.concept.group === "color" || prev.concept.group === "hue") && !claimed.has(j)) {
+          claimed.add(j);
+          giftColors.set(i, trimOf(prev.text, prev.concept as { group: string; id?: string }));
+        }
+        break;
+      }
+    }
+  });
+  // "A blue bouquet with a red flower": the bouquet's own color is its wrapping when the flowers are given a color of
+  // their own (and a wrap-only color like black or kraft always is). A named wrapping wins.
+  matches.forEach((m, i) => {
+    // The same for the crafted styles: "a black hat box", "a pink photo bouquet" color the box or the sleeve.
+    const crafted = m.concept.group === "setting" && ["photobouquet", "conebouquet", "conecup", "flowerbox", "heartbox"].includes(m.concept.id ?? "");
+    if (trims.wrap || m.concept.group !== "setting" || (!crafted && (m.concept.id !== "bouquet" || !/^bouquets?$/.test(m.text)))) return;
+    dress(i, "wrap", j => matches[j].concept.group === "hue" || matches.some((x, k) => k !== j && x.concept.group === "color" && !claimed.has(k)), false);
+  });
+  // A Christmas gift's own colors, said right before it: "a green snowflake gift" (green paper), "a red and gold
+  // christmas gift" (red paper, gold ribbon). They dress the present, never the flowers.
+  const design = matches.find(m => m.concept.group === "present" && m.concept.id)?.concept as { id?: Present } | undefined;
+  const wrapped = wrappedPresents.includes(design?.id ?? "snowflake");
+  matches.forEach((m, i) => {
+    if (m.concept.group !== "present" || trims.wrap || !wrapped) return;
+    const before: number[] = [];
+    let start = m.at;
+    for (let j = i - 1; j >= 0 && !claimed.has(j); j--) {
+      const prev = matches[j];
+      if (!["color", "hue", "shade"].includes(prev.concept.group)) break;
+      if (!tokens.slice(prev.at + prev.text.split(" ").length, start).every(t => colorJoiners.has(t))) break;
+      if (prev.concept.group !== "shade") before.unshift(j);
+      start = prev.at;
+    }
+    before.slice(0, 2).forEach((j, k) => {
+      const shade = matches[j - 1]?.concept.group === "shade" && matches[j].at - matches[j - 1].at === 1 ? matches[j - 1] : undefined;
+      const trim = trimOf(matches[j].text, matches[j].concept as { group: string; id?: string }, shade?.concept.group === "shade" ? shade.concept.id : undefined);
+      const named = shade ? { ...trim, name: `${shade.text} ${trim.name}` } : trim;
+      if (k === 0) trims.wrap = named; else trims.ribbon ??= named;
+      claimed.add(j);
+      if (shade) claimed.add(j - 1);
+    });
+  });
+  // A color said right before a flower belongs to that flower: "red lotus and violet peonies" grows red lotuses and
+  // violet peonies, not both in both colors. Only joining words may sit in between ("pink and white roses"), so the
+  // pink of "pink cauliflower and red lotus" reaches no flower at all.
+  const boundTo = (i: number) => {
+    const bound: ColorName[] = [];
+    let start = matches[i].at;
+    for (let j = i - 1; j >= 0 && !claimed.has(j); j--) {
+      const prev = matches[j];
+      if (!tokens.slice(prev.at + prev.text.split(" ").length, start).every(t => colorJoiners.has(t))) break;
+      if (prev.concept.group === "color") { if (!bound.includes(prev.concept.id)) bound.unshift(prev.concept.id); }
+      else if (prev.concept.group !== "shade") break;
+      start = prev.at;
+    }
+    return bound;
+  };
+  // What bursts out: a burst word's own kind ("confetti", "a burst of hearts"), else the next thing named after it ("an
+  // explosion of cherry blossoms" bursts petals, "bursting with little hearts" hearts), else the flowers' own petals. An
+  // effect carried by a burst ("an explosion of falling petals") bursts once instead of floating the whole time.
+  // Colors said with a burst belong to it, not to the flowers: "a pink explosion", "an explosion of pink flower", "gold
+  // confetti", "a shower of red hearts". A color right before a flower still colors that flower ("an explosion of pink
+  // peonies" grows pink peonies, and they burst pink).
+  let lightString = false;
+  const burstKinds = new Set<Burst>();
+  const tints: { burst: Burst; name: string; hex: string }[] = [];
+  /** The color words (and shades) that run straight up to match `i` from before it, with only joining words between. */
+  const colorsBefore = (i: number) => {
+    const found: number[] = [];
+    let start = matches[i].at;
+    for (let j = i - 1; j >= 0 && !claimed.has(j); j--) {
+      const prev = matches[j];
+      if (prev.concept.group !== "color" && prev.concept.group !== "shade") break;
+      if (!tokens.slice(prev.at + prev.text.split(" ").length, start).every(t => colorJoiners.has(t))) break;
+      found.unshift(j); start = prev.at;
+    }
+    return found;
+  };
+  // The box's own colors: said right before it ("a red gift box", "a black and gold surprise box", "a pink surprise")
+  // or right after it ("a gift box in navy", "a box colored lilac"). The first is its paper, a second its ribbon.
+  // They color the box, not the flowers: "unboxing a lavender box of sunflowers" still grows yellow sunflowers.
+  // Colors written together with nothing between ("mint green", "navy blue") are one color, named in full and shown
+  // as the first word says; "red and gold" are two.
+  const box: Trim[] = [];
+  const dressBox = (said: number[]) => {
+    const groups: number[][] = [];
+    for (const j of said) {
+      const last = groups.at(-1)?.at(-1);
+      if (last !== undefined && matches[last].at + matches[last].text.split(" ").length === matches[j].at) groups.at(-1)!.push(j);
+      else groups.push([j]);
+    }
+    for (const group of groups.slice(0, 2)) {
+      const j = group[0];
+      const shade = matches[j - 1]?.concept.group === "shade" && matches[j].at - matches[j - 1].at === 1 ? matches[j - 1] : undefined;
+      const trim = trimOf(matches[j].text, matches[j].concept as { group: string; id?: string }, shade?.concept.group === "shade" ? shade.concept.id : undefined);
+      const name = [shade?.text, ...group.map(k => matches[k].text)].filter(Boolean).join(" ");
+      box.push({ ...trim, name });
+    }
+    for (const j of said) { claimed.add(j); if (matches[j - 1]?.concept.group === "shade") claimed.add(j - 1); }
+  };
+  const isTint = (j: number) => matches[j] && !claimed.has(j) && (matches[j].concept.group === "color" || matches[j].concept.group === "hue");
+  matches.forEach((m, i) => {
+    if (box.length || m.concept.group !== "unbox" || /^(unbox|open)/.test(m.text)) return; // "unboxing" is the act, not the box
+    const before: number[] = [];
+    let start = m.at;
+    for (let j = i - 1; j >= 0 && !claimed.has(j); j--) {
+      const prev = matches[j];
+      if (!["color", "hue", "shade"].includes(prev.concept.group)) break;
+      if (!tokens.slice(prev.at + prev.text.split(" ").length, start).every(t => colorJoiners.has(t))) break;
+      if (prev.concept.group !== "shade") before.unshift(j);
+      start = prev.at;
+    }
+    if (before.length) { dressBox(before); return; }
+    const end = m.at + m.text.split(" ").length;
+    if (!["in", "colored", "coloured"].includes(tokens[end])) return;
+    // "a gift box in red and gold": the colors straight after, with only joining words between.
+    const after: number[] = [];
+    let j = i + 1, from = end + 1;
+    while (j < matches.length) {
+      if (matches[j].concept.group === "shade") { j++; continue; }
+      if (!isTint(j) || !tokens.slice(from, matches[j].at).every(t => colorJoiners.has(t) || t === "shade" || t === "shades")) break;
+      // A color that runs into a flower is the flower's: "a box in pink roses" isn't a pink box.
+      if (matches[j + 1]?.concept.group === "flower" && matches[j + 1].at - matches[j].at <= 2) break;
+      after.push(j); from = matches[j].at + matches[j].text.split(" ").length; j++;
+    }
+    if (after.length) dressBox(after);
+  });
+  /** Gives the color words at these matches to a burst (a shade right before a color goes with it: "deep pink"). */
+  const tint = (burst: Burst, at: number[]) => {
+    for (const j of at) {
+      claimed.add(j);
+      if (matches[j].concept.group !== "color") continue;
+      const shade = matches[j - 1]?.concept.group === "shade" && matches[j].at - matches[j - 1].at === 1 ? matches[j - 1] : undefined;
+      const trim = trimOf(matches[j].text, matches[j].concept as { group: string; id?: string }, shade?.concept.group === "shade" ? shade.concept.id : undefined);
+      tints.push({ burst, name: shade ? `${shade.text} ${trim.name}` : trim.name, hex: trim.hex });
+    }
+  };
+  // Some flowers are named for their color (lavender, lilac, violet). Next to a burst, with other flowers named,
+  // "lavender flower" is the burst's color, as "lavender tulips" is the tulips' color.
+  const otherFlowers = (j: number) => matches.some((x, k) => k !== j && x.concept.group === "flower");
+  const colorNamed = (j: number) => {
+    const word = /^(\S+) flowers?$/.exec(matches[j].text)?.[1];
+    const color = word ? readConcepts(word).find(x => x.concept.group === "color")?.concept : undefined;
+    return color?.group === "color" && word ? trimOf(word, color) : undefined;
+  };
+  matches.forEach((m, i) => {
+    if (m.concept.group !== "burst") return;
+    const before = colorsBefore(i);
+    if (m.concept.id) { burstKinds.add(m.concept.id); tint(m.concept.id, before); return; }
+    const prev = matches[i - 1]; // "confetti explosion": the confetti already counts
+    if (prev && m.at - prev.at <= 2 && prev.concept.group === "burst" && prev.concept.id) return;
+    let kind: Burst | null = "petals";
+    const after: number[] = [];
+    let ownColors = false;
+    for (let j = i + 1; j < matches.length && matches[j].at - m.at <= 5; j++) {
+      const next = matches[j].concept;
+      if (next.group === "color" || next.group === "shade") { after.push(j); continue; }
+      if (next.group === "flower") {
+        const asColor = otherFlowers(j) ? colorNamed(j) : undefined;
+        if (asColor) { claimed.add(j); tints.push({ burst: "petals", name: asColor.name, hex: asColor.hex }); }
+        else ownColors = true; // "an explosion of pink peonies": pink is the peonies'
+        break;
+      }
+      if (next.group === "burst") { if (next.id) { tint(next.id, after); after.length = 0; kind = null; } break; } // "bursting with pink bubbles"
+      if (next.group === "effect" && next.id !== "fireflies") {
+        kind = next.id === "hearts" ? "hearts" : next.id === "petals" ? "petals" : "sparkles";
+        claimed.add(j);
+      }
+      break;
+    }
+    if (kind) { burstKinds.add(kind); tint(kind, before); if (!ownColors) tint(kind, after); }
+  });
+  // Fairy lights said with photos ("our photos on fairy lights") are the string the photos hang from, not fireflies.
+  matches.forEach((m, i) => {
+    const next = matches[i + 1];
+    if (m.concept.group !== "collage" || m.concept.id || !next || next.concept.group !== "effect" || next.concept.id !== "fireflies" || !/lights?$/.test(next.text)) return;
+    if (!tokens.slice(m.at + m.text.split(" ").length, next.at).every(t => ["on", "with", "and", "under", "in", "a", "the", "some"].includes(t))) return;
+    claimed.add(i + 1);
+    lightString = true;
+  });
+  let unbox = false, photos = false, flurry = false, popup = false, room = false;
+  let pattern: WrapPattern | undefined, wrapShape: WrapShape | undefined, filler: Filler | undefined, tie: Tie | undefined;
+  let sleeve = false, backdrop = false, surface: Surface | undefined;
+  const gifts: { kind: GiftProp; color?: Trim }[] = [];
+  const flowerPlaces = new Set<Setting>();
+  let style: Style | undefined;
+  let present: Present | undefined;
+  let layout: CollageLayout | undefined;
+  for (const [index, { concept, at, text: said }] of matches.entries()) {
+    if (claimed.has(index)) continue;
+    const implies = "implies" in concept ? concept.implies : undefined;
+    if (implies?.sky) impliedSky ??= implies.sky;
+    if (implies?.weather) weather.add(implies.weather);
+    if (implies?.effect) effects.add(implies.effect);
+    // (A place a flower brings with it, wildflowers' meadow, gives way to any other place said or implied: "wildflowers in
+    // kraft paper" is a bouquet.)
+    if (implies?.setting) (concept.group === "flower" ? flowerPlaces : settings).add(implies.setting);
+    switch (concept.group) {
+      case "flower": {
+        const bound = boundTo(index), existing = flowers.find(f => f.name[0] === concept.name[0]);
+        if (!existing) flowers.push({ kind: concept.kind, name: concept.name, color: concept.color, ...(bound.length ? { colors: bound } : {}), ...(concept.form ? { form: concept.form } : {}) });
+        else if (bound.length) existing.colors = [...new Set([...(existing.colors ?? []), ...bound])]; // "pink lotus and white lotus"
+        if (concept.mixed) colorful = true; // "wildflowers" are a mix of colors by nature
+        break;
+      }
+      case "color": if (!colors.includes(concept.id)) colors.push(concept.id); break;
+      case "shade": if (concept.id === "deep") deep = true; else soft = true; break;
+      case "colorful": colorful = true; break;
+      case "hue": case "accessory": break; // only ever color the wrapping or ribbon (handled above)
+      case "wrapping": {
+        if (concept.part === "pattern") pattern ??= concept.id;
+        // ("a cat lying down by the roses" is the cat lying down, not the bouquet)
+        else if (concept.part === "shape") {
+          // (After a comma it's a new phrase: "with a ginger cat, laid on its side" lays the bouquet down.)
+          const someoneElse = concept.id === "lying" && matches.slice(Math.max(0, index - 2), index).some(x => x.concept.group === "creature" && at - x.at <= 3 && readsOn(x.at + x.text.split(" ").length - 1, at));
+          if (!someoneElse) wrapShape ??= concept.id;
+          // ("lying on the table": a real table under it.)
+          if (!someoneElse && concept.id === "lying" && /table/.test(said)) surface ??= "table";
+        }
+        else if (concept.part === "filler") filler = filler === "eucalyptus" ? filler : concept.id;
+        else if (concept.part === "sleeve") sleeve = true;
+        else if (concept.part === "backdrop") backdrop ||= tokens[at + said.split(" ").length] !== "of"; // ("a wall of roses" is the roses)
+        else tie = tie === "twine" ? tie : concept.id;
+        break;
+      }
+      case "surface": surface ??= concept.id; break;
+      case "keepsake": {
+        // ("a ring of roses" is the roses; "ring" said once is one ring box.)
+        if (concept.id === "ring" && tokens[at + said.split(" ").length] === "of") break;
+        if (!gifts.some(g => g.kind === concept.id)) gifts.push({ kind: concept.id, ...(giftColors.has(index) ? { color: giftColors.get(index) } : {}) });
+        break;
+      }
+      case "setting": settings.add(concept.id); break;
+      case "sky": sky ??= concept.id; break;
+      case "weather": weather.add(concept.id); break;
+      case "effect": effects.add(concept.id); break;
+      case "creature": {
+        const plural = concept.species === "lovebird" ? 2 : said.endsWith("s") && !concept.species.endsWith("s") ? pluralCreature[concept.kind] : concept.kind === "koi" ? 3 : 1;
+        const count = Math.min(6, numberAt(at) ?? plural);
+        const tint = owned.get(index), key = `${concept.species}:${tint ?? ""}`;
+        const existing = creatures.get(key);
+        if (existing) existing.count = Math.max(existing.count, count);
+        const size = sizedKinds.includes(concept.kind) ? sizeAt(at, said.split(" ").length) : undefined;
+        if (existing && size && !existing.size) existing.size = size;
+        else if (!existing) creatures.set(key, { kind: concept.kind, species: concept.species, color: concept.color, count, ...(tint ? { tint } : {}), ...(size ? { size } : {}) });
+        break;
+      }
+      case "motion": flowing = true; break;
+      // A robot's feeling colors the gift's mood too: happy is joy, in love is wholehearted.
+      // (the snowman's own moves only color the mood when he's there to do them: see below.)
+      case "action": if (concept.id === "happy" || concept.id === "laugh") moods.add("joy"); else if (concept.id === "love") moods.add("passion"); break;
+      case "flurry": flurry = true; break;
+      case "hold": break; // read below, with who is holding
+      case "mood": moods.add(concept.id); break;
+      case "unbox": unbox = true; break;
+      case "popup": popup = true; if (concept.id === "room") room = true; break;
+      // (The first style said wins, except that plain "painted" gives way to a named medium or watercolor: "painted in oils",
+      // "painted in watercolor".)
+      case "style": if (!style || (style === "painted" && concept.id !== "toon")) style = concept.id; break;
+      case "present": if (concept.id) present ??= concept.id; break; // the first design named; the plain words add none
+      case "burst": break; // read above, with what each one carries
+      case "collage": photos = true; layout ??= concept.id; break;
+    }
+  }
+  if (!settings.size) flowerPlaces.forEach(place => settings.add(place));
+  if (bubbly && !gifts.some(g => g.kind === "champagne")) gifts.push({ kind: "champagne" });
+  // A ribbon said long ("a long gold ribbon", "trailing satin bows") trails long tails.
+  const ribbons = matches.filter(m => m.concept.group === "accessory" && m.concept.id === "ribbon");
+  const trailing = ["long", "trailing", "flowing", "cascading", "streaming", "dangling"];
+  if (!tie && ribbons.some(m => tokens.slice(Math.max(0, m.at - 3), m.at).some(t => trailing.includes(t)))) tie = "long";
+  // Kraft paper is tied with twine, as florists do, unless a ribbon or a bow is asked for.
+  if (!tie && !ribbons.length && trims.wrap?.name === "kraft") tie = "twine";
+  // A box always opens with something bursting out of it: the flowers' own petals, unless the prompt says what.
+  if (unbox && !burstKinds.size) burstKinds.add("petals");
+
+  // "A bouquet of lavender", "lilac at sunset": with no flower named, a color that is also a flower's name is that
+  // flower (in its own color). "Lavender tulips" keeps lavender a color, since tulips are named.
+  if (!flowers.length && !settings.has("underwater")) for (const [index, m] of matches.entries()) {
+    if (claimed.has(index) || m.concept.group !== "color") continue;
+    const named = readConcepts(`${m.text} flowers`).find(x => x.concept.group === "flower")?.concept;
+    if (named?.group === "flower") { flowers.push({ kind: named.kind, name: named.name, color: named.color, ...(named.form ? { form: named.form } : {}) }); break; }
+  }
+
+  let count: number | undefined;
+  // ("A blocky couple with red roses" is the two of them, not a couple of roses.)
+  const counted = text.replace(/\b(blocky|pixel|block|voxel|robot) (couple|pair)\b/g, "$1 lovers").match(countPattern);
+  if (counted) {
+    const word = counted[1];
+    count = word === "two dozen" ? 24 : word === "half a dozen" ? 6 : word === "a dozen" ? 12 : word === "a pair of" || word === "a couple of" ? 2
+      : word === "a few" ? 3 : /^\d+$/.test(word) ? Number(word) : numberWords[word];
+  }
+
+  let setting = settingPriority.find(s => settings.has(s));
+  if (!setting && count === 1) setting = "single";
+  if (setting === "single" && settings.has("pond")) setting = "pond";
+  // "A single rose in a glass vase" is one stem in a vase, not a stem on its own little island.
+  if (setting === "single" && settings.has("vase")) setting = "vase";
+  // "Three daisies on a single stem" is one branching plant, not one flower.
+  if (setting === "single" && count !== undefined && count > 1) setting = "spray";
+  // Small flowers (cherry blossom, jasmine, forget-me-nots) never grow one to a long stalk: "a single" one is a sprig.
+  if (setting === "single" && (flowers[0]?.form === "blossom" || flowers[0]?.form === "twig")) { setting = "spray"; count = undefined; }
+  if (!setting) setting = flowers.length && flowers.every(f => f.kind === "lotus") ? "pond" : "bouquet";
+  // A koi or a toad needs water nearby; give them a pond unless the prompt placed them elsewhere.
+  if (!settings.size && [...creatures.values()].some(c => c.kind === "koi")) setting = "pond";
+  // WALL-E and EVE (or a cat) can't stand on the moonlit pond's water, and a gift box has nowhere to land on it: with
+  // either asked for, it's the classic pond (at night), so nothing named goes missing.
+  if (setting === "moonpond" && (unbox || [...creatures.values()].some(c => c.kind === "robot" || c.kind === "cat" || c.kind === "blocky"))) setting = "pond";
+  // In a pop-up book the moonlit pond opens as the book's own pond room, by night.
+  if (setting === "moonpond" && popup) setting = "pond";
+  // Under the sea there are only the fish (and any flowers): nothing from dry land comes down (no cats, people, robots,
+  // birds or butterflies, no gifts on the floor), no weather, no fireflies, and it is its own place (no box, no book).
+  // A color said with the fish ("pink fish"), or said with no flower named, is the fish's.
+  const fishColor = setting === "underwater" ? [...creatures.values()].find(c => c.kind === "koi")?.tint ?? (flowers.length ? undefined : colors[0]) : undefined;
+  if (setting === "underwater") {
+    creatures.clear(); weather.clear(); effects.delete("fireflies"); gifts.length = 0;
+    unbox = false; popup = false; room = false; surface = undefined;
+  }
+
+  // Robots appear exactly as named, WALL-E listed first.
+  const named = new Set([...creatures.values()].filter(c => c.kind === "robot").flatMap(c => c.species === "pair" ? ["WALL-E", "EVE"] : [c.species]));
+  // Koi only live in water: in a vase, a bouquet or a meadow there is none for them, so they aren't promised either.
+  const watery = setting === "pond" || setting === "waterfall"; // (koi would swim unseen under the moonlit pond's mirror)
+  const company = [...robotPair.filter(r => named.has(r.species)), ...[...creatures.values()].filter(c => c.kind !== "robot" && (c.kind !== "koi" || watery))];
+  // With robots named and no place, number or koi (koi need a pond) asked for, the robots are the whole scene and any flower named is
+  // the one in a hand: WALL-E always holds one (a red rose unless told otherwise); EVE alone only holds a named one.
+  // A gift box always holds flowers, so robots named with one stand beside it rather than being the whole scene.
+  const koiHere = [...creatures.values()].some(c => c.kind === "koi");
+  const told = matches.some(m => m.concept.group === "hold"); // "EVE holding a flower"
+  // the snowman has hands for more (WALL-E, when he's there, brings the flower himself):
+  //  - a little bouquet hugged in both arms, when the prompt asks for a plain bouquet or a number of flowers and no
+  //    other place ("the snowman with a bouquet of red roses", "the snowman holding seven tulips");
+  //  - one stem, "a single" one included ("the snowman holding a single sunflower"), or whatever he's told to hold, give or
+  //    smell (in a vase's or a meadow's flowers he'd have to climb to reach one, so he's handed his own);
+  //  - and with a gift box, told to hold or give, he's the surprise inside it, flowers in hand.
+  const snowman = named.has("Snowman"), hands = snowman && !named.has("WALL-E");
+  const offered = told || matches.some(m => m.concept.group === "action" && (m.concept.id === "give" || m.concept.id === "sniff"));
+  const onlyBouquet = settings.size > 0 && [...settings].every(s => s === "bouquet");
+  // A place, a gift or a pop-up book asked for is a scene the characters join, never one they replace ("tulips in a pop-up
+  // book with paper cranes, WALL-E giving EVE a rose"); wrapping asked for is a bouquet: in the snowman's arms, or one
+  // WALL-E and EVE stand beside.
+  const staged = !!surface || gifts.length > 0 || popup;
+  const dressed = !!(trims.wrap || trims.ribbon || pattern || wrapShape || sleeve || filler || tie || backdrop);
+  const bunch = hands && !koiHere && !staged && (onlyBouquet || (!settings.size && ((count ?? 0) > 1 || dressed))) && (!unbox || offered);
+  // (Another flower named besides the one in a hand, "lavender tulips, WALL-E giving EVE a rose", is a scene of its own
+  // that they join, not one they replace.)
+  const open = !staged && flowers.length <= 1 && (hands ? [...settings].every(s => s === "single") && (count ?? 1) === 1 : !settings.size && count === undefined && !dressed);
+  const bare = named.size > 0 && !koiHere && (bunch || (open && (!unbox || (hands && named.size === 1 && offered))));
+  const holder = named.has("WALL-E") ? "WALL-E" as const
+    : snowman && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Snowman" as const
+    : bare && (flowers.length || told) && named.has("EVE") ? "EVE" as const : undefined;
+  // The flower in that hand: the one named with the giving or holding ("pink tulips…, WALL-E giving EVE a rose" is a
+  // rose), else the first one named.
+  const handed = matches.findIndex(m => m.concept.group === "hold" || (m.concept.group === "action" && ["give", "sniff"].includes(m.concept.id)));
+  const handedFlower = handed < 0 ? undefined : matches.slice(handed + 1).find(m => m.concept.group === "flower" && m.at - matches[handed].at <= 5 && readsOn(matches[handed].at, m.at));
+  const heldAt = handedFlower?.concept.group === "flower" ? flowers.findIndex(f => f.name[0] === (handedFlower.concept as { name: [string, string] }).name[0]) : -1;
+  // What each robot does. An action belongs to the robots named just before it, names a word or two apart counting as
+  // one group ("EVE and WALL-E dancing"); said first, to those named right after it, and said right before a name
+  // ("happy EVE", "shy WALL-E"), to that one. Only EVE flies.
+  const robotsAt = matches.flatMap(m => m.concept.group === "creature" && m.concept.kind === "robot"
+    ? [{ at: m.at, who: (m.concept.species === "pair" ? ["WALL-E", "EVE"] : [m.concept.species]) as Robot[] }] : []);
+  const groupOf = (k: number) => {
+    let a = k, b = k;
+    while (a > 0 && robotsAt[a].at - robotsAt[a - 1].at <= 2) a--;
+    while (b < robotsAt.length - 1 && robotsAt[b + 1].at - robotsAt[b].at <= 2) b++;
+    return robotsAt.slice(a, b + 1).flatMap(r => r.who);
+  };
+  // A feeling said right beside a blocky person, before or after ("a shy blocky girl", "a blocky boy <3", "a happy
+  // big blocky girl"), is theirs: it shows on their face. (Then it isn't WALL-E's or EVE's.)
+  const blockyAt = matches.filter(m => m.concept.group === "creature" && m.concept.kind === "blocky");
+  const felt = new Set<(typeof matches)[number]>();
+  for (const m of matches) {
+    if (m.concept.group !== "action" || !feelings.includes(m.concept.id)) continue;
+    const end = m.at + m.text.split(" ").length;
+    const near = blockyAt.find(b => b.at === end || (b.at === end + 1 && !!sizeWords[tokens[end]]) || b.at + b.text.split(" ").length === m.at);
+    if (!near || near.concept.group !== "creature") continue;
+    for (const c of creatures.values()) if (c.kind === "blocky" && c.species === near.concept.species) c.feeling ??= m.concept.id;
+    felt.add(m);
+  }
+  const moves: RobotMove[] = [];
+  for (const m of matches) {
+    if (m.concept.group !== "action" || felt.has(m) || setting === "underwater") continue;
+    const move = m.concept.id;
+    // A robot named right before it ("EVE <3 WALL-E"), else right after it ("happy EVE"), else the nearest before.
+    let k = robotsAt.findIndex(r => r.at === m.at - 1);
+    if (k < 0) k = robotsAt.findIndex(r => r.at === m.at + m.text.split(" ").length);
+    if (k < 0) for (let j = 0; j < robotsAt.length; j++) if (robotsAt[j].at < m.at) k = j;
+    if (k < 0) k = robotsAt.findIndex(r => r.at > m.at);
+    if (k < 0) continue;
+    // Only EVE flies, and the snowman's own moves (a warm hug, melting, sneezing…) are only his.
+    // (His own moves are his only when he's the one the word is said about: "WALL-E giving EVE a rose" is WALL-E's.)
+    const who = move === "fly" ? (named.has("EVE") ? ["EVE" as const] : []) : snowmanMoves.includes(move) ? (groupOf(k).includes("Snowman") ? ["Snowman" as const] : []) : groupOf(k);
+    for (const robot of who) if (!moves.some(x => x.robot === robot && x.move === move)) moves.push({ robot, move });
+  }
+
+  // Melting for someone, or blowing them a kiss, is wholehearted; clapping is a celebration.
+  if (moves.some(m => m.move === "melt" || m.move === "kiss")) moods.add("passion");
+  if (moves.some(m => m.move === "clap")) moods.add("joy");
+
+  // Two blocky people (a couple, or two said) can do something together, said anywhere in the prompt.
+  const blockyCount = [...creatures.values()].filter(c => c.kind === "blocky").reduce((n, c) => n + (c.species === "blocky couple" ? 2 : c.count), 0);
+  const lower = prompt.toLowerCase();
+  const pairAct = blockyCount >= 2 ? pairWords.find(([, re]) => re.test(lower))?.[0] : undefined;
+  // (Proposing, he holds the ring: no second ring box sits on the floor.)
+  if (pairAct === "propose") for (let i = gifts.length - 1; i >= 0; i--) if (gifts[i].kind === "ring") gifts.splice(i, 1);
+  // (A proposal, a kiss or a hug is wholehearted.)
+  if (pairAct === "propose" || pairAct === "kiss" || pairAct === "hug") moods.add("passion");
+  const said = count; // the number as written, before this setting's limits
+  const [min, max] = countRange[setting];
+  // (A petite paper cone holds about seven.)
+  count = Math.min(max, Math.max(min, count ?? (setting === "bouquet" && wrapShape === "cone" ? 7 : defaultCount[setting])));
+  // What the snowman hugs is a small bouquet: nine flowers unless a number is said.
+  if (bunch) count = said !== undefined ? Math.min(15, Math.max(3, said)) : 9;
+  // A Christmas gift wrapped as a box opens (its sides falling flat) to a hand-tied bouquet: the flowers named, else
+  // red roses, a dozen unless a number is said ("a single" one is one long stem). One dressed as something (Santa, a snowman, a reindeer, a gingerbread
+  // house, Santa's sack) stands alone on its snow unless flowers are asked for, and then they lie in the snow round it.
+  const chosen = present ?? "snowflake", boxed = setting === "christmas" && wrappedPresents.includes(chosen);
+  if (boxed) {
+    count = said !== undefined ? Math.min(21, Math.max(1, said)) : 12;
+    if (!flowers.length && !colors.length) colors.push("red");
+  } else if (setting === "christmas" && !flowers.length && !counted) count = 0;
+  // Under the sea with no flower named, the fish are the whole gift.
+  if (setting === "underwater" && !flowers.length && !counted) count = 0;
+  // A pop-up paper book holds what stands on a floor (a bouquet, a vase, a box, a Christmas gift…), never flowers growing
+  // outdoors or WALL-E and EVE on their own: it is drawn by hand unless another style is said, and it is its own place
+  // (no table or studio wall) and its own opening (no surprise box).
+  // (A pond, a meadow or a waterfall opens as a painted nature room: drawn only when the words ask.)
+  const book = popup && !bare && setting !== "moonpond";
+  const wild = ["pond", "waterfall", "meadow"].includes(setting);
+  // The toon room: asked for by name, or the pop-up book said with mesh toon. It's drawn in mesh toon.
+  const toonRoom = book && !wild && (room || style === "toon");
+  if (book) { if (!wild) style ??= toonRoom ? "toon" : "sketch"; unbox = false; }
+  // Set down somewhere real: a bouquet lies there (unless it's a shape that stands on its own), a vase stands.
+  const placed = !book && !!surface && (setting === "bouquet" || setting === "vase");
+  if (placed && setting === "bouquet" && (!wrapShape || wrapShape === "slim")) wrapShape = "lying";
+  const mood = moodPriority.find(m => moods.has(m)) ?? (occasion ? occasionMoods[occasion] : undefined) ?? "tender";
+  const entries = flowers.length ? flowers : [{ kind: "rose" as const, name: ["rose", "roses"] as [string, string] }];
+
+  return {
+    flowers: entries, kinds: entries.map(f => f.kind), colors, colorful,
+    shade: deep ? "deep" : soft ? "soft" : "true",
+    setting, count, mood,
+    ...(pairAct ? { pair: pairAct } : {}),
+    // The moonlit pond is always at night, and always has its fireflies.
+    sky: setting === "moonpond" ? "night" : sky ?? impliedSky ?? "day",
+    weather: [...weather], effects: setting === "moonpond" && !effects.has("fireflies") ? [...effects, "fireflies"] : [...effects], creatures: company, flowing, ...(bare ? { bare } : {}), ...(holder ? { holder } : {}), ...(holder && heldAt > 0 ? { held: heldAt } : {}), ...(moves.length ? { moves } : {}),
+    ...(bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
+    ...(trims.wrap ? { wrap: trims.wrap } : {}), ...(trims.ribbon ? { ribbon: trims.ribbon } : {}),
+    ...(pattern ? { pattern } : {}), ...(pattern && wrapAccent ? { wrapAccent } : {}),
+    ...(wrapShape ? { wrapShape } : {}), ...(sleeve && wrapShape !== "lying" ? { sleeve: true as const } : {}), ...(filler ? { filler } : {}), ...(tie ? { tie } : {}),
+    ...(placed ? { surface } : {}),
+    // The studio: a hand-tied bouquet only, by day in clear weather, asked for or dressed in a florist style (not set
+    // down somewhere real).
+    ...(!placed && !book && setting === "bouquet" && !bare && (sky ?? impliedSky ?? "day") === "day" && !weather.size && (backdrop || pattern || wrapShape || sleeve)
+      ? { studio: trims.backdrop ? { color: trims.backdrop } : {} } : {}),
+    ...(gifts.length && !bare ? { gifts: gifts.slice(0, 4) } : {}),
+    ...(unbox ? { unbox: true as const } : {}), ...(book ? { popup: true as const } : {}), ...(toonRoom ? { room: true as const } : {}), ...(unbox && box.length ? { box: { paper: box[0], ...(box[1] ? { ribbon: box[1] } : {}) } } : {}),
+    ...(burstKinds.size ? { bursts: bursts.filter(b => burstKinds.has(b)) } : {}),
+    ...(tints.length ? { burstTints: tints } : {}),
+    ...(photos ? { collage: layout ?? (lightString ? "lights" as const : undefined) ? { layout: layout ?? "lights" } : {} } : {}),
+    ...(style ? { style } : {}),
+    ...(setting === "christmas" ? { present: present ?? "snowflake" } : {}),
+    ...(fishColor ? { fish: fishColor } : {}),
+    seed: hash(text.trim() || "aphrodite"),
+  };
+}
+
+/** How each bouquet shape is said in its title ("A slim bouquet of…", "…, laid on its side") and its tag. */
+const shapeWords: Record<WrapShape, { before: string; after: string; tag: string }> = {
+  slim: { before: "slim ", after: "", tag: "Slim & tall" },
+  lying: { before: "", after: ", laid on its side", tag: "Laid on its side" },
+  flared: { before: "Korean-style ", after: "", tag: "Flared Korean wrap" },
+  diamond: { before: "", after: " in diamond-folded paper", tag: "Diamond fold" },
+  cone: { before: "petite ", after: " in a paper cone", tag: "Paper cone" },
+  gathered: { before: "", after: " in gathered paper", tag: "Gathered paper" },
+};
+
+/**
+ * The color for the i-th flower of a kind (or of one `entry`): the colors said with that flower, else the colors said
+ * on their own ("roses and lilies in pink and white"), else its natural color, with mixed accents when the prompt
+ * asks for color.
+ */
+export function colorFor(spec: FlowerSpec, kind: FlowerKind, i: number, entry?: FlowerEntry): ColorName {
+  const flower = entry ?? spec.flowers.find(f => f.kind === kind);
+  const bound = new Set(spec.flowers.flatMap(f => f.colors ?? []));
+  const loose = spec.colors.filter(c => !bound.has(c));
+  const base = flower?.colors?.length ? flower.colors : loose.length ? loose : [flower?.color ?? defaultColor[kind]];
+  if (spec.colorful && i % 2 === 1) {
+    const pool = accents.filter(c => !base.includes(c));
+    return pool[Math.floor(i / 2) % pool.length];
+  }
+  return base[Math.floor(spec.colorful ? i / 2 : i) % base.length];
+}
+
+/* ---------- Colors ---------- */
+
+const tones: Record<ColorName, Tone> = {
+  red: { base: "#c33a40", body: "#a3132c", edge: "#62081a", vein: "#640a1b", sheen: "#ff8597" },
+  pink: { base: "#f6e2c4", body: "#ec9fb1", edge: "#f8cdd6", vein: "#cf768f", sheen: "#ffe1ea" },
+  white: { base: "#ece0a9", body: "#f5eddd", edge: "#fffbf3", vein: "#d8caa8", sheen: "#ffffff" },
+  lavender: { base: "#efe2e8", body: "#c0a1d4", edge: "#dccbe9", vein: "#8f6dab", sheen: "#f3e8ff" },
+  blue: { base: "#edf3fb", body: "#5b86cc", edge: "#a6c0ea", vein: "#2c528f", sheen: "#d8e7ff" },
+  yellow: { base: "#f3c84a", body: "#f6cf3a", edge: "#ffe27a", vein: "#c9951b", sheen: "#fff3c4" },
+  orange: { base: "#f9cf98", body: "#f0864a", edge: "#ffb98e", vein: "#c0602a", sheen: "#ffe0c8" },
+};
+
+export function mix(a: string, b: string, t: number) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t);
+  return "#" + ((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0");
+}
+
+export function toneFor(color: ColorName, shade: Shade, kind: FlowerKind): Tone {
+  let tone = { ...tones[color] };
+  if (shade === "deep") tone = { ...tone, body: mix(tone.body, "#1a0008", 0.22), edge: mix(tone.edge, "#1a0008", 0.3) };
+  if (shade === "soft") tone = { ...tone, body: mix(tone.body, "#ffffff", 0.38), edge: mix(tone.edge, "#ffffff", 0.45) };
+  // Sunflower rays run amber at the base to bright gold at the tip.
+  if (kind === "sunflower" && color === "yellow") tone = { base: "#b8650c", body: "#f4b30f", edge: "#ffd545", vein: "#c77c0a", sheen: "#fff1b0" };
+  // A lotus is pale at the heart and deepens toward each pointed tip.
+  if (kind === "lotus") tone = { ...tone, base: mix(tone.body, "#fffaf0", 0.82), body: mix(tone.body, "#ffffff", 0.3), edge: tone.body };
+  return tone;
+}
+
+/* ---------- Words ---------- */
+
+const colorLabels: Record<ColorName, string> = { red: "red", pink: "pink", white: "ivory", lavender: "lavender", blue: "ocean blue", yellow: "golden", orange: "peach" };
+const moodWords: Record<Mood, { label: string; feeling: string; note: [string, string] }> = {
+  tender: { label: "Tender", feeling: "a soft little love", note: ["Just because", "you’re *you.*"] },
+  apology: { label: "An apology", feeling: "an apology, softly spoken", note: ["I’m sorry. You matter", "more than being *right.*"] },
+  longing: { label: "Missing you", feeling: "for the distance between us", note: ["Every mile between us,", "I’m thinking of *you.*"] },
+  passion: { label: "Wholehearted", feeling: "a wholehearted love", note: ["In a world of everyone,", "I’m so glad there’s *you.*"] },
+  joy: { label: "Celebration", feeling: "a little celebration", note: ["Look at you.", "I’m so *proud.*"] },
+  gratitude: { label: "Gratitude", feeling: "a thank-you, in bloom", note: ["Thank you for", "being *you.*"] },
+  serene: { label: "Serene", feeling: "quiet, still, and beautiful", note: ["Some feelings are quiet.", "This is one of *them.*"] },
+};
+const settingPhrases: Record<Setting, [string, string]> = {
+  bouquet: ["Hand-tied bouquet", ""], vase: ["In a glass vase", " in a glass vase"], pond: ["On a still pond", " on a still pond"],
+  single: ["A single stem", ""], spray: ["One branching stem", " on one branching stem"], waterfall: ["Beneath a waterfall", " beneath a waterfall"], meadow: ["Growing in a meadow", " in a meadow"],
+  moonpond: ["Moonlit pond", " on a moonlit pond"],
+  photobouquet: ["Photo bouquet", " in a photo bouquet"], conebouquet: ["Paper cone bouquet", " in a paper cone bouquet"],
+  conecup: ["Cup of paper cones", " in a cup of paper cones"],
+  flowerbox: ["Round flower box", " in a round flower box"], heartbox: ["Heart-shaped box", " in a heart-shaped box"],
+  christmas: ["Christmas gift", " with a Christmas gift"],
+  underwater: ["Under the sea", " under the sea"],
+};
+/** Each Christmas gift design: its name, and how a title says it. */
+export const presentNames: Record<Present, { name: string; title: string }> = {
+  snowflake: { name: "Snowflake Classic", title: "A snowflake Christmas gift" },
+  tartan: { name: "Tartan Tower", title: "A tartan tower Christmas gift" },
+  candystripe: { name: "Candy Stripe Hat Box", title: "A candy stripe hat box" },
+  starry: { name: "Starry Night", title: "A starry night Christmas gift" },
+  kraft: { name: "Kraft & Pine", title: "A kraft & pine Christmas gift" },
+  knit: { name: "Nordic Knit", title: "A Nordic knit Christmas gift" },
+  santa: { name: "Santa Suit", title: "A Santa suit Christmas gift" },
+  snowman: { name: "Snowman", title: "A snowman Christmas gift" },
+  reindeer: { name: "Reindeer", title: "A reindeer Christmas gift" },
+  ornament: { name: "Ornament Hexagon", title: "An ornament Christmas gift" },
+  gingerbread: { name: "Gingerbread House", title: "A gingerbread house gift" },
+  sack: { name: "Santa's Sack", title: "Santa's sack of presents" },
+};
+const skyWords: Record<Sky, string> = { day: "", dawn: "at dawn", sunset: "at sunset", night: "by moonlight" };
+const weatherWords: Record<Weather, string> = { rain: "in the rain", clouds: "under soft clouds", snow: "in falling snow", mist: "in the mist" };
+/** Where the flowers are set down, as said in the title ("…on a wooden table") and its tag. */
+const surfaceWords: Record<Surface, { said: string; tag: string }> = {
+  table: { said: "on a wooden table", tag: "Wooden table" }, marble: { said: "on a marble café table", tag: "Café table" },
+  bed: { said: "on the bed", tag: "On the bed" }, window: { said: "by a sunny window", tag: "By the window" },
+  picnic: { said: "on a picnic blanket", tag: "Picnic blanket" }, beach: { said: "on the beach", tag: "At the beach" },
+  bench: { said: "on a garden bench", tag: "Garden bench" },
+};
+/** How each gift is said in the scene ("with a box of chocolates") and in its tag. */
+const giftWords: Record<GiftProp, { said: (color?: string) => string; tag: string }> = {
+  chocolates: { said: c => `a ${c ? `${c} ` : ""}heart box of chocolates`, tag: "Chocolates" },
+  strawberries: { said: () => "chocolate-dipped strawberries", tag: "Chocolate strawberries" },
+  macarons: { said: c => `${c ? `${c} ` : ""}macarons`, tag: "Macarons" },
+  teddy: { said: c => `a ${c ? `${c} ` : ""}teddy bear`, tag: "Teddy bear" },
+  candles: { said: c => `${c ? `${c} ` : ""}candles`, tag: "Candlelight" },
+  letter: { said: () => "a love letter", tag: "Love letter" },
+  ring: { said: () => "a ring box", tag: "Ring box" },
+  champagne: { said: () => "champagne for two", tag: "Champagne" },
+  balloons: { said: c => `${c ? `${c} ` : ""}balloons`, tag: "Balloons" },
+  cake: { said: c => `a ${c ? `${c} ` : ""}cake`, tag: "Cake" },
+  perfume: { said: () => "perfume", tag: "Perfume" },
+  cranes: { said: c => `${c ? `${c} ` : ""}paper cranes`, tag: "Paper cranes" },
+  paperheart: { said: c => `${c ? `${c} ` : ""}origami hearts`, tag: "Origami hearts" },
+  boat: { said: c => `a ${c ? `${c} ` : ""}paper boat`, tag: "Paper boat" },
+  luckystars: { said: () => "a jar of lucky stars", tag: "Lucky stars" },
+};
+const effectWords: Record<Effect, string> = { fireflies: "fireflies", shimmer: "shimmer", stars: "stars", hearts: "hearts", petals: "falling petals", dew: "morning dew" };
+const burstWords: Record<Burst, { said: string; tag: string }> = {
+  petals: { said: "petals", tag: "Petal burst" }, confetti: { said: "confetti", tag: "Confetti burst" }, hearts: { said: "hearts", tag: "Heart burst" },
+  bubbles: { said: "bubbles", tag: "Bubble burst" }, sparkles: { said: "sparkles", tag: "Sparkle burst" },
+};
+
+const moveWords: Record<Move, { one: string; both: string; tag: string }> = {
+  fly: { one: "flies around", both: "fly around", tag: "Flying" }, spin: { one: "spins", both: "spin", tag: "Spinning" },
+  dance: { one: "dances", both: "dance", tag: "Dancing" }, wave: { one: "waves", both: "wave", tag: "Waving" },
+  jump: { one: "jumps", both: "jump", tag: "Jumping" }, happy: { one: "is overjoyed", both: "are overjoyed", tag: "Happy" },
+  sad: { one: "is sad", both: "are sad", tag: "Sad" }, shy: { one: "is shy", both: "are shy", tag: "Shy" },
+  love: { one: "is in love", both: "are in love", tag: "In love" }, surprised: { one: "is surprised", both: "are surprised", tag: "Surprised" },
+  laugh: { one: "laughs", both: "laugh", tag: "Laughing" }, unimpressed: { one: "is unimpressed", both: "are unimpressed", tag: "Unimpressed" },
+  playful: { one: "is playful", both: "are playful", tag: "Playful" }, sleepy: { one: "is sleepy", both: "are sleepy", tag: "Sleepy" },
+  angry: { one: "is angry", both: "are angry", tag: "Angry" },
+  hug: { one: "gives a warm hug", both: "hug", tag: "Warm hugs" }, melt: { one: "melts", both: "melt", tag: "Melting" },
+  sneeze: { one: "sneezes his head off", both: "sneeze", tag: "Sneezing" }, sniff: { one: "smells the flowers", both: "smell the flowers", tag: "Smelling the flowers" },
+  kiss: { one: "blows a kiss", both: "blow a kiss", tag: "Blowing a kiss" }, bow: { one: "takes a bow", both: "take a bow", tag: "Taking a bow" },
+  clap: { one: "claps", both: "clap", tag: "Clapping" }, fallapart: { one: "falls to pieces", both: "fall to pieces", tag: "Falling apart" },
+  give: { one: "offers it to you", both: "offer it to you", tag: "Giving" },
+};
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** How each print is said: "pink gingham", "polka dot", "frosted". */
+const patternWords: Record<WrapPattern, string> = {
+  gingham: "gingham", plaid: "plaid", polka: "polka dot", stripe: "striped", frosted: "frosted", clear: "cellophane",
+};
+/** The paper's name with its print: "pink gingham", "red & white gingham", "frosted", "clear cellophane", "pink cellophane". */
+function wrapName(spec: FlowerSpec) {
+  const print = patternWords[spec.pattern!], color = spec.wrap?.name;
+  if (spec.pattern === "clear") return `${color ?? "clear"} ${print}`;
+  if (spec.pattern === "stripe" && color) return `${color} striped`;
+  return color ? `${color} ${print}` : print;
+}
+const list = (items: string[]) => items.length > 2 ? `${items.slice(0, -1).join(", ")} & ${items.at(-1)}` : items.join(" & ");
+
+/** How a character is named mid-sentence: "the snowman holds a red rose", "WALL-E offers EVE a red rose". */
+const said = (who: string) => (who === "Snowman" ? "the snowman" : who);
+
+export function describeSpec(spec: FlowerSpec) {
+  const shadeWord = spec.shade === "deep" ? "deep " : spec.shade === "soft" ? "soft " : "";
+  // When flowers were given their own colors, each is named in its own ("red lotuses & lavender peonies"), and only
+  // colors some flower actually wears are named at all: the pink of "pink cauliflower" isn't.
+  const bound = new Set(spec.flowers.flatMap(f => f.colors ?? []));
+  const looseIds = spec.colors.filter(c => !bound.has(c)), loose = looseIds.map(c => colorLabels[c]);
+  const eachOwn = bound.size > 0 && !spec.colorful;
+  const worn = eachOwn ? [...new Set(spec.flowers.flatMap(f => (f.colors?.length ? f.colors : looseIds)))] : spec.colors;
+  const named = worn.map(c => colorLabels[c]);
+  const colorPhrase = named.length
+    ? shadeWord + (named.length > 2 ? `${named.slice(0, 2).join(", ")} & more` : named.join(" & ")) + (spec.colorful ? " & colorful" : "")
+    : spec.colorful ? "colorful" : shadeWord.trim();
+  const many = spec.count > 1;
+  const names = spec.flowers.map(f => f.name[many ? 1 : 0]);
+  const kindPhrase = names.length > 2 ? `${names.slice(0, 2).join(", ")} & more` : names.join(" & ");
+  const ownPhrase = (f: FlowerEntry) => {
+    const said = f.colors?.length ? f.colors.map(c => colorLabels[c]) : loose;
+    return [said.length > 2 ? `${said.slice(0, 2).join(" & ")} & more` : said.join(" & "), f.name[many ? 1 : 0]].filter(Boolean).join(" ");
+  };
+  let flowers = eachOwn
+    ? shadeWord + (spec.flowers.length > 3 ? `${spec.flowers.slice(0, 2).map(ownPhrase).join(", ")} & more` : list(spec.flowers.map(ownPhrase)))
+    : [colorPhrase, kindPhrase].filter(Boolean).join(" ");
+  // A flower named for its color says it once: "lavender", not "lavender lavender".
+  flowers = flowers.replace(/\b([\w-]+) \1\b/g, "$1");
+  const title = spec.setting === "single" ? `A single ${flowers}`
+    : spec.setting === "bouquet" ? `A ${spec.wrapShape ? shapeWords[spec.wrapShape].before : ""}bouquet of ${flowers}${spec.surface ? `${spec.wrapShape && spec.wrapShape !== "lying" ? shapeWords[spec.wrapShape].after : ""} ${surfaceWords[spec.surface].said}` : spec.wrapShape ? shapeWords[spec.wrapShape].after : ""}`
+    : spec.setting === "spray" ? `A branching stem of ${flowers}`
+    : spec.setting === "photobouquet" ? `A photo bouquet with ${flowers}`
+    : spec.setting === "conebouquet" ? `A paper cone bouquet of ${flowers}`
+    : spec.setting === "conecup" ? `A cup of paper cones with ${flowers}`
+    : spec.setting === "flowerbox" ? `A hat box of ${flowers}`
+    : spec.setting === "heartbox" ? `A heart box of ${flowers}`
+    : spec.setting === "underwater" && !spec.count ? `A school of ${spec.fish ? `${colorLabels[spec.fish]} ` : ""}fish under the sea`
+    : spec.setting === "underwater" && spec.count === 1 ? `A single ${flowers} under the sea`
+    : spec.setting === "christmas" ? `${presentNames[spec.present ?? "snowflake"].title}${!spec.count ? "" : !wrappedPresents.includes(spec.present ?? "snowflake") ? ` with ${flowers}` : spec.count === 1 ? ` with a single ${flowers}` : ` of ${flowers}`}`
+    : `${capitalize(flowers)}${settingPhrases[spec.setting][1]}${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`;
+  const plural = (word: string) => word === "koi" ? "koi" : /[^aeiou]y$/.test(word) ? word.slice(0, -1) + "ies" : word + "s";
+  const robots = spec.creatures.filter(c => c.kind === "robot").map(c => c.species);
+  // A robot already named for what it does ("EVE flies around") isn't named again as company ("with EVE").
+  const acting = new Set((spec.moves ?? []).map(m => m.robot));
+  // A flower given or held as said, in a scene the robots join ("pink tulips, WALL-E giving EVE a rose"), is told as on
+  // their own stage: "WALL-E offers EVE a red rose", and those two aren't listed again as company.
+  const giving = !!spec.holder && (spec.bare || spec.held !== undefined);
+  const inGift = (robot: string) => giving && (robot === spec.holder || (spec.holder === "WALL-E" && robot === "EVE"));
+  const company = spec.creatures.filter(c => c.kind !== "robot" || (!spec.bare && !acting.has(c.species as Robot) && !inGift(c.species))).map(c => {
+    if (c.kind === "robot") return said(c.species);
+    const name = `${c.size ? `${sizeLabels[c.size]} ` : ""}${c.tint ? `${colorLabels[c.tint]} ` : ""}${c.species}`;
+    return c.count > 1 ? `${c.count} ${plural(name)}` : `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
+  });
+  // "On a moonlit pond" already says it's night.
+  const atmosphere = [spec.setting === "moonpond" ? "" : skyWords[spec.sky], ...spec.weather.filter(w => !(w === "clouds" && spec.weather.includes("rain"))).map(w => weatherWords[w])].filter(Boolean);
+  const extras = [...(spec.gifts ?? []).map(g => giftWords[g.kind].said(g.color?.name)), ...spec.effects.map(e => effectWords[e])];
+  // "WALL-E offers EVE a red rose", "EVE holds a golden sunflower"
+  const held = colorLabels[heldColor(spec)];
+  // "the snowman holds a bouquet of red roses": what he hugs is named as the bouquet it is.
+  const gift = spec.carry === "bunch" ? `${said(spec.holder!)} holds a bouquet of ${flowers}`
+    : spec.holder
+    ? `${said(spec.holder)} ${spec.holder === "WALL-E" ? `offers${robots.includes("EVE") ? " EVE" : ""}` : "holds"} ${/^[aeiou]/.test(held) ? "an" : "a"} ${held} ${spec.flowers[spec.held ?? 0].name[0]}`
+    : "";
+  // What they do: shared moves ("WALL-E & EVE dance"), then each robot's own ("EVE flies around"). The holder's own
+  // moves follow the gift: "WALL-E offers a red rose and spins".
+  const moves = spec.moves ?? [];
+  const both = [...new Set(moves.map(m => m.move))].filter(move => moves.filter(m => m.move === move).length > 1);
+  const own = (robot: string) => list(moves.filter(m => m.robot === robot && !both.includes(m.move)).map(m => moveWords[m.move].one));
+  const given = giving && gift ? (own(spec.holder!) ? `${gift} and ${own(spec.holder!)}` : gift) : "";
+  const doing = [
+    given,
+    both.length ? `${list(robots.map(said))} ${list(both.map(m => moveWords[m].both))}` : "",
+    ...robots.filter(robot => !(given && robot === spec.holder)).map(robot => (own(robot) ? `${said(robot)} ${own(robot)}` : "")),
+  ].filter(Boolean).join(", ");
+  if (spec.flurry) atmosphere.push("under his own little snow cloud");
+  const rest = [doing, atmosphere.join(", "), company.length ? `with ${list(company)}` : "", extras.length ? `${company.length ? "and" : "with"} ${list(extras)}` : ""].filter(Boolean).join(" ");
+  // Wrapping and ribbon only exist on a hand-tied bouquet: "Wrapped in black paper and tied with a gold ribbon".
+  const bouquet = ["bouquet", "photobouquet", "conebouquet", "conecup"].includes(spec.setting) && !spec.bare;
+  const boxed = (spec.setting === "flowerbox" || spec.setting === "heartbox") && !spec.bare;
+  // A Christmas gift's paper and ribbon ("in green paper, tied with a gold ribbon").
+  const present = spec.setting === "christmas" && !spec.bare;
+  const article = (word: string) => (/^[aeiou]/.test(word) ? "an" : "a");
+  // The print's own words: "wrapped in pink gingham paper", "in frosted paper", "in clear cellophane".
+  const printed = bouquet && spec.pattern && spec.setting !== "conecup";
+  const paperName = printed ? wrapName(spec) : spec.wrap?.name;
+  const tied = spec.tie === "twine" ? `tied with ${spec.ribbon ? `${spec.ribbon.name} ` : ""}twine`
+    : spec.tie === "long" ? `tied with a long, trailing ${spec.ribbon ? `${spec.ribbon.name} ` : ""}ribbon`
+    : spec.ribbon ? `tied with ${article(spec.ribbon.name)} ${spec.ribbon.name} ribbon` : "";
+  const filled = spec.filler === "eucalyptus" ? "with eucalyptus" : spec.filler === "greenery" ? "with just greenery" : "";
+  const dressed = [
+    bouquet && paperName ? `wrapped in ${paperName}${printed && spec.pattern === "clear" ? "" : " paper"}` : "",
+    boxed && spec.wrap ? `in ${article(spec.wrap.name)} ${spec.wrap.name} box` : "",
+    present && spec.wrap ? `in ${spec.wrap.name} paper` : "",
+    bouquet && spec.setting !== "conecup" ? tied : (boxed || present) && spec.ribbon ? `tied with ${article(spec.ribbon.name)} ${spec.ribbon.name} ribbon` : "",
+  ].filter(Boolean).join(" and ");
+  const dressedAll = [dressed, bouquet && spec.setting !== "conecup" ? filled : ""].filter(Boolean).join(", ");
+  // "Out of a surprise box, in a burst of petals & confetti"
+  const tinted = (b: Burst) => { const named = [...new Set((spec.burstTints ?? []).filter(t => t.burst === b).map(t => t.name))]; return named.length ? `${list(named)} ${burstWords[b].said}` : burstWords[b].said; };
+  const burstPhrase = (spec.bursts ?? []).length ? `in a burst of ${list((spec.bursts ?? []).map(tinted))}` : "";
+  const boxColors = spec.box ? `${list([spec.box.paper.name, ...(spec.box.ribbon ? [spec.box.ribbon.name] : [])])} ` : "";
+  const opening = spec.unbox ? [`out of a ${boxColors}surprise box`, burstPhrase].filter(Boolean).join(", ")
+    : spec.popup ? [spec.room ? "in a pop-up toon room" : ["pond", "meadow", "waterfall"].includes(spec.setting) ? "in a pop-up nature book" : "in a pop-up paper book", burstPhrase].filter(Boolean).join(", ") : burstPhrase;
+  const scene = [opening, dressedAll, rest].filter(Boolean).join(", ");
+  const mood = moodWords[spec.mood];
+  return {
+    title: spec.bare ? list(robots) : title,
+    scene: scene ? capitalize(scene) : "",
+    feeling: mood.feeling,
+    note: mood.note,
+    tags: [
+      ...(spec.setting === "underwater" && !spec.count ? ["School of fish", ...(spec.fish ? [capitalize(`${colorLabels[spec.fish]} fish`)] : []), "Under the sea"] : spec.bare ? [...robots, ...(spec.carry === "bunch" ? [capitalize(spec.flowers.map(f => f.name[1]).join(" & ")), `Bouquet in his arms · ${spec.count}`] : [])] : present ? [
+        presentNames[spec.present ?? "snowflake"].name,
+        ...(spec.count ? [capitalize(spec.flowers.map(f => f.name[1]).join(" & ")), named.length || spec.colorful ? capitalize(colorPhrase) : "Their natural colors",
+          !wrappedPresents.includes(spec.present ?? "snowflake") ? `Flowers in the snow · ${spec.count}` : spec.count === 1 ? "A single stem inside" : `Bouquet inside · ${spec.count}`] : []),
+      ] : [
+        capitalize(spec.flowers.map(f => f.name[1]).join(" & ")),
+        named.length || spec.colorful ? capitalize(colorPhrase) : "Their natural colors",
+        spec.setting === "single" || spec.setting === "moonpond" ? settingPhrases[spec.setting][0] : `${settingPhrases[spec.setting][0]} · ${spec.count}`,
+      ]),
+      ...(bouquet && paperName ? [`${capitalize(paperName)}${printed && spec.pattern === "clear" ? "" : " wrap"}`] : []),
+      ...(spec.setting === "bouquet" && !spec.bare && spec.wrapShape ? [shapeWords[spec.wrapShape].tag] : []),
+      ...(spec.surface && !spec.bare ? [surfaceWords[spec.surface].tag] : []),
+      ...(spec.setting === "bouquet" && !spec.bare && spec.sleeve && spec.wrapShape !== "flared" && spec.wrapShape !== "diamond" && spec.wrapShape !== "gathered" ? ["Stems in a sleeve"] : []),
+      ...(spec.setting === "bouquet" && !spec.bare && spec.studio ? [spec.studio.color ? `${capitalize(spec.studio.color.name)} studio wall` : "Studio wall"] : []),
+      ...(bouquet && spec.setting !== "conecup" && spec.filler ? [spec.filler === "eucalyptus" ? "Eucalyptus" : "Just greenery"] : []),
+      ...(bouquet && spec.setting !== "conecup" && spec.tie ? [spec.tie === "twine" ? `${spec.ribbon ? `${capitalize(spec.ribbon.name)} twine` : "Twine"} bow` : `Long${spec.ribbon ? ` ${spec.ribbon.name}` : ""} ribbon`] : []),
+      ...(boxed && spec.wrap ? [`${capitalize(spec.wrap.name)} box`] : []),
+      ...(present && spec.wrap ? [`${capitalize(spec.wrap.name)} paper`] : []),
+      ...((bouquet || boxed || present) && spec.ribbon && !(bouquet && spec.tie && spec.setting !== "conecup") ? [`${capitalize(spec.ribbon.name)} ribbon`] : []),
+      ...(spec.sky !== "day" && spec.setting !== "moonpond" ? [capitalize(skyWords[spec.sky])] : []),
+      ...spec.weather.map(w => capitalize(weatherWords[w])),
+      ...company.map(capitalize),
+      ...(spec.gifts ?? []).map(g => giftWords[g.kind].tag),
+      ...spec.effects.map(e => capitalize(effectWords[e])),
+      ...[...new Set(moves.map(m => moveWords[m.move].tag))],
+      ...(spec.flurry ? ["Personal flurry"] : []),
+      ...(spec.flowing ? ["Flowing"] : []),
+      ...(spec.unbox ? [spec.box ? capitalize(`${boxColors}surprise box`) : "Surprise box"] : []),
+      ...(spec.popup ? [spec.room ? "Toon room" : ["pond", "meadow", "waterfall"].includes(spec.setting) ? "Nature pop-up book" : "Pop-up book"] : []),
+      ...(spec.bursts ?? []).map(b => burstWords[b].tag),
+      ...(spec.style ? [styleTags[spec.style]] : []),
+      mood.label,
+    ],
+  };
+}
+
+const styleTags: Record<Style, string> = { toon: "Mesh toon", watercolor: "Watercolor", painted: "Painted", oil: "Oil painting", gouache: "Gouache", sketch: "Drawn" };
+
+const paletteWords: Record<string, string> = { blush: "pink", rouge: "red", ivory: "ivory", lavender: "lavender", azure: "ocean blue" };
+
+/** The recipe for a received gift. Links made before free-form prompts only carry a rose palette. */
+export function specForGift(gift: { flowers?: string; bouquet?: string; mood: string }) {
+  return flowerSpec(gift.flowers ?? `${paletteWords[gift.bouquet ?? "blush"] ?? "pink"} roses`, gift.mood);
+}

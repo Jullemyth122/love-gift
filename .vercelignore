@@ -1,0 +1,14 @@
+# Vercel receives configuration through its environment settings, not source files.
+.env*
+.sites-runtime/
+.agents/
+.codex/
+.wrangler/
+dist/
+outputs/
+work/
+tsconfig.tsbuildinfo
+
+# The original Sketchfab downloads the cats are built from (kept in the project, not deployed).
+blender/cats/source/
+blender/fish/source/

@@ -1,0 +1,39 @@
+{
+  "rules": {
+    "gifts": {
+      ".indexOn": ["expiresAt"],
+      "$txId": {
+        ".read": "!data.child('expiresAt').exists() || data.child('expiresAt').val() > now",
+        ".write": "!data.exists() && newData.child('status').val() === 'pending' && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() <= now + 172800000",
+        "openedAt": {
+          ".write": "data.parent().exists()",
+          ".validate": "newData.isNumber()"
+        },
+        "lastOpenedAt": {
+          ".write": "data.parent().exists()",
+          ".validate": "newData.isNumber()"
+        },
+        "openCount": {
+          ".write": "data.parent().exists()",
+          ".validate": "newData.isNumber()"
+        },
+        "recipientStatus": {
+          ".write": "data.parent().exists()",
+          ".validate": "newData.val() === 'waiting' || newData.val() === 'opened'"
+        }
+      }
+    },
+    "transactions": {
+      ".read": false,
+      ".write": false
+    },
+    "accounts": {
+      ".read": false,
+      ".write": false
+    },
+    "passClaims": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

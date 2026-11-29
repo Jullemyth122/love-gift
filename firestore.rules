@@ -1,0 +1,25 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Gift records keyed by Transaction ID (e.g. APH-8F3K92M4)
+    match /gifts/{txId} {
+      // A gift closes when its link expires (the daily cleanup then deletes it).
+      allow get: if resource == null || resource.data.get('expiresAt', null) == null || resource.data.expiresAt > request.time.toMillis();
+      // Browsers can only create a gift as pending; only the server (service account) can mark it paid.
+      // It must say when it expires, at most 2 days ahead (the site sets 1 day; the rest is room for a wrong
+      // clock), so the daily cleanup always deletes a gift that's never sent.
+      allow create: if request.resource.data.status == 'pending'
+        && request.resource.data.expiresAt is number
+        && request.resource.data.expiresAt <= request.time.toMillis() + 172800000;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['openedAt', 'lastOpenedAt', 'openCount', 'recipientStatus']);
+      allow list, delete: if false;
+    }
+
+    // Payment claims are written by the server only.
+    match /paymentClaims/{claimId} {
+      allow read, write: if false;
+    }
+  }
+}

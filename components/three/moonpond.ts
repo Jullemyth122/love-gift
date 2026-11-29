@@ -1,0 +1,1064 @@
+// The moonlit pond: one flower asleep as a glowing bud on dark mirror water, a heartbeat of light inside it. It opens
+// petal by petal, outer ones first, and fireflies spiral up out of its heart. When the gift has photos, a little
+// flower grows on the water for each one, and as each opens its photo rises out of it on a thread of light.
+// Any flower can do this: every kind has its own petal shape (pointed lotus blades, rounded rose petals, daisy rays…)
+// shaped on the graphics card, so the opening is one smooth motion with nothing rebuilt per frame.
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { colorFor, mix, toneFor, type ColorName, type FlowerKind, type FlowerSpec, type Shade } from "@/lib/flower-spec";
+import type { ShownPhoto } from "@/lib/collage";
+import { hazeOf, moonpondSky } from "./environment";
+import { random } from "./flora";
+import type { Arrangement } from "./arrangements";
+import type { CollageScene } from "./collage";
+
+/* ---------- Scale and timing ---------- */
+/** The pond is laid out in its own units; one of them is this much of the scene's. */
+const S = 0.5;
+/**
+ * How far the camera looks down on the pond (radians, about 25°, as in the original lotus scene): high enough to see into the open flower's cup and the
+ * water shine around it, still low enough that the photos and little flowers stand up in the picture.
+ */
+const PITCH = 0.43;
+const OPEN_SECONDS = 8;
+const CLOSE_SECONDS = 4;
+/** When the k-th little flower starts to open, after the main one does. */
+const delayOf = (k: number) => 1.6 + Math.min(k, 7) * 0.7 + Math.max(0, k - 7) * 0.22;
+const TIMELINE = OPEN_SECONDS + delayOf(23);
+
+const FLIES = 64;          // every glowing point
+const HEROES = 8;          // of which these are modelled insects whose light falls on the petals
+const PERCHED = HEROES - 1; // one of them rests on a lily pad
+const AMBIENT_END = 26;    // flies 8…25 drift about from the start; the rest are born in the flower's heart
+const HERO_SIZE = 0.085;
+const POLLEN = 46;
+const PAD_Y = 0.02;
+const CARD_FILL = 0.84;    // share of each photo's plane that is photograph; the rest is a soft halo
+const MOON_DIR = new THREE.Vector3(-0.45, 0.8, 0.4).normalize();
+
+const smooth = (x: number) => { const t = Math.min(Math.max(x, 0), 1); return t * t * (3 - 2 * t); };
+const f = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : String(n));
+const v3 = (v: THREE.Vector3) => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.z)})`;
+
+/* ---------- Every flower's shape ---------- */
+/**
+ * Petals are curved, cupped blades hinged at the heart. Each pair is [innermost, outermost]; the bud values hold every
+ * petal closed, the open ones are where the flower settles. spacing: 0 golden angle (no two petals line up), 1 evenly
+ * round like rays, 2 two whorls of three (tulips, lilies). point: 1 a pointed tip, 0 a rounded one.
+ */
+type Shape = {
+  petals: number; mini: number; spacing: 0 | 1 | 2;
+  len: [number, number]; wid: [number, number]; rad: [number, number]; height: [number, number];
+  tiltBud: number; tiltOpen: [number, number]; bendBud: number; bendOpen: [number, number];
+  cupBud: number; cupOpen: [number, number]; tipCurl: number; point: number; ruffle: number; stagger: number;
+  /** How narrow the petals are while closed (1 as open): broad rose petals wrap into a smooth teardrop bud this way. */
+  widBud?: number;
+  /** What sits in the middle: a lotus seed pod, a daisy's disc, stamens, or nothing (a rose's heart is petals). */
+  center: "pod" | "disc" | "stamens" | "none"; stamens: number;
+  /** How far the head nods toward the viewer (flat faces like daisies), how high it stands, how big, and where its light sits. */
+  nod: number; stand: number; size: number; heart: number;
+};
+const shapes: Record<FlowerKind, Shape> = {
+  lotus: { petals: 34, mini: 22, spacing: 0, len: [0.72, 1.5], wid: [0.36, 0.3], rad: [0.09, 0.27], height: [0.16, 0], tiltBud: 0.6, tiltOpen: [0.32, 1.56], bendBud: 1.65, bendOpen: [1.0, 0.3], cupBud: 0.95, cupOpen: [0.62, 0.36], tipCurl: 0.07, point: 1, ruffle: 0, stagger: 0.42, center: "pod", stamens: 90, nod: 0, stand: 0.42, size: 1, heart: 0.3 },
+  rose: { petals: 38, mini: 24, spacing: 0, len: [0.5, 1.12], wid: [0.62, 0.56], rad: [0.03, 0.16], height: [0.22, 0.02], tiltBud: 0.55, tiltOpen: [0.16, 1.3], bendBud: 1.45, bendOpen: [1.95, 0.5], cupBud: 1.25, cupOpen: [1.1, 0.5], tipCurl: 0.16, point: 0, ruffle: 0.04, stagger: 0.5, widBud: 0.5, center: "none", stamens: 0, nod: 0.22, stand: 0.5, size: 1.15, heart: 0.36 },
+  peony: { petals: 50, mini: 28, spacing: 0, len: [0.5, 1.15], wid: [0.68, 0.6], rad: [0.05, 0.18], height: [0.2, 0], tiltBud: 0.55, tiltOpen: [0.45, 1.4], bendBud: 1.45, bendOpen: [1.3, 0.55], cupBud: 1.1, cupOpen: [0.95, 0.5], tipCurl: 0.06, point: 0, ruffle: 0.035, stagger: 0.45, widBud: 0.5, center: "stamens", stamens: 50, nod: 0.2, stand: 0.5, size: 1.1, heart: 0.32 },
+  tulip: { petals: 6, mini: 6, spacing: 2, len: [1.2, 1.3], wid: [0.62, 0.7], rad: [0.05, 0.07], height: [0.02, 0], tiltBud: 0.4, tiltOpen: [0.36, 0.58], bendBud: 1.15, bendOpen: [0.45, 0.35], cupBud: 1.0, cupOpen: [0.85, 0.75], tipCurl: 0.03, point: 0.45, ruffle: 0, stagger: 0.2, widBud: 0.72, center: "stamens", stamens: 6, nod: 0.12, stand: 0.6, size: 1.15, heart: 0.55 },
+  lily: { petals: 6, mini: 6, spacing: 2, len: [1.45, 1.55], wid: [0.3, 0.32], rad: [0.04, 0.05], height: [0.04, 0], tiltBud: 0.08, tiltOpen: [1.05, 1.2], bendBud: 0.3, bendOpen: [-0.9, -1.0], cupBud: 0.9, cupOpen: [0.4, 0.35], tipCurl: 0, point: 1, ruffle: 0.06, stagger: 0.15, center: "stamens", stamens: 6, nod: 0.3, stand: 0.6, size: 0.95, heart: 0.25 },
+  daisy: { petals: 28, mini: 20, spacing: 1, len: [1.05, 1.1], wid: [0.16, 0.16], rad: [0.27, 0.3], height: [0.06, 0.04], tiltBud: 0.2, tiltOpen: [1.42, 1.5], bendBud: 1.4, bendOpen: [0.12, 0.1], cupBud: 0.35, cupOpen: [0.2, 0.2], tipCurl: 0, point: 0, ruffle: 0, stagger: 0.25, center: "disc", stamens: 0, nod: 0.55, stand: 0.7, size: 1.1, heart: 0.15 },
+  sunflower: { petals: 36, mini: 24, spacing: 1, len: [0.85, 0.9], wid: [0.26, 0.26], rad: [0.5, 0.55], height: [0.05, 0.03], tiltBud: 0.25, tiltOpen: [1.38, 1.5], bendBud: 1.5, bendOpen: [0.15, 0.12], cupBud: 0.45, cupOpen: [0.25, 0.25], tipCurl: 0, point: 0.6, ruffle: 0, stagger: 0.25, center: "disc", stamens: 0, nod: 0.6, stand: 0.8, size: 1.1, heart: 0.15 },
+};
+/** How far a fully open flower of this shape reaches from its middle, in its own units. */
+const reachOf = (s: Shape) => s.rad[1] + s.len[1] * Math.min(1, Math.sin(Math.min(s.tiltOpen[1], Math.PI / 2)) + 0.1);
+
+/* ---------- Colors at night ---------- */
+/** claw: the warm cream deep in the flower; body; tip: the luminous petal tips; blush: the paler inner petals. */
+type Palette = { claw: string; body: string; tip: string; blush: string };
+const night: Record<ColorName, Palette> = {
+  red: { claw: "#ffcf9e", body: "#8f0a22", tip: "#ff3b6b", blush: "#ff8fa3" },
+  pink: { claw: "#ffd6b0", body: "#b0305a", tip: "#ff8fb5", blush: "#ffc2d4" },
+  white: { claw: "#fff0c8", body: "#b9b3c4", tip: "#fff6f0", blush: "#ffffff" },
+  lavender: { claw: "#ffe2c4", body: "#6b3e9e", tip: "#c99cff", blush: "#ead8ff" },
+  blue: { claw: "#f4e6c0", body: "#22449a", tip: "#79a4ff", blush: "#c9dcff" },
+  yellow: { claw: "#ffb85a", body: "#c4840a", tip: "#ffd84a", blush: "#fff2ae" },
+  orange: { claw: "#ffcf9e", body: "#bf4318", tip: "#ff9a52", blush: "#ffd2ab" },
+};
+/** variant 0 as named, 1 softer, 2 deeper: little flowers in one color still differ, as the lotus pond's do. */
+function paletteFor(color: ColorName, shade: Shade, kind: FlowerKind, variant = 0): Palette {
+  let p = kind === "sunflower" && color === "yellow" ? { claw: "#a8560a", body: "#d98a0a", tip: "#ffcf2e", blush: "#ffe680" } : { ...night[color] };
+  const soften = (k: number) => { p = { ...p, body: mix(p.body, "#ffffff", k), tip: mix(p.tip, "#ffffff", k * 0.6), blush: mix(p.blush, "#ffffff", k) }; };
+  const deepen = (k: number) => { p = { ...p, body: mix(p.body, "#2a0418", k), tip: mix(p.tip, "#c0186a", k * 0.4) }; };
+  if (shade === "soft") soften(0.3);
+  if (shade === "deep") deepen(0.3);
+  if (variant === 1) soften(0.32);
+  if (variant === 2) deepen(0.28);
+  return p;
+}
+
+/* ---------- Shared shader pieces ---------- */
+const COMMON = /* glsl */`
+#define PI 3.14159265
+const vec3 MOON_DIR = ${v3(MOON_DIR)};
+const vec3 MOON_COL = vec3(0.72, 0.8, 1.0);
+const vec3 HEART_COL = vec3(1.0, 0.62, 0.28);
+const vec3 FLY_COL = vec3(0.74, 1.0, 0.28);
+float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
+`;
+/** Light from the modelled fireflies falling on a surface (world space; uFlyScale turns world distances into pond ones). */
+const FLY_LIGHT = /* glsl */`
+uniform vec4 uFlies[${HEROES}];
+uniform float uFlyScale;
+vec3 fireflyLight(vec3 P, vec3 N) {
+  vec3 sum = vec3(0.0);
+  for (int k = 0; k < ${HEROES}; k++) {
+    vec4 fly = uFlies[k];
+    vec3 d = fly.xyz - P;
+    float d2 = max(dot(d, d) * uFlyScale, 1e-4);
+    float facing = abs(dot(N, normalize(d))) * 0.6 + 0.4;
+    sum += FLY_COL * fly.w * facing / (d2 * 9.0 + 1.0);
+  }
+  return sum * 1.5;
+}
+`;
+const OUT = /* glsl */`
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+`;
+
+type U<T> = { value: T };
+/** What the whole pond shares with every flower: the clock, and where the fireflies are. */
+type Shared = { time: U<number>; flies: U<THREE.Vector4[]>; fliesWorld: U<THREE.Vector4[]>; flyScale: U<number>; heartWorld: U<THREE.Vector3>; heart: U<number> };
+
+/* ---------- Petals ---------- */
+const PETAL_VERTEX = /* glsl */`
+${COMMON}
+uniform float uBloom, uTime, uCount, uSpacing, uTiltBud, uBendBud, uCupBud, uTipCurl, uPoint, uRuffle, uStagger, uWidBud;
+uniform vec2 uLen, uWid, uRad, uHeight, uTiltOpen, uBendOpen, uCupOpen;
+varying vec3 vNormalL, vNormalW, vLocal, vWorld;
+varying vec2 vPetal;
+varying float vLayer, vSeed;
+float gLen, gWid, gRadius, gHeight, gTilt, gBend, gCup, gCurl, gPhi, gSeed;
+// (u from -1 to 1 across, v from 0 to 1 along) → flower space
+vec3 surface(float pu, float pv) {
+  // A pointed blade (lotus, lily) or a rounded one (rose, daisy), with a broad claw so the base closes into a cup.
+  float pointed = pow(max(sin(pow(pv, 0.8) * PI), 0.0), 0.85);
+  float x2 = abs(2.0 * pv - 1.0);
+  float rounded = sqrt(max(1.0 - x2 * x2 * x2, 0.0));
+  float outline = mix(rounded, pointed, uPoint) + pow(1.0 - pv, 3.0) * 0.16;
+  float x = pu * gWid * outline;
+  float bend = abs(gBend) < 0.002 ? 0.002 : gBend;
+  float a = pv * bend;
+  float cupLift = pu * pu * gCup * outline * gWid;
+  float y = sin(a) / bend * gLen - sin(a) * cupLift;
+  float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - pow(pv, 4.0) * gCurl * gLen
+    + uRuffle * sin(pu * 7.0 + gSeed * 9.0) * pv * pv * abs(pu) * gLen;
+  float z0 = -inward;
+  float y1 = y * cos(gTilt) - z0 * sin(gTilt) + gHeight;
+  float z1 = y * sin(gTilt) + z0 * cos(gTilt) + gRadius;
+  return vec3(x * cos(gPhi) + z1 * sin(gPhi), y1, z1 * cos(gPhi) - x * sin(gPhi));
+}
+void main() {
+  float idx = float(gl_InstanceID);
+  float layer, phi;
+  if (uSpacing < 0.5) { layer = idx / max(uCount - 1.0, 1.0); phi = idx * 2.39996323; }
+  else if (uSpacing < 1.5) { layer = mod(idx, 2.0) * 0.6 + hash1(idx + 3.0) * 0.25; phi = (idx + mod(idx, 2.0) * 0.5) / uCount * 6.2831853; }
+  else { float w = step(2.5, idx); layer = w; phi = mod(idx, 3.0) * 2.0943951 + w * 1.0471976; }
+  float r1 = hash1(idx + 17.0), r2 = hash1(idx + 101.0);
+  // Outer petals part first; the innermost wait their turn.
+  float delay = (1.0 - layer) * uStagger;
+  float open = smoothstep(delay, delay + 1.0 - uStagger, uBloom);
+  gLen = mix(uLen.x, uLen.y, pow(layer, 0.75)) * (r1 * 0.12 + 0.94);
+  gWid = gLen * mix(uWid.x, uWid.y, layer) * mix(uWidBud, 1.0, open);
+  gRadius = mix(uRad.x, uRad.y, layer);
+  gHeight = mix(uHeight.x, uHeight.y, layer);
+  float sway = sin(uTime * 0.55 + phi) * 0.014 * open;
+  gTilt = mix((r1 - 0.5) * 0.05 + uTiltBud, mix(uTiltOpen.x, uTiltOpen.y, pow(layer, 0.85)) + (r2 - 0.5) * 0.14, open) + sway;
+  gBend = mix(uBendBud, mix(uBendOpen.x, uBendOpen.y, layer), open);
+  gCup = mix(uCupBud, mix(uCupOpen.x, uCupOpen.y, layer), open);
+  gCurl = open * layer * uTipCurl;
+  gPhi = phi; gSeed = r1;
+  float pu = uv.x * 2.0 - 1.0, pv = uv.y;
+  vec3 local = surface(pu, pv);
+  // Normal from central differences on the same surface.
+  float e = 0.012, nv = clamp(pv, 0.04, 0.96);
+  vec3 du = surface(pu + e, nv) - surface(pu - e, nv);
+  vec3 dv = surface(pu, nv + e) - surface(pu, nv - e);
+  vec3 n = normalize(cross(dv, du));
+  vNormalL = n;
+  vNormalW = normalize(mat3(modelMatrix) * n);
+  vLocal = local; vPetal = vec2(pu, pv); vLayer = layer; vSeed = r1;
+  vec4 world = modelMatrix * vec4(local, 1.0);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+const PETAL_FRAGMENT = /* glsl */`
+${COMMON}
+${FLY_LIGHT}
+uniform vec3 uClaw, uBody, uTip, uBlush;
+uniform float uHeart, uPulse, uHeartY, uGain;
+varying vec3 vNormalL, vNormalW, vLocal, vWorld;
+varying vec2 vPetal;
+varying float vLayer, vSeed;
+void main() {
+  // Clamped: at a silhouette, anti-aliased pixels are shaded past the petal's edge, and at a pointed tip that can
+  // overshoot into white-hot flashes the glow pass would smear.
+  float fu = clamp(vPetal.x, -1.0, 1.0), fv = clamp(vPetal.y, 0.0, 1.0);
+  vec3 nL = normalize(vNormalL);
+  vec3 N = normalize(vNormalW);
+  vec3 V = normalize(cameraPosition - vWorld);
+  // Pigment: warm cream at the claw, the deep body, luminous tips, paler inner petals, fine veins, thin pale edges.
+  vec3 pigment = mix(uClaw, uBody, smoothstep(0.0, 0.24, fv));
+  pigment = mix(pigment, uTip, smoothstep(0.42, 1.0, fv) * 0.85);
+  pigment = mix(pigment, uBlush, (1.0 - vLayer) * 0.28);
+  float veinLine = 1.0 - smoothstep(0.0, 0.3, abs(sin(fu * 21.0 + vSeed * 6.0)));
+  float veinMask = smoothstep(0.05, 0.3, fv) * (1.0 - smoothstep(0.7, 1.0, fv));
+  pigment *= 1.0 - veinLine * veinMask * 0.18;
+  pigment = mix(pigment, pigment * 1.3 + 0.02, pow(abs(fu), 4.0));
+  // Moonlight on the face we see, and a little soaking through from behind: petals are thin.
+  float seen = dot(N, V) >= 0.0 ? 1.0 : -1.0;
+  float depth = mix(0.25, 1.0, smoothstep(0.0, 0.6, fv)) * mix(0.55, 1.0, vLayer);
+  float moonSide = dot(N * seen, MOON_DIR);
+  vec3 moon = MOON_COL * (max(moonSide, 0.0) * 0.8 + max(-moonSide, 0.0) * 0.3 + 0.14) * depth * 0.5;
+  // The light inside the flower: the inner face lit directly, the outside only by what soaks through, deeper and redder.
+  vec3 toHeart = vec3(0.0, uHeartY, 0.0) - vLocal;
+  float dHeart = length(toHeart);
+  float towards = dot(nL, toHeart / max(dHeart, 1e-4));
+  float innerFace = smoothstep(-0.12, 0.12, dot(N, V));
+  float direct = max(towards, 0.0) * 0.75 + 0.25;
+  vec3 through = vec3(1.0, 0.34, 0.3) * (abs(towards) * 0.4 + 0.16);
+  vec3 heart = HEART_COL * uHeart * mix(through, vec3(direct), innerFace) / (dHeart * dHeart * 1.5 + 1.0);
+  // …and the same light glowing through the closed bud, like a paper lantern, beating like a heart.
+  float band = fv - 0.42;
+  vec3 lantern = vec3(1.0, 0.5, 0.3) * uPulse * exp(band * band * -6.0) * 0.7;
+  float grazing = clamp(1.0 - abs(dot(N, V)), 0.0, 1.0);
+  vec3 rim = mix(MOON_COL, vec3(1.0, 0.55, 0.62), 0.6) * grazing * grazing * grazing * depth * 0.7;
+  // Pale petals (white, yellow) take the same light far brighter than crimson ones: theirs is held back to match.
+  vec3 light = vec3(0.02, 0.03, 0.06) + moon + (heart + lantern) * uGain + fireflyLight(vWorld, N);
+  gl_FragColor = vec4(clamp(pigment * light + rim, 0.0, 4.0), 1.0);
+  ${OUT}
+}`;
+
+/** A vertex shader for meshes lit in world space: passes the world position, normal and local position along. */
+const LIT_VERTEX = /* glsl */`
+varying vec3 vWorld, vNormalW, vLocal;
+varying vec2 vUv;
+void main() {
+  vec4 local = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+    local = instanceMatrix * local;
+  #endif
+  vLocal = position; vUv = uv;
+  vec4 world = modelMatrix * local;
+  vWorld = world.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`;
+
+type Bloom = { bloom: U<number>; heart: U<number>; pulse: U<number> };
+const bloomUniforms = (): Bloom => ({ bloom: { value: 0 }, heart: { value: 0.06 }, pulse: { value: 0.3 } });
+
+/** How light a palette's petals are (linear luminance of body and tip), for evening out the light inside them. */
+const lightness = (p: Palette) => {
+  const l = (hex: string) => { const c = new THREE.Color(hex); return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; };
+  return (l(p.body) + l(p.tip)) / 2;
+};
+
+function petalMaterial(shape: Shape, palette: Palette, u: Bloom, shared: Shared, count: number) {
+  const vec2 = (p: [number, number]) => ({ value: new THREE.Vector2(...p) });
+  return new THREE.ShaderMaterial({
+    vertexShader: PETAL_VERTEX, fragmentShader: PETAL_FRAGMENT, side: THREE.DoubleSide,
+    uniforms: {
+      uBloom: u.bloom, uHeart: u.heart, uPulse: u.pulse, uTime: shared.time, uFlies: shared.fliesWorld, uFlyScale: shared.flyScale,
+      uCount: { value: count }, uSpacing: { value: shape.spacing },
+      uLen: vec2(shape.len), uWid: vec2(shape.wid), uRad: vec2(shape.rad), uHeight: vec2(shape.height),
+      uTiltBud: { value: shape.tiltBud }, uTiltOpen: vec2(shape.tiltOpen), uBendBud: { value: shape.bendBud }, uBendOpen: vec2(shape.bendOpen),
+      uCupBud: { value: shape.cupBud }, uCupOpen: vec2(shape.cupOpen), uTipCurl: { value: shape.tipCurl }, uPoint: { value: shape.point },
+      uRuffle: { value: shape.ruffle }, uStagger: { value: shape.stagger }, uWidBud: { value: shape.widBud ?? 1 }, uHeartY: { value: shape.heart },
+      uGain: { value: THREE.MathUtils.clamp(0.2 / Math.max(lightness(palette), 1e-3), 0.3, 1) },
+      uClaw: { value: new THREE.Color(palette.claw) }, uBody: { value: new THREE.Color(palette.body) },
+      uTip: { value: new THREE.Color(palette.tip) }, uBlush: { value: new THREE.Color(palette.blush) },
+    },
+  });
+}
+
+/** The lotus seed pod: green-gold with its seed cells, lit by the flower's own light. */
+function podMaterial(u: Bloom) {
+  return new THREE.ShaderMaterial({
+    vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart },
+    fragmentShader: /* glsl */`
+      uniform float uHeart;
+      varying vec3 vWorld, vNormalW, vLocal;
+      void main() {
+        float top = smoothstep(0.5, 0.9, normalize(vNormalW).y);
+        vec2 cell = fract(vLocal.xz * 16.0) - 0.5;
+        float seed = 1.0 - smoothstep(0.16, 0.3, length(cell));
+        vec3 body = mix(vec3(0.16, 0.19, 0.012), vec3(0.82, 0.53, 0.06), top);
+        gl_FragColor = vec4(body * (1.0 - seed * top * 0.6) * (uHeart * 0.5 + 0.12), 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+/** A daisy's golden disc, or a sunflower's dark seed head with its spiral of florets. */
+function discMaterial(u: Bloom, sunflower: boolean) {
+  const [inner, outer] = sunflower ? ["vec3(0.04, 0.018, 0.006)", "vec3(0.16, 0.07, 0.012)"] : ["vec3(0.6, 0.3, 0.012)", "vec3(0.95, 0.62, 0.05)"];
+  return new THREE.ShaderMaterial({
+    vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart, uBloom: u.bloom },
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      uniform float uHeart, uBloom;
+      varying vec3 vWorld, vNormalW, vLocal;
+      void main() {
+        vec2 p = vLocal.xz;
+        float r = length(p) / ${sunflower ? "0.5" : "0.28"};
+        float a = atan(p.y, p.x + 1e-5);
+        float florets = smoothstep(0.35, 0.0, abs(sin(a * 13.0 + r * 34.0)) * abs(sin(a * 8.0 - r * 21.0)));
+        vec3 body = mix(${inner}, ${outer}, smoothstep(0.2, 1.0, r)) * (1.0 + florets * 0.6);
+        float lit = max(dot(normalize(vNormalW), MOON_DIR), 0.0) * 0.35 + 0.12 + uHeart * 0.45;
+        gl_FragColor = vec4(body * lit * smoothstep(0.0, 0.4, uBloom + 0.2), 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+/** Stamens glowing gold toward their tips, brighter as the flower's light grows (darker anthers for tulips and lilies). */
+function stamenMaterial(u: Bloom, dark: boolean) {
+  const [base, tip] = dark ? ["vec3(0.3, 0.12, 0.02)", "vec3(0.55, 0.2, 0.04)"] : ["vec3(0.58, 0.25, 0.012)", "vec3(1.0, 0.82, 0.35)"];
+  return new THREE.ShaderMaterial({
+    vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart },
+    fragmentShader: /* glsl */`
+      uniform float uHeart;
+      varying vec2 vUv;
+      void main() {
+        float t = clamp(vUv.y, 0.0, 1.0);
+        gl_FragColor = vec4(mix(${base}, ${tip}, t * t) * (uHeart * mix(0.35, 1.25, t) + 0.05), 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+/** A soft bloom of light sitting in the cup; petals in front of it hide it naturally. */
+function heartGlowMaterial(u: Bloom, size: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uHeart: u.heart, uPulse: u.pulse, uSize: { value: size } },
+    vertexShader: /* glsl */`
+      uniform float uSize;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 centre = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        gl_Position = projectionMatrix * (centre + vec4(position.xy * uSize, 0.0, 0.0));
+      }`,
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      uniform float uHeart, uPulse;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        gl_FragColor = vec4(HEART_COL * exp(-r * r * 7.0) * (uHeart * 0.2 + uPulse * 0.04), 1.0);
+      }`,
+  });
+}
+
+/** Stem and calyx: dark green in moonlight, warmed a touch by the flower above. */
+function stalkMaterial(u: Bloom) {
+  return new THREE.ShaderMaterial({
+    vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart },
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      uniform float uHeart;
+      varying vec3 vWorld, vNormalW;
+      void main() {
+        vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
+        float rim = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.5);
+        vec3 lit = MOON_COL * (max(dot(N, MOON_DIR), 0.0) * 0.5 + 0.12) + HEART_COL * uHeart * 0.08;
+        gl_FragColor = vec4(vec3(0.028, 0.1, 0.022) * lit + MOON_COL * rim * 0.06, 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+type Geometries = { stamen: THREE.BufferGeometry; glow: THREE.PlaneGeometry; disc: THREE.BufferGeometry };
+
+/** One flower: its petals, heart, stem and the light inside it. */
+function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometries: Geometries, o: { x: number; z: number; scale: number; yaw: number; mini: boolean; detail: number }) {
+  const shape = shapes[kind], u = bloomUniforms();
+  const count = o.mini ? shape.mini : shape.petals;
+  const grid: [number, number] = o.mini ? [8, 18] : o.detail ? [14, 30] : [10, 22];
+  // Outer group: where it stands, nodding toward the viewer. Inner: its own turn and size.
+  const outer = new THREE.Group(), inner = new THREE.Group();
+  outer.position.set(o.x, shape.stand * o.scale, o.z);
+  outer.rotation.x = shape.nod;
+  inner.rotation.y = o.yaw; inner.scale.setScalar(o.scale);
+  outer.add(inner);
+  const disposables: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
+
+  const petalGeometry = keep(new THREE.PlaneGeometry(1, 1, grid[0], grid[1]).translate(0, 0.5, 0)); // uv.y runs base → tip
+  const petals = new THREE.InstancedMesh(petalGeometry, keep(petalMaterial(shape, palette, u, shared, count)), count);
+  petals.frustumCulled = false;
+  inner.add(petals);
+  const stalk = keep(stalkMaterial(u));
+  const stem = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.034, 0.042, shape.stand + 0.4, 10, 1)), stalk);
+  stem.position.y = (-shape.stand - 0.4) / 2;
+  const calyx = new THREE.Mesh(keep(new THREE.SphereGeometry(0.31, 24, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), stalk);
+  calyx.position.y = 0.07; calyx.scale.set(shape.center === "disc" ? 1.2 : 1, 0.6, shape.center === "disc" ? 1.2 : 1);
+  inner.add(stem, calyx);
+  if (shape.center === "pod") {
+    const pod = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.19, 0.1, 0.2, 28, 1)), keep(podMaterial(u)));
+    pod.position.y = 0.11; inner.add(pod);
+  }
+  if (shape.center === "disc") {
+    const disc = new THREE.Mesh(geometries.disc, keep(discMaterial(u, kind === "sunflower")));
+    const r = kind === "sunflower" ? 0.5 : 0.28;
+    disc.scale.set(r, r * 0.45, r); disc.position.y = 0.06; inner.add(disc);
+  }
+  const stamenCount = shape.center === "pod" ? (o.mini ? 44 : shape.stamens) : shape.center === "stamens" ? (o.mini ? Math.ceil(shape.stamens / 2) : shape.stamens) : 0;
+  if (stamenCount) {
+    const stamens = new THREE.InstancedMesh(geometries.stamen, keep(stamenMaterial(u, kind === "tulip" || kind === "lily")), stamenCount);
+    stamens.frustumCulled = false;
+    const t = new THREE.Object3D(), rnd = random(3 + count);
+    const long = kind === "lily" || kind === "tulip";
+    for (let i = 0; i < stamenCount; i++) {
+      const ang = long ? (i / stamenCount) * Math.PI * 2 : i * 2.39996323, rad = long ? 0.04 : 0.17 + rnd() * 0.07;
+      t.position.set(Math.cos(ang) * rad, long ? 0.05 : 0.2, Math.sin(ang) * rad);
+      t.rotation.set(0, 0, 0); t.rotateY(-ang); t.rotateZ(-(long ? 0.25 + rnd() * 0.15 : 0.35 + rnd() * 0.5));
+      t.scale.set(1, long ? 3.2 : 0.8 + rnd() * 0.5, 1);
+      t.updateMatrix(); stamens.setMatrixAt(i, t.matrix);
+    }
+    stamens.instanceMatrix.needsUpdate = true;
+    inner.add(stamens);
+  }
+  const glow = new THREE.Mesh(geometries.glow, keep(heartGlowMaterial(u, 1.5 * o.scale * S)));
+  glow.position.y = 0.5; glow.frustumCulled = false; inner.add(glow);
+  outer.traverse(x => { x.userData.noAO = true; });
+  /** Where its light sits, in the pond's own space. */
+  const heart = new THREE.Vector3(o.x, (shape.stand + shape.heart) * o.scale, o.z);
+  return {
+    object: outer, u, heart, shape, scale: o.scale,
+    /** Sets how open it is (0 bud, 1 fully open) and its heartbeat. */
+    pose(value: number, t: number, beatPhase: number) {
+      const beat = (t / 1.3 + beatPhase) % 1;
+      const thump = Math.exp(-(((beat - 0.1) / 0.055) ** 2)) + 0.6 * Math.exp(-(((beat - 0.32) / 0.07) ** 2));
+      u.bloom.value = value;
+      u.heart.value = 0.06 + 2.4 * smooth((value - 0.2) / 0.8);
+      u.pulse.value = (0.3 + 0.7 * thump) * (1 - 0.9 * smooth(value * 1.4));
+    },
+    dispose() { for (const d of disposables) d.dispose(); },
+  };
+}
+
+/* ---------- Fireflies ---------- */
+// Positions and brightness are worked out on the CPU (64 points is nothing) and shared through uniforms, so the glow
+// sprites, the modelled insects and the light they cast on the petals always agree.
+type Fly = { home: THREE.Vector3; amp: THREE.Vector3; freq: THREE.Vector3; phase: THREE.Vector3; period: number; offset: number; bornAt: number; rise: number };
+
+function buildFlies(perch: THREE.Vector3): Fly[] {
+  const rnd = random(7), range = (a: number, b: number) => a + (b - a) * rnd();
+  return Array.from({ length: FLIES }, (_, i) => {
+    const hero = i < HEROES, ambient = i < AMBIENT_END;
+    // Out to the sides and behind; never hanging right in front of the flower, between it and the viewer.
+    let ang = range(0, Math.PI * 2);
+    if (Math.sin(ang) > 0.55 && !hero) ang += Math.PI * 0.6;
+    const rad = hero ? range(2.3, 3.4) : ambient ? range(3.4, 9.0) : range(2.2, 8.5);
+    const home = new THREE.Vector3(Math.cos(ang) * rad, hero ? range(0.9, 2.4) : range(0.4, 3.8), Math.sin(ang) * rad);
+    if (i === PERCHED) home.copy(perch);
+    const reach = hero ? 0.45 : 0.9;
+    return {
+      home, amp: new THREE.Vector3(range(0.3, 1) * reach, range(0.2, 0.6) * reach, range(0.3, 1) * reach),
+      freq: new THREE.Vector3(range(0.16, 0.42), range(0.2, 0.5), range(0.16, 0.42)),
+      phase: new THREE.Vector3(range(0, 6.28), range(0, 6.28), range(0, 6.28)),
+      period: range(3.4, 7.5), offset: rnd(), bornAt: ambient ? -1 : range(0.8, 5.5), rise: range(3.0, 5.5),
+    };
+  });
+}
+
+/** Where a fly is at time t, and how brightly it glows. sinceOpen < 0: the flower hasn't opened yet. */
+function flyAt(fly: Fly, i: number, t: number, sinceOpen: number, heart: THREE.Vector3, out: THREE.Vector4) {
+  const { home, amp, freq, phase } = fly;
+  let x = home.x, y = home.y, z = home.z;
+  if (i !== PERCHED) {
+    x += amp.x * Math.sin(freq.x * t + phase.x) + 0.05 * Math.sin(freq.z * 3.3 * t + phase.y);
+    y += amp.y * Math.sin(freq.y * t + phase.y) + 0.04 * Math.sin(freq.x * 4.1 * t + phase.z);
+    z += amp.z * Math.sin(freq.z * t + phase.z) + 0.05 * Math.sin(freq.y * 2.9 * t + phase.x);
+    y = Math.max(y, 0.12);
+  }
+  // The glow swells and fades like a slow breath: with this many lights, sharp flashes read as flicker.
+  const c = (t / fly.period + fly.offset) % 1;
+  const swell = c < 0.55 ? Math.sin((c / 0.55) * Math.PI) ** 2 : 0;
+  let glow = 0.14 + 0.86 * swell;
+  if (fly.bornAt >= 0) {
+    // Born inside the flower: spiralling up out of its heart as it opens.
+    const k = sinceOpen < 0 ? 0 : smooth((sinceOpen - fly.bornAt) / fly.rise);
+    const swirl = phase.x + k * 7, ring = Math.sin(k * Math.PI) * 0.8;
+    x = heart.x + (x - heart.x) * k + Math.cos(swirl) * ring;
+    y = heart.y + (y - heart.y) * k + Math.sin(k * Math.PI) * 0.6;
+    z = heart.z + (z - heart.z) * k + Math.sin(swirl) * ring;
+    glow = (glow * smooth(k * 1.5 - 0.5) + 0.9 * Math.sin(Math.min(k * 1.4, 1) * Math.PI)) * smooth(k * 8);
+  }
+  return out.set(x, y, z, glow);
+}
+
+function flyGlowMaterial(shared: Shared, focus: U<number>) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uFlies: shared.flies, uFocus: focus, uScale: { value: S } },
+    vertexShader: /* glsl */`
+      uniform vec4 uFlies[${FLIES}];
+      uniform float uFocus, uScale;
+      varying vec2 vUv;
+      varying float vGlow, vBlur;
+      void main() {
+        vec4 fly = uFlies[gl_InstanceID];
+        vec4 centre = modelViewMatrix * vec4(fly.xyz, 1.0);
+        // Out-of-focus flies swell into soft discs, the way a lens would draw them.
+        float dist = length(centre.xyz) / uScale;
+        float blur = clamp((abs(dist - uFocus) - 2.2) / uFocus * 1.5, 0.0, 1.0);
+        vUv = uv; vGlow = fly.w; vBlur = blur;
+        gl_Position = projectionMatrix * (centre + vec4(position.xy * mix(0.36, 0.52, blur) * uScale, 0.0, 0.0));
+      }`,
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      varying vec2 vUv;
+      varying float vGlow, vBlur;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        // The core is a few pixels wide on purpose: a pin-point shimmers as it moves.
+        float core = exp(-r * r * 150.0) * 3.2;
+        float halo = 0.012 / (r * r + 0.012) * (1.0 - smoothstep(0.35, 1.0, r));
+        vec3 sharp = vec3(1.0, 1.0, 0.72) * core + FLY_COL * halo * 0.9;
+        vec3 soft = FLY_COL * (1.0 - smoothstep(0.22, 0.5, r)) * 0.26;
+        gl_FragColor = vec4(mix(sharp, soft, smoothstep(0.12, 0.6, vBlur)) * vGlow, 1.0);
+      }`,
+  });
+}
+
+/** A small low-poly firefly: head, shield, lantern abdomen, feelers and two wings. aPart = (glows, isWing, wingSide). */
+function fireflyGeometry() {
+  const tag = (g: THREE.BufferGeometry, glow: number, wing: number, side: number) => {
+    const n = g.getAttribute("position").count, data = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) data.set([glow, wing, side], i * 3);
+    g.setAttribute("aPart", new THREE.BufferAttribute(data, 3));
+    return g;
+  };
+  const abdomen = tag(new THREE.SphereGeometry(0.2, 7, 5).scale(1, 0.85, 1.9), 1, 0, 0);
+  const thorax = tag(new THREE.SphereGeometry(0.17, 6, 4).scale(1.05, 0.85, 1.2).translate(0, 0.02, 0.52), 0, 0, 0);
+  const head = tag(new THREE.SphereGeometry(0.11, 6, 4).translate(0, -0.02, 0.76), 0, 0, 0);
+  const feeler = (side: number) => tag(new THREE.CylinderGeometry(0.008, 0.012, 0.42, 3).translate(0, 0.21, 0).rotateX(1.05).rotateY(side * 0.45).translate(side * 0.04, 0.02, 0.82), 0, 0, 0);
+  const wing = (side: number) => tag(new THREE.CircleGeometry(1, 8).rotateX(-Math.PI / 2).scale(0.15, 1, 0.56).translate(side * 0.05, 0.16, 0.42 - 0.56), 0, 1, side);
+  const parts = [abdomen, thorax, head, feeler(1), feeler(-1), wing(1), wing(-1)];
+  const merged = mergeGeometries(parts.map(g => g.toNonIndexed()))!;
+  parts.forEach(g => g.dispose());
+  return merged.scale(HERO_SIZE, HERO_SIZE, HERO_SIZE);
+}
+
+function fireflyBodyMaterial(shared: Shared, headings: U<THREE.Vector4[]>) {
+  const h = (n: number) => f(n * HERO_SIZE);
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uFlies: shared.flies, uHeadings: headings, uTime: shared.time },
+    vertexShader: /* glsl */`
+      attribute vec3 aPart;
+      uniform vec4 uFlies[${FLIES}];
+      uniform vec4 uHeadings[${HEROES}];
+      uniform float uTime;
+      varying vec3 vN;
+      varying float vLamp, vWing, vGlow;
+      void main() {
+        float idx = float(gl_InstanceID);
+        float isWing = aPart.y, side = aPart.z;
+        float flying = 1.0 - step(${f(PERCHED - 0.5)}, idx);
+        // Wings spread out from the hinge on the shield, then beat.
+        vec3 hinge = vec3(0.0, ${h(0.16)}, ${h(0.42)});
+        vec3 rel = position - hinge;
+        float spread = -side * mix(0.1, 1.15, flying);
+        float beat = side * (sin(uTime * 14.0 + idx * 2.1) * 0.3 + 0.4) * flying;
+        float sx = rel.x * cos(spread) + rel.z * sin(spread);
+        float sz = rel.z * cos(spread) - rel.x * sin(spread);
+        vec3 wingPos = hinge + vec3(sx * cos(beat) - rel.y * sin(beat), sx * sin(beat) + rel.y * cos(beat), sz);
+        vec3 model = mix(position, wingPos, isWing);
+        // Carried to its place, nose along its heading.
+        vec4 state = uFlies[gl_InstanceID];
+        vec3 fwd = normalize(uHeadings[gl_InstanceID].xyz);
+        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
+        vec3 up = cross(fwd, right);
+        vec3 p = state.xyz + right * model.x + up * model.y + fwd * model.z;
+        vN = normalize(mat3(modelMatrix) * (right * normal.x + up * normal.y + fwd * normal.z));
+        vLamp = aPart.x; vWing = isWing; vGlow = state.w;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      varying vec3 vN;
+      varying float vLamp, vWing, vGlow;
+      void main() {
+        vec3 lamp = FLY_COL * (vGlow * 3.2 + 0.3);
+        vec3 shell = vec3(0.03, 0.028, 0.036) + MOON_COL * max(dot(normalize(vN), MOON_DIR), 0.0) * 0.1 + FLY_COL * vGlow * 0.07;
+        vec3 membrane = vec3(0.3, 0.38, 0.5) * 0.14 + FLY_COL * vGlow * 0.05;
+        gl_FragColor = vec4(mix(mix(shell, lamp, vLamp), membrane, vWing), 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+/** Gold dust drifting up out of the open flower. Pure shader motion, no CPU work. */
+function pollenMaterial(shared: Shared, heart: THREE.Vector3, scale: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: shared.time, uHeart: shared.heart, uScale: { value: S } },
+    vertexShader: /* glsl */`
+      ${COMMON}
+      uniform float uTime, uScale;
+      varying vec2 vUv;
+      varying float vFade, vShimmer;
+      void main() {
+        float idx = float(gl_InstanceID);
+        float a = hash1(idx + 3.0), b = hash1(idx + 57.0), c = hash1(idx + 211.0);
+        float life = fract(uTime * mix(0.035, 0.07, a) + b);
+        float ang = b * 6.283 + life * 2.5 + uTime * 0.05;
+        float rad = mix(0.15, 1.1, c) * (life * 0.9 + 0.25) * ${f(scale)};
+        vec3 centre = ${v3(heart)} + vec3(cos(ang) * rad, life * ${f(1.7 * scale)} + sin(uTime * 0.7 + idx) * 0.05, sin(ang) * rad);
+        vFade = smoothstep(0.0, 0.15, life) * (1.0 - smoothstep(0.55, 1.0, life));
+        vShimmer = sin(uTime * 1.2 + idx * 12.9) * 0.2 + 0.8;
+        vUv = uv;
+        vec4 cv = modelViewMatrix * vec4(centre, 1.0);
+        gl_Position = projectionMatrix * (cv + vec4(position.xy * mix(0.05, 0.085, c) * uScale, 0.0, 0.0));
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uHeart;
+      varying vec2 vUv;
+      varying float vFade, vShimmer;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        gl_FragColor = vec4(vec3(1.0, 0.78, 0.42) * exp(-r * r * 10.0) * vFade * vShimmer * uHeart * 0.8, 1.0);
+      }`,
+  });
+}
+
+/* ---------- Lily pads ---------- */
+function padMaterial(shared: Shared) {
+  return new THREE.ShaderMaterial({
+    vertexShader: LIT_VERTEX,
+    uniforms: { uFlies: shared.fliesWorld, uFlyScale: shared.flyScale, uHeartWorld: shared.heartWorld, uHeart: shared.heart },
+    // Pads lie almost on the water: this keeps the two from fighting over the same pixels.
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    fragmentShader: /* glsl */`
+      ${COMMON}
+      ${FLY_LIGHT}
+      uniform vec3 uHeartWorld;
+      uniform float uHeart;
+      varying vec3 vWorld;
+      varying vec2 vUv;
+      void main() {
+        vec2 q = (vUv - 0.5) * 2.0;
+        float r = length(q);
+        float ang = atan(q.y, q.x + 1e-5);
+        // A softly scalloped rim, and the wedge every lily pad has.
+        if (r > sin(ang * 9.0) * 0.025 + 0.96 || abs(ang) < smoothstep(0.04, 0.5, r) * 0.2) discard;
+        vec3 V = normalize(cameraPosition - vWorld);
+        float vein = pow(abs(cos(ang * 8.0)), 40.0) * smoothstep(0.1, 0.5, r);
+        vec3 leaf = mix(vec3(0.003, 0.018, 0.009), vec3(0.008, 0.056, 0.023), r * 0.6 + vein * 0.5);
+        float sheen = pow(max(dot(normalize(MOON_DIR + V), vec3(0.0, 1.0, 0.0)), 0.0), 90.0);
+        vec3 toHeart = uHeartWorld - vWorld;
+        vec3 heart = HEART_COL * uHeart * 0.7 / (dot(toHeart, toHeart) * uFlyScale * 0.5 + 1.0);
+        vec3 light = vec3(0.02, 0.03, 0.05) + MOON_COL * MOON_DIR.y * 0.2 + heart + fireflyLight(vWorld, vec3(0.0, 1.0, 0.0));
+        gl_FragColor = vec4(leaf * light + MOON_COL * sheen * 0.5, 1.0);
+        ${OUT}
+      }`,
+  });
+}
+
+/* ---------- Water: a real planar reflection, gently disturbed ---------- */
+const WaterShader = {
+  name: "MoonPondWater",
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, time: { value: 0 }, haze: { value: new THREE.Color() } },
+  vertexShader: /* glsl */`
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    varying vec2 vLocal;
+    void main() {
+      vUv = textureMatrix * vec4(position, 1.0);
+      vLocal = position.xy;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float time;
+    uniform vec3 haze;
+    varying vec4 vUv;
+    varying vec2 vLocal;
+    void main() {
+      vec2 p = vLocal;
+      float r = length(p);
+      vec2 away = p / max(r, 0.001);
+      // Slow rings leaving the flower's stem, plus a restless surface.
+      float rings = sin(r * 7.0 - time) * (0.012 / (r * 0.5 + 1.0));
+      vec2 drift = vec2(sin(p.x * 2.3 + time * 0.35 + sin(p.y * 1.7)), cos(p.y * 2.1 - time * 0.3 + sin(p.x * 1.3))) * 0.004;
+      vec2 ripple = vec2(sin(p.y * 11.0 + time * 0.9 + p.x * 3.0), sin(p.x * 13.0 - time * 0.7 + p.y * 4.0)) * 0.0014;
+      vec2 uv = vUv.xy / vUv.w + away * rings + drift + ripple;
+      // Water softens what it reflects: read the mirror a little out of focus.
+      vec3 reflection = texture2D(tDiffuse, uv).rgb * 0.28;
+      for (int i = 0; i < 6; i++) {
+        float a = float(i) * 1.0471976;
+        reflection += texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * 0.0034).rgb * 0.12;
+      }
+      vec3 col = reflection * vec3(0.66, 0.72, 0.82) * 0.55 + vec3(0.0022, 0.0042, 0.009);
+      // Dissolving into the night, with no horizon line.
+      col = mix(col, haze, smoothstep(9.0, 24.0, r));
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+
+/* ---------- Where the little flowers grow ---------- */
+/**
+ * One spot per photo, in the order they fill: beside the flower first, then behind it, then further out. Each is
+ * [x, z, size] in the pond's units; the main flower stands at the middle and the viewer looks from +z.
+ */
+const SLOTS: [number, number, number][] = [
+  [-4.3, -0.4, 0.46], [4.4, -0.7, 0.44], [-2.9, -3.9, 0.4], [3.1, -3.7, 0.42], [-5.9, -2.6, 0.38], [6.0, -2.9, 0.4],
+  [-1.3, -6.0, 0.36], [1.6, -6.3, 0.38], [-5.7, 1.5, 0.44], [5.8, 1.2, 0.42], [-4.4, -6.3, 0.36], [4.6, -6.6, 0.36],
+  [-7.7, -0.3, 0.38], [7.8, -0.6, 0.38], [0.2, -8.6, 0.34], [-3.0, -8.7, 0.34], [3.3, -9.0, 0.34], [-7.5, -4.9, 0.36],
+  [7.7, -5.2, 0.36], [-6.5, -8.2, 0.32], [6.7, -8.4, 0.32], [-9.2, -2.8, 0.34], [9.3, -3.1, 0.34], [-1.6, -10.6, 0.32],
+];
+const CARD_HEIGHT = 0.66;
+const cardY = (scale: number) => 1.72 * scale + 0.72;
+
+function cardMaterial(photo: THREE.Texture | null, c: { appear: U<number>; open: U<number>; aspect: U<number>; has: U<number>; waterY: U<number> }) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uPhoto: { value: photo }, uAppear: c.appear, uOpen: c.open, uAspect: c.aspect, uHas: c.has, uWaterY: c.waterY },
+    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D uPhoto;
+      uniform float uAppear, uOpen, uAspect, uHas, uWaterY;
+      varying vec2 vUv;
+      void main() {
+        // Not in the water's mirror: photographs hang in the air, they don't float on it.
+        if (cameraPosition.y < uWaterY) discard;
+        // Worked in units of the plane's height, so the corners stay round at any proportion.
+        vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+        vec2 halfSize = vec2(uAspect, 1.0) * ${f(0.5 * CARD_FILL)};
+        float corner = 0.016, mount = 0.011;
+        vec2 q = abs(p) - halfSize + corner;
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+        float aa = max(fwidth(sd), 1e-4);
+        float paperMask = 1.0 - smoothstep(-aa, aa, sd);
+        float photoMask = 1.0 - smoothstep(-aa, aa, sd + mount);
+        vec2 st = clamp(p / (halfSize - mount) * 0.5 + 0.5, 0.0, 1.0);
+        vec3 picture = uHas > 0.5 ? texture2D(uPhoto, st).rgb : vec3(0.42, 0.2, 0.26);
+        // At rest a touch dimmer, softly falling off toward its edges; looked at, simply the photograph.
+        float resting = 1.0 - uOpen;
+        float falloff = 1.0 - smoothstep(0.35, 1.25, length(p / halfSize)) * 0.3 * resting;
+        vec3 print = picture * falloff * mix(0.7, 0.8, uOpen);
+        vec3 paper = vec3(0.94, 0.89, 0.81) * mix(0.56, 0.72, uOpen);
+        // A breath of warm light around the print, so it lifts off the night without a hard ring.
+        float edge = 1.0 - smoothstep(0.02, ${f((1 - CARD_FILL) * 0.5)}, max(sd, 0.0));
+        float halo = exp(-max(sd, 0.0) * 34.0) * edge;
+        vec3 col = mix(vec3(1.0, 0.76, 0.58) * 0.75, mix(paper, print, photoMask), paperMask);
+        gl_FragColor = vec4(col, max(paperMask, halo * mix(0.2, 0.32, uOpen)) * uAppear);
+      }`,
+  });
+}
+
+function threadMaterial(opacity: U<number>, waterY: U<number>) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: opacity, uWaterY: waterY },
+    vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform float uOpacity, uWaterY;
+      varying vec2 vUv;
+      void main() {
+        if (cameraPosition.y < uWaterY) discard;
+        gl_FragColor = vec4(vec3(1.0, 0.8, 0.6) * uOpacity * mix(0.32, 0.05, vUv.y), 1.0);
+      }`,
+  });
+}
+
+/* ---------- The pond ---------- */
+export function moonPond(spec: FlowerSpec, dense: boolean): Arrangement {
+  const group = new THREE.Group();
+  const root = new THREE.Group(); // the pond's own units
+  root.scale.setScalar(S);
+  group.add(root);
+  const disposables: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+  const shared: Shared = {
+    time: { value: 0 },
+    flies: { value: Array.from({ length: FLIES }, () => new THREE.Vector4(0, -10, 0, 0)) },
+    fliesWorld: { value: Array.from({ length: HEROES }, () => new THREE.Vector4(0, -10, 0, 0)) },
+    flyScale: { value: 1 / (S * S) },
+    heartWorld: { value: new THREE.Vector3() },
+    heart: { value: 0.06 },
+  };
+  const geometries: Geometries = {
+    stamen: keep(new THREE.ConeGeometry(0.007, 0.22, 5, 1).translate(0, 0.11, 0)),
+    glow: keep(new THREE.PlaneGeometry(1, 1)),
+    disc: keep(new THREE.SphereGeometry(1, 28, 8, 0, Math.PI * 2, 0, Math.PI / 2)),
+  };
+
+  /* The main flower, in the middle */
+  const entry = spec.flowers[0];
+  const kind = entry?.kind ?? "lotus";
+  const color = colorFor(spec, kind, 0, entry);
+  const shape = shapes[kind];
+  const heroScale = 1.5 * shape.size;
+  const hero = makeFlower(kind, paletteFor(color, spec.shade, kind), shared, geometries, { x: 0, z: 0, scale: heroScale, yaw: 0, mini: false, detail: dense ? 1 : 0 });
+  root.add(hero.object);
+  const heroHeart = hero.heart;
+
+  /* Water */
+  const water = new Reflector(keep(new THREE.CircleGeometry(26, 72)), {
+    textureWidth: coarse ? 384 : dense ? 768 : 512, textureHeight: coarse ? 384 : dense ? 768 : 512,
+    clipBias: 0.003, multisample: 0, shader: WaterShader,
+  });
+  water.rotation.x = -Math.PI / 2;
+  const waterUniforms = (water.material as THREE.ShaderMaterial).uniforms;
+  waterUniforms.haze.value.copy(hazeOf(moonpondSky));
+  root.add(water);
+
+  /* Lily pads, clear of the flowers (and of the places the first little flowers will grow) */
+  const reach = reachOf(shape) * heroScale;
+  const rnd = random(21);
+  const pads: { x: number; z: number; size: number; turn: number }[] = [{ x: Math.max(3.05, reach + 0.9), z: 1.1, size: 0.62, turn: 0.6 }];
+  const clear = (x: number, z: number, size: number) => Math.hypot(x, z) > reach + 0.25 + size * 0.5
+    && SLOTS.slice(0, 8).every(([sx, sz, s]) => Math.hypot(sx - x, sz - z) > 1.75 * s + size * 0.5);
+  for (let guard = 0; pads.length < 14 && guard < 800; guard++) {
+    const ang = rnd() * Math.PI * 2, rad = 3 + rnd() * 5.5;
+    const pad = { x: Math.cos(ang) * rad, z: Math.sin(ang) * rad, size: 0.36 + rnd() * 0.5, turn: rnd() * 6.28 };
+    if (pads.every(p => Math.hypot(p.x - pad.x, p.z - pad.z) > (p.size + pad.size) * 1.02) && clear(pad.x, pad.z, pad.size)) pads.push(pad);
+  }
+  const padMesh = new THREE.InstancedMesh(keep(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2)), keep(padMaterial(shared)), pads.length);
+  const place = new THREE.Object3D();
+  pads.forEach((pad, i) => {
+    place.position.set(pad.x, PAD_Y, pad.z); place.rotation.set(0, pad.turn, 0); place.scale.setScalar(pad.size); place.updateMatrix();
+    padMesh.setMatrixAt(i, place.matrix);
+  });
+  padMesh.frustumCulled = false;
+  root.add(padMesh);
+
+  /* Fireflies and pollen */
+  const perch = new THREE.Vector3(pads[0].x - 0.12, PAD_Y + 0.036, pads[0].z + 0.1);
+  const flies = buildFlies(perch);
+  const headings = { value: Array.from({ length: HEROES }, () => new THREE.Vector4(0, 0, 1, 0)) };
+  const focus = { value: 8 };
+  const flyBodies = new THREE.InstancedMesh(keep(fireflyGeometry()), keep(fireflyBodyMaterial(shared, headings)), HEROES);
+  const flyGlow = new THREE.InstancedMesh(keep(new THREE.PlaneGeometry(1, 1)), keep(flyGlowMaterial(shared, focus)), FLIES);
+  const pollen = new THREE.InstancedMesh(keep(new THREE.PlaneGeometry(1, 1)), keep(pollenMaterial(shared, heroHeart, heroScale)), POLLEN);
+  for (const m of [flyBodies, flyGlow, pollen]) { m.frustumCulled = false; root.add(m); }
+  flyGlow.renderOrder = 5; pollen.renderOrder = 4;
+  root.traverse(x => { x.userData.noAO = true; });
+
+  /* The opening: one clock for the whole pond. The main flower leads; the little ones follow. */
+  const state = { clock: 0, running: false, folding: false, reopenAt: -1, speed: 1, openedAt: -1, last: -1, born: performance.now() / 1000 };
+  const nowSeconds = () => performance.now() / 1000;
+  const begin = () => { state.running = true; state.folding = false; state.openedAt = nowSeconds(); };
+
+  /** The little flowers and their photos, when the gift has photos (set up by memories()). */
+  let little: { update(t: number, clock: number, dt: number, camera?: THREE.Camera): void } | null = null;
+  const tmp = { ahead: new THREE.Vector4(), dir: new THREE.Vector3(), world: new THREE.Vector3(), scale: new THREE.Vector3(), turn: new THREE.Quaternion() };
+
+  const step = (camera?: THREE.Camera) => {
+    const now = nowSeconds(), t = now - state.born;
+    const dt = state.last < 0 ? 0 : Math.min(now - state.last, 0.1);
+    state.last = now;
+    if (state.reopenAt > 0 && now >= state.reopenAt) { state.reopenAt = -1; begin(); }
+    if (state.folding) {
+      state.clock = Math.max(state.clock - (dt * TIMELINE) / CLOSE_SECONDS, 0);
+      if (state.clock <= 0) { state.folding = false; state.running = false; state.openedAt = -1; state.reopenAt = now + 0.9; }
+    } else if (state.running) state.clock = Math.min(state.clock + dt * state.speed, TIMELINE);
+    shared.time.value = t;
+    waterUniforms.time.value = t;
+
+    const k = Math.min(Math.max(state.clock / OPEN_SECONDS, 0), 1);
+    hero.pose(0.5 - 0.5 * Math.cos(Math.PI * k), t, 0);
+    shared.heart.value = hero.u.heart.value;
+
+    // World placement, for the light the fireflies and the flower cast across everything.
+    root.updateWorldMatrix(true, false);
+    root.matrixWorld.decompose(tmp.world, tmp.turn, tmp.scale);
+    const s = tmp.scale.x;
+    shared.flyScale.value = 1 / Math.max(1e-6, s * s);
+    shared.heartWorld.value.copy(heroHeart).applyMatrix4(root.matrixWorld);
+    if (camera) focus.value = camera.position.distanceTo(shared.heartWorld.value) / Math.max(1e-6, s);
+
+    const sinceOpen = state.openedAt < 0 ? -1 : (now - state.openedAt) * state.speed;
+    const all = shared.flies.value;
+    for (let i = 0; i < FLIES; i++) flyAt(flies[i], i, t, sinceOpen, heroHeart, all[i]);
+    // Insects face the way they fly; the turn is eased, so they never snap round.
+    for (let i = 0; i < HEROES; i++) {
+      const here = all[i], heading = headings.value[i];
+      shared.fliesWorld.value[i].set(here.x, here.y, here.z, 1).applyMatrix4(root.matrixWorld).setW(here.w);
+      if (i === PERCHED) { heading.set(0.8, 0, -0.6, 0); continue; }
+      flyAt(flies[i], i, t + 0.08, sinceOpen, heroHeart, tmp.ahead);
+      tmp.dir.set(tmp.ahead.x - here.x, tmp.ahead.y - here.y, tmp.ahead.z - here.z);
+      if (tmp.dir.lengthSq() < 1e-10) continue;
+      tmp.dir.normalize(); tmp.dir.y = THREE.MathUtils.clamp(tmp.dir.y, -0.5, 0.5);
+      heading.x += (tmp.dir.x - heading.x) * 0.12; heading.y += (tmp.dir.y - heading.y) * 0.12; heading.z += (tmp.dir.z - heading.z) * 0.12;
+    }
+    little?.update(t, state.clock, dt, camera);
+  };
+
+  /* Framing: the flower and the pond around it; photos widen it (memories() reports their reach). */
+  const R = (reach + 0.35) * S;
+  const top = (shape.stand + Math.max(shape.len[0] * 1.2, 0.9) + 0.45) * heroScale * S;
+  const tone = toneFor(color, spec.shade, kind);
+
+  /**
+   * The little flowers, one for each photo, each holding its photo over it on a thread of light. They grow in the
+   * kinds and colors the prompt names (taking turns), in softer and deeper shades so no two neighbours match.
+   */
+  const memories = (photos: ShownPhoto[], narrow = false): CollageScene => {
+    const object = new THREE.Group();
+    root.add(object);
+    const own: { dispose(): void }[] = [];
+    const mine = <T extends { dispose(): void }>(x: T) => { own.push(x); return x; };
+    let alive = true;
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+    const waterY = { value: 0 };
+    const cardGeometry = mine(new THREE.PlaneGeometry(1, 1));
+    const threadGeometry = mine(new THREE.CylinderGeometry(0.0035, 0.0035, 1, 5, 1, true).translate(0, 0.5, 0));
+    let hovered: number | null = null;
+    const used = photos.slice(0, SLOTS.length);
+    // On a tall, narrow screen the little flowers gather in close and further back, so they rise above the main flower
+    // in the picture instead of stretching it wide (and small).
+    const spots = SLOTS.slice(0, used.length).map(([x0, z0, scale]) => {
+      if (!narrow) return [x0, z0, scale] as const;
+      const x = x0 * 0.45;
+      let z = z0 * 1.25 - 1.2;
+      while (Math.hypot(x, z) < reach + 1.9 * scale) z -= 0.3;
+      return [x, z, scale] as const;
+    });
+    const cards = used.map((photo, i) => {
+      const [x, z, scale] = spots[i];
+      const named = spec.flowers[(i + 1) % spec.flowers.length] ?? entry;
+      const k = named?.kind ?? kind;
+      const c = colorFor(spec, k, i + 1, named);
+      const flower = makeFlower(k, paletteFor(c, spec.shade, k, spec.flowers.length > 1 ? i % 2 : [1, 0, 2][i % 3]), shared, geometries, { x, z, scale, yaw: Math.atan2(z, x) * 0.7 + i, mini: true, detail: 0 });
+      mine(flower);
+      object.add(flower.object);
+      const u = { appear: { value: 0 }, open: { value: 0 }, aspect: { value: THREE.MathUtils.clamp(photo.ratio || 1, 0.5, 2) }, has: { value: 0 }, waterY };
+      const material = mine(cardMaterial(null, u));
+      const mesh = new THREE.Mesh(cardGeometry, material);
+      mesh.visible = false; mesh.frustumCulled = false; mesh.userData.photo = i; mesh.userData.noAO = true;
+      const opacity = { value: 0 };
+      const thread = new THREE.Mesh(threadGeometry, mine(threadMaterial(opacity, waterY)));
+      thread.visible = false; thread.userData.noAO = true;
+      object.add(thread, mesh);
+      // The photo, or its backup address if the first fails; a soft blush card if neither loads.
+      const load = (url: string, fallback?: string) => {
+        const failed = () => { if (alive && fallback) load(fallback); };
+        try {
+          loader.load(url, texture => {
+            if (!alive) { texture.dispose(); return; }
+            mine(texture);
+            texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+            const image = texture.image as { width: number; height: number };
+            u.aspect.value = THREE.MathUtils.clamp(image.width / Math.max(1, image.height), 0.5, 2);
+            material.uniforms.uPhoto.value = texture; u.has.value = 1;
+          }, undefined, failed);
+        } catch { failed(); }
+      };
+      load(photo.url, photo.backup);
+      // Behind the main flower on a narrow screen, the photos float higher, clear above it.
+      const restY = cardY(scale) + (narrow ? 1.35 + (i % 2) * 0.35 : 0);
+      return { flower, mesh, thread, opacity, u, amount: 0, x, z, scale, restY, delay: delayOf(i), phase: i * 0.37 };
+    });
+    // Their reach, for framing: out to each little flower, and up to each photo (a far one shows higher on screen).
+    const frame = {
+      minX: Math.min(-R, ...cards.map(c => (c.x - reachOf(c.flower.shape) * c.scale) * S)),
+      maxX: Math.max(R, ...cards.map(c => (c.x + reachOf(c.flower.shape) * c.scale) * S)),
+      top: Math.max(top, ...cards.map(c => (c.restY + CARD_HEIGHT * 0.7 + Math.max(0, -c.z) * Math.tan(PITCH) * 1.2) * S)),
+      front: Math.max(R * 0.6, ...cards.map(c => (c.z + 1) * S)),
+    };
+    const q = new THREE.Quaternion(), parent = new THREE.Quaternion(), sway = new THREE.Quaternion(), euler = new THREE.Euler();
+    let shown = true;
+    little = {
+      update(t, clock, dt, camera) {
+        object.updateWorldMatrix(true, false);
+        object.getWorldQuaternion(parent).invert();
+        waterY.value = object.matrixWorld.elements[13];
+        cards.forEach((c, i) => {
+          const kk = Math.min(Math.max((clock - c.delay) / OPEN_SECONDS, 0), 1);
+          const value = 0.5 - 0.5 * Math.cos(Math.PI * kk);
+          c.flower.pose(value, t, c.phase);
+          const appear = shown ? smooth((value - 0.7) / 0.3) : 0;
+          const wanted = hovered === i && appear > 0.6 ? 1 : 0;
+          c.amount += (wanted - c.amount) * (1 - Math.exp(-dt * (wanted ? 5 : 4)));
+          const look = smooth(c.amount);
+          // Released from the flower's heart as it opens, then floating over it; looked at, it lifts and grows.
+          const heartY = c.flower.heart.y, restY = c.restY;
+          const bob = Math.sin(t * 0.6 + i * 1.7) * 0.06;
+          const y = heartY + (restY - heartY) * appear + bob + look * 0.25;
+          const height = CARD_HEIGHT * (0.55 + 0.45 * appear) * (1 + look * 0.55);
+          c.mesh.position.set(c.x, y, c.z);
+          c.mesh.scale.set((height * c.u.aspect.value) / CARD_FILL, height / CARD_FILL, 1);
+          // Facing the viewer, but never rigidly: a slow turn and tilt, as if hung in still air. It unfurls with a
+          // quarter-turn as it first appears, and straightens when looked at.
+          const loose = 1 - look;
+          euler.set(Math.sin(t * 0.37 + i * 1.1) * 0.07 * loose, Math.sin(t * 0.5 + i * 2.1) * 0.24 * loose + (1 - appear) * 1.2, Math.sin(t * 0.43 + i * 1.3) * 0.045 * loose);
+          if (camera) c.mesh.quaternion.copy(parent).multiply(q.copy(camera.quaternion)).multiply(sway.setFromEuler(euler));
+          c.mesh.visible = appear > 0.01;
+          c.mesh.renderOrder = look > 0.02 ? 30 : 10;
+          c.u.appear.value = appear; c.u.open.value = look;
+          const bottom = y - height * 0.5;
+          c.thread.position.set(c.x, heartY, c.z);
+          c.thread.scale.set(1, Math.max(bottom - heartY, 0.001), 1);
+          c.thread.visible = c.mesh.visible;
+          c.opacity.value = appear * (1 - look);
+        });
+      },
+    };
+    const ray = new THREE.Raycaster();
+    return {
+      object, width: frame.maxX - frame.minX, height: frame.top, frame,
+      update(t, _time, camera) {
+        shown = t >= 0;
+        if (!motionless) return;
+        // Without motion (and nothing to animate it) everything is laid out once, fully open.
+        little?.update(nowSeconds() - state.born, state.clock, 1, camera);
+      },
+      pick(r) {
+        ray.ray.copy(r.ray); ray.camera = r.camera;
+        const hit = ray.intersectObjects(cards.filter(c => c.mesh.visible && c.u.appear.value > 0.6).map(c => c.mesh), false)[0];
+        return hit ? (hit.object.userData.photo as number) : null;
+      },
+      hover(index) { hovered = index; },
+      dispose() {
+        alive = false;
+        little = null;
+        object.removeFromParent();
+        for (const d of own) d.dispose();
+      },
+    };
+  };
+  let motionless = false;
+
+  return {
+    group, base: 0, floats: false, pedestal: false,
+    view: { above: top * 0.4, distance: 6.4, elevation: 1.1, radius: R },
+    frame: { top, minX: -R, maxX: R, front: R * 0.6 },
+    // Above the water, looking a little down into the open flower, with the pond shining around it.
+    pitch: PITCH,
+    noAO: true,
+    glow: { strength: 0.6, radius: 0.55, threshold: 0.82 },
+    blooms: [], accent: tone,
+    water: { y: 0, radius: 6, x: 0, z: 0 },
+    spots: pads.slice(1).map(p => new THREE.Vector3(p.x * S, PAD_Y * S + 0.005, p.z * S)),
+    top: new THREE.Vector3(0, top, 0),
+    animate(_t, camera) { step(camera); },
+    bloom: {
+      open(fast) { if (state.running || state.folding) return; state.speed = fast ? 1.5 : 1; begin(); },
+      waiting: () => !state.running && !state.folding && state.reopenAt < 0,
+      replay() { if (state.running) state.folding = true; },
+      settle() { motionless = true; state.clock = TIMELINE; state.running = true; state.openedAt = nowSeconds() - 60; step(); },
+    },
+    memories,
+  };
+}

@@ -1,0 +1,304 @@
+// Server only. Who is signed in, until when they can send (the free trial from their first sign-in, plus any passes
+// they've bought), and how many gifts they've sent in the current stretch. Accounts and pass purchases live in the
+// realtime database where only this service account can write (the database rules give browsers no access to either).
+import { getGoogleAccessToken } from "./google-auth.ts";
+import { cleanGiftId, extendGift, readGiftPhotos, readGiftStatus, readGiftWords, unlockGift } from "./gift-store.ts";
+import { findPaidPayment, type CheckoutSession } from "./paymongo.ts";
+import { fetchPaypalOrder, findCapture } from "./paypal.ts";
+import { passMinimum, readPassOrder } from "./price-quote.ts";
+import { DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type TierId } from "../plans.ts";
+
+export class AuthError extends Error {}
+
+const projectId = () => (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "aphrodite-fafe0").trim();
+const dbUrl = () =>
+  (process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || "https://aphrodite-fafe0-default-rtdb.firebaseio.com").replace(/\/$/, "");
+
+/* ---------- Who is signed in ---------- */
+
+const KEYS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+let keyCache: { keys: Array<JsonWebKey & { kid: string }>; until: number } | null = null;
+
+async function signingKeys() {
+  if (keyCache && keyCache.until > Date.now()) return keyCache.keys;
+  const res = await fetch(KEYS_URL);
+  if (!res.ok) throw new Error("Could not check your sign-in right now. Please try again.");
+  const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get("cache-control") || "")?.[1] || 3600);
+  const { keys } = (await res.json()) as { keys: Array<JsonWebKey & { kid: string }> };
+  keyCache = { keys, until: Date.now() + maxAge * 1000 };
+  return keys;
+}
+
+const fromBase64Url = (part: string) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")), c => c.charCodeAt(0));
+const decodePart = <T>(part: string) => JSON.parse(new TextDecoder().decode(fromBase64Url(part))) as T;
+
+/**
+ * The signed-in person behind a request's `Authorization: Bearer <Firebase ID token>`: the token must be signed by
+ * Firebase (Google's published keys), issued for this project, and unexpired.
+ */
+export async function verifyUser(request: Request): Promise<{ uid: string; email: string }> {
+  const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "")?.[1]?.trim();
+  if (!token) throw new AuthError("Please sign in first.");
+  const [head, body, signature] = token.split(".");
+  if (!head || !body || !signature) throw new AuthError("Your sign-in has expired. Please sign in again.");
+  const header = decodePart<{ alg?: string; kid?: string }>(head);
+  const claims = decodePart<{ aud?: string; iss?: string; sub?: string; exp?: number; iat?: number; email?: string }>(body);
+  const jwk = header.alg === "RS256" ? (await signingKeys()).find(k => k.kid === header.kid) : undefined;
+  if (!jwk) throw new AuthError("Your sign-in has expired. Please sign in again.");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromBase64Url(signature), new TextEncoder().encode(`${head}.${body}`));
+  const now = Date.now() / 1000;
+  if (!valid || claims.aud !== projectId() || claims.iss !== `https://securetoken.google.com/${projectId()}` || !claims.sub
+    || !claims.exp || claims.exp < now || (claims.iat ?? 0) > now + 300) {
+    throw new AuthError("Your sign-in has expired. Please sign in again.");
+  }
+  return { uid: claims.sub, email: claims.email || "" };
+}
+
+/* ---------- The database, with compare-and-set so two payments can't overwrite each other ---------- */
+
+const NO_RECORD = "null_etag";
+
+async function read<T>(path: string): Promise<{ value: T | null; etag: string }> {
+  const res = await fetch(`${dbUrl()}/${path}.json`, {
+    headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "X-Firebase-ETag": "true" },
+  });
+  if (!res.ok) throw new Error(`Account database request failed (${res.status})`);
+  return { value: (await res.json()) as T | null, etag: res.headers.get("etag") || NO_RECORD };
+}
+
+/** Writes only if the record is still as read (`etag`); false if someone else wrote it first. */
+async function writeIf(path: string, etag: string, value: unknown) {
+  const res = await fetch(`${dbUrl()}/${path}.json`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json", "if-match": etag },
+    body: JSON.stringify(value),
+  });
+  if (res.status === 412) return false;
+  if (!res.ok) throw new Error(`Account database request failed (${res.status})`);
+  return true;
+}
+
+async function remove(path: string) {
+  await fetch(`${dbUrl()}/${path}.json`, { method: "DELETE", headers: { Authorization: `Bearer ${await getGoogleAccessToken()}` } });
+}
+
+/* ---------- Accounts ---------- */
+
+/** One bought pass: its plan's limits apply until it ends. */
+type Pass = { plan: PlanId; until: number };
+/** The current stretch of sending: when its first gift went out, and how many have gone out since. */
+type Usage = { since: number; count: number };
+type Account = { email: string; createdAt: number; trialEndsAt: number; passUntil: number; passes?: Pass[]; usage?: Usage };
+const accountPath = (uid: string) => `accounts/${encodeURIComponent(cleanGiftId(uid))}`;
+const usagePath = (uid: string) => `${accountPath(uid)}/usage`;
+
+/** The best pass they hold that hasn't ended (a pass bought on top of another counts from the day it's bought). */
+function passTier(account: Account, now: number): PlanId | null {
+  // Passes bought before there were tiers get the most generous limits.
+  if (!account.passes?.length) return (account.passUntil || 0) > now ? "year" : null;
+  return account.passes.filter(p => p.until > now && isPlanId(p.plan))
+    .reduce<PlanId | null>((best, p) => (best && tierRank(best) >= tierRank(p.plan) ? best : p.plan), null);
+}
+
+export function statusOf(account: Account, now = Date.now()): AccountStatus {
+  // The free allowance belongs to this account forever, not to a sign-in session or a rolling window, and only exists
+  // while FREE_GIFT_ENABLED: this is the one place it's granted, so turned off, sending takes a pass.
+  // Accounts with a paid pass retain their existing expiry and renewal behavior.
+  const tier: TierId | null = passTier(account, now) ?? (FREE_GIFT_ENABLED && !account.passUntil ? "trial" : null);
+  const activeUntil = tier && tier !== "trial" ? Math.max(account.trialEndsAt || 0, account.passUntil || 0) : 0;
+  const limits = tier ? limitsOf(tier) : { sends: 0, perDays: 0, giftDays: 0, words: 0, photos: 0 };
+  const usage = account.usage;
+  const resetAt = usage && tier !== "trial" ? usage.since + limits.perDays * DAY : 0;
+  const running = Boolean(tier && usage && (tier === "trial" || resetAt > now));
+  const sendsLeft = tier ? Math.max(0, limits.sends - (running ? usage!.count : 0)) : 0;
+  return {
+    email: account.email || "",
+    trialEndsAt: account.trialEndsAt || 0,
+    passUntil: account.passUntil || 0,
+    activeUntil,
+    active: tier !== null,
+    source: tier === "trial" ? "trial" : tier ? "pass" : "none",
+    tier,
+    sendLimit: limits.sends,
+    perDays: limits.perDays,
+    giftDays: limits.giftDays,
+    wordLimit: limits.words,
+    photoLimit: limits.photos,
+    sendsLeft,
+    sendsResetAt: running ? resetAt : 0,
+    canSend: tier !== null && sendsLeft > 0,
+  };
+}
+
+/** Their account, created on first sign-in with the free trial starting then. */
+export async function ensureAccount(uid: string, email: string): Promise<Account> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { value, etag } = await read<Account>(accountPath(uid));
+    if (value) return value;
+    const now = Date.now();
+    const fresh: Account = { email, createdAt: now, trialEndsAt: now + TRIAL_MS, passUntil: 0 };
+    if (await writeIf(accountPath(uid), etag, fresh)) return fresh;
+  }
+  throw new Error("Could not set up your account. Please try again.");
+}
+
+/** One sent gift's place in its sender's words-at-once: when it closes, and the words it holds. */
+type OpenGift = { until: number; words: number };
+const openPath = (uid: string) => `${accountPath(uid)}/open`;
+/** Files a sent gift under its sender's open gifts, and drops the ones that have closed since. */
+async function keepOpenGift(uid: string, id: string, gift: OpenGift) {
+  const now = Date.now();
+  const { value } = await read<Record<string, OpenGift>>(openPath(uid));
+  const closed = Object.entries(value ?? {}).filter(([, g]) => !g || g.until <= now).map(([key]) => [key, null] as const);
+  await fetch(`${dbUrl()}/${openPath(uid)}.json`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(Object.fromEntries([...closed, [id, gift]])),
+  });
+}
+
+/** Their gifts still open now stay open as long as `giftDays` allows, counted from when each was sent. */
+async function extendOpenGifts(uid: string, giftDays: number) {
+  const { value } = await read<Record<string, number>>(`${accountPath(uid)}/gifts`);
+  const now = Date.now();
+  await Promise.allSettled(Object.entries(value ?? {})
+    .filter(([, sentAt]) => typeof sentAt === "number" && sentAt + giftDays * DAY > now)
+    .map(([id, sentAt]) => extendGift(id, sentAt + giftDays * DAY, now)));
+}
+
+/**
+ * Adds a bought pass to an account, once per payment however often it's checked (the return page, the webhook, a
+ * refresh): the payment is recorded first, and only the request that records it adds the time. The time starts
+ * when their current time ends (free trial or earlier pass), so nothing they had is lost, and gifts they've already
+ * sent stay open as long as the pass allows.
+ */
+export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo"; ref: string; amount: string }) {
+  const claimPath = `passClaims/${encodeURIComponent(cleanGiftId(`${p.provider}_${p.ref}`))}`;
+  const claim = { uid: p.uid, plan: p.plan, provider: p.provider, ref: p.ref, amount: p.amount, createdAt: Date.now() };
+  if (!(await writeIf(claimPath, NO_RECORD, claim))) {
+    const { value } = await read<Account>(accountPath(p.uid));
+    return value ? statusOf(value) : null; // already added
+  }
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { value, etag } = await read<Account>(accountPath(p.uid));
+      const now = Date.now();
+      const account: Account = value ?? { email: "", createdAt: now, trialEndsAt: now + TRIAL_MS, passUntil: 0 };
+      const from = Math.max(now, account.trialEndsAt || 0, account.passUntil || 0);
+      const until = from + planMs(p.plan);
+      const next: Account = { ...account, passUntil: until, passes: [...(account.passes ?? []), { plan: p.plan, until }] };
+      if (await writeIf(accountPath(p.uid), etag, next)) {
+        const status = statusOf(next);
+        await extendOpenGifts(p.uid, status.giftDays).catch(() => {});
+        return status;
+      }
+    }
+    throw new Error("Could not add your pass. Please try again.");
+  } catch (err) {
+    // Not added after all: forget the payment so checking it again can add it.
+    await remove(claimPath).catch(() => {});
+    throw err;
+  }
+}
+
+/** A paid PayMongo pass session: adds its time to the buyer's account. Null while unpaid. */
+export async function grantPaidPass(session: CheckoutSession) {
+  const { uid = "", plan = "" } = session.attributes.metadata || {};
+  if (!uid || !isPlanId(plan)) return null;
+  const paid = findPaidPayment(session, PLANS[plan].centavos);
+  if (!paid) return null;
+  return grantPass({ uid, plan: planForPayment(plan, { centavos: paid.attributes.amount }), provider: "paymongo", ref: paid.id, amount: `${(paid.attributes.amount / 100).toFixed(2)} PHP` });
+}
+
+/**
+ * A completed PayPal pass order: adds its time to the buyer's account (the one named in the order's custom_id; when
+ * `uid` is given, only if it's theirs). Null while unpaid, underpaid, or not a pass. Paid at least the price quoted in
+ * the order (see price-quote.ts), or for an order without a quote, the price in `country` (the buyer's, when they ask;
+ * undefined for PayPal's webhook).
+ */
+export async function grantPaypalPass(orderId: string, uid?: string, country?: string | null) {
+  const order = await fetchPaypalOrder(orderId);
+  for (const unit of order.purchase_units ?? []) {
+    const pass = readPassOrder(unit.custom_id || "");
+    if (!pass || (uid && pass.uid !== uid)) continue;
+    const least = await passMinimum(pass, country);
+    if (!least) continue;
+    const capture = findCapture(order, unit.custom_id!, least);
+    if (!capture) continue;
+    const usd = capture.amount?.value ?? PLANS[pass.plan].usd;
+    return grantPass({ uid: pass.uid, plan: planForPayment(pass.plan, { usd: Number(usd) }), provider: "paypal", ref: capture.id, amount: `${usd} USD` });
+  }
+  return null;
+}
+
+/** Sending one gift uses one of the stretch's sends; a new stretch starts with the first gift after the last one ends. */
+async function spendSend(uid: string, account: Account) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { value: usage, etag } = await read<Usage>(usagePath(uid));
+    const now = Date.now();
+    const status = statusOf({ ...account, usage: usage ?? undefined }, now);
+    if (!status.canSend) return { status, used: false as const };
+    const next: Usage = status.sendsResetAt && usage ? { since: usage.since, count: usage.count + 1 } : { since: now, count: 1 };
+    if (await writeIf(usagePath(uid), etag, next)) return { status: statusOf({ ...account, usage: next }, now), used: true as const, usage: next };
+  }
+  throw new Error("Could not send your gift. Please try again.");
+}
+
+/** Gives back a send whose gift didn't go out after all. */
+async function returnSend(uid: string, used: Usage) {
+  const { value, etag } = await read<Usage>(usagePath(uid));
+  if (value?.since === used.since && value.count > 0) await writeIf(usagePath(uid), etag, { ...value, count: value.count - 1 });
+}
+
+/**
+ * Sends (unlocks) a wrapped gift on the sender's free trial or pass, within its limits, and files it under their
+ * account. The gift stays open for as long as their trial or best pass allows.
+ */
+export async function sendWithAccount(uid: string, email: string, txId: string) {
+  const account = await ensureAccount(uid, email);
+  const id = cleanGiftId(txId);
+  // Sending a gift that already went out (a retry, a second tab) costs nothing.
+  if ((await readGiftStatus(id)) === "unlocked") {
+    const status = statusOf(account);
+    return { status, sent: true as const, ref: `${status.source}-${id}` };
+  }
+
+  // Browsers save gifts themselves, so the note is held to the pass here, before a send is spent on it.
+  const pass = statusOf(account);
+  let words = 0;
+  if (pass.active) {
+    words = await readGiftWords(id);
+    if (words > pass.wordLimit) return { status: pass, sent: false as const, words };
+    // Photos live in the sender's own Drive, but how many a gift shows is still the pass's to say.
+    const photos = await readGiftPhotos(id);
+    if (photos > pass.photoLimit) return { status: pass, sent: false as const, photos };
+    // A pass may also hold all of a sender's open gifts to so many words together (the lifetime pass).
+    const cap = pass.tier ? limitsOf(pass.tier).liveWords : undefined;
+    if (cap) {
+      const now = Date.now();
+      const open = Object.values((await read<Record<string, OpenGift>>(openPath(uid))).value ?? {}).filter(g => g && g.until > now);
+      const held = open.reduce((sum, g) => sum + (g.words || 0), 0);
+      if (held + words > cap) return { status: pass, sent: false as const, live: { held, words, cap, nextAt: Math.min(...open.map(g => g.until)) } };
+    }
+  }
+
+  const result = await spendSend(uid, account);
+  if (!result.used) return { status: result.status, sent: false as const };
+  const { status } = result;
+  const ref = `${status.source}-${id}`;
+  const expiresAt = giftExpiresAt(limitsOf(status.tier!));
+  try {
+    await unlockGift({ txId, paymentMethod: "pass", paymentRef: ref, amount: "0.00", expiresAt, details: { accessSource: status.source, tier: status.tier! } });
+  } catch (err) {
+    await returnSend(uid, result.usage).catch(() => {});
+    throw err;
+  }
+  await fetch(`${dbUrl()}/${accountPath(uid)}/gifts/${encodeURIComponent(id)}.json`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(Date.now()),
+  }).catch(() => {});
+  await keepOpenGift(uid, id, { until: expiresAt, words }).catch(() => {});
+  return { status, sent: true as const, ref, expiresAt };
+}

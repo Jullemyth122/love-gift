@@ -1,0 +1,134 @@
+{
+  "Siamese": {
+    "half_cage": {
+      "faces": 536
+    },
+    "full_cage": {
+      "faces": {
+        "4": 1072
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_full": {
+      "faces": {
+        "4": 4288
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_half": {
+      "faces": {
+        "4": 2144
+      },
+      "seam_edges": 212,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_mirrored": {
+      "faces": {
+        "4": 4288
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "unweighted_verts": 0,
+    "bones": 39,
+    "size_m": {
+      "width": 0.114,
+      "length_nose_to_tail_tip": 0.712,
+      "height_to_ear_tip": 0.36
+    }
+  },
+  "MaineCoon": {
+    "half_cage": {
+      "faces": 496
+    },
+    "full_cage": {
+      "faces": {
+        "4": 992
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_full": {
+      "faces": {
+        "4": 3968
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_half": {
+      "faces": {
+        "4": 1984
+      },
+      "seam_edges": 184,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_mirrored": {
+      "faces": {
+        "4": 3968
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "unweighted_verts": 0,
+    "bones": 39,
+    "size_m": {
+      "width": 0.177,
+      "length_nose_to_tail_tip": 0.916,
+      "height_to_ear_tip": 0.45
+    }
+  },
+  "Persian": {
+    "half_cage": {
+      "faces": 448
+    },
+    "full_cage": {
+      "faces": {
+        "4": 896
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_full": {
+      "faces": {
+        "4": 3584
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_half": {
+      "faces": {
+        "4": 1792
+      },
+      "seam_edges": 168,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "base_mirrored": {
+      "faces": {
+        "4": 3584
+      },
+      "seam_edges": 0,
+      "non_manifold_edges": 0,
+      "loose_verts": 0
+    },
+    "unweighted_verts": 0,
+    "bones": 39,
+    "size_m": {
+      "width": 0.182,
+      "length_nose_to_tail_tip": 0.621,
+      "height_to_ear_tip": 0.319
+    }
+  }
+}

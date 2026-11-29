@@ -1,38 +1,1814 @@
 "use client";
-import { useEffect, useState } from 'react';
-import { Heart, Sparkles, Flower2, Gift, Stars, Eye, Mail, Check, Rotate3D, Copy, Link, WandSparkles } from 'lucide-react';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Switch } from '@/components/ui/switch';
-import GiftScene from '@/components/gift-scene';
-import GiftReveal from '@/components/gift-reveal';
-import { moods, encodeGift, decodeGift, validateGift, type GiftData } from '@/lib/gift';
-const suggestions:Record<string,string>={'Just because':'A little reminder that my world is a whole lot brighter with you in it.','A little encouragement':'You don’t have to have it all figured out today. One little step at a time. I believe in you, and I’m right here.','Let’s celebrate':'Look at you! I’m so proud of everything you’ve done to get here. Here’s to you, and all the beautiful things ahead.','I miss you':'If these flowers could give you a hug, they would. Until we’re together again, here’s a little piece of my heart.'};
-export default function Home(){
- const [mood,setMood]=useState<string>(moods[0]); const [gift,setGift]=useState<GiftData['gift']>('roses'); const [to,setTo]=useState(''); const [from,setFrom]=useState(''); const [message,setMessage]=useState(suggestions[moods[0]]);
- const [mode3d,setMode3d]=useState(false);const [motion,setMotion]=useState(false);const [preview,setPreview]=useState(false);const [wrapped,setWrapped]=useState(false);const [link,setLink]=useState('');const [error,setError]=useState('');const [copied,setCopied]=useState(false);const [recipient,setRecipient]=useState<GiftData|null>(null);const [linkError,setLinkError]=useState('');const [ready,setReady]=useState(false);
- useEffect(()=>{const query=window.matchMedia('(prefers-reduced-motion: reduce)');setMotion(!query.matches);const onMotion=()=>setMotion(!query.matches);query.addEventListener('change',onMotion);const read=()=>{setRecipient(null);setLinkError('');if(window.location.hash.startsWith('#gift=')){try{setRecipient(decodeGift(window.location.hash.slice(6)));}catch(e){setLinkError((e as Error).message);}}setReady(true);};read();window.addEventListener('hashchange',read);return()=>{window.removeEventListener('hashchange',read);query.removeEventListener('change',onMotion);};},[]);
- const data:GiftData={version:1,gift,mood,to:to.trim()||'someone special',from:from.trim()||'someone who cares',message:message.trim()||suggestions[mood]};
- const chooseMood=(value:string)=>{setMood(value);if(Object.values(suggestions).includes(message))setMessage(suggestions[value]);};
- const wrap=()=>{try{const d=validateGift({version:1,gift,mood,to,from,message});const url=new URL(window.location.href);url.hash='gift='+encodeGift(d);url.search='';setLink(url.toString());setError('');setCopied(false);setWrapped(true);}catch(e){setError((e as Error).message);}};
- const copy=async()=>{try{await navigator.clipboard.writeText(link);setCopied(true);}catch{setError('Copy isn’t available in this browser. Select the gift link and copy it manually.');}};
- useEffect(()=>{if(!ready||recipient||linkError)return;type Context={registerTool:(tool:unknown,options:{signal:AbortSignal})=>unknown};const context=(document as Document & {modelContext?:Context}).modelContext;if(!context?.registerTool)return;const lifecycle=new AbortController();try{Promise.resolve(context.registerTool({name:'configure_gift',description:'Stage a digital gift in the visible studio. Does not create a link or send a message.',inputSchema:{type:'object',properties:{version:{const:1},gift:{enum:['roses','surprise','stars']},mood:{enum:[...moods]},to:{type:'string',maxLength:40},from:{type:'string',maxLength:40},message:{type:'string',maxLength:500}},required:['version','gift','mood','to','from','message'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:false},execute:async(input:unknown)=>{const d=validateGift(input);setGift(d.gift);setMood(d.mood);setTo(d.to);setFrom(d.from);setMessage(d.message);setMode3d(d.gift!=='roses');await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return {staged:true,gift:d.gift};}},{signal:lifecycle.signal})).catch(()=>{});}catch{}return()=>lifecycle.abort();},[ready,recipient,linkError]);
- const header=<header className="site-header"><a href="/" className="wordmark"><Flower2 size={30}/> bloom<span>with love</span></a><nav><a href="/" className="active">Gift studio</a><a href="/#how">How it works</a></nav><span className="header-note"><Heart size={15}/> Little gestures. Big feelings.</span></header>;
- if(!ready)return <div className="app-shell">{header}<main className="opening-state">Getting your little moment ready…</main></div>;
- if(recipient||linkError)return <div className="app-shell">{header}<main className="recipient-page">{recipient?<><GiftReveal data={recipient} motion={motion}/><label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion}/> Gentle motion</label><a className="text-button" href="/">Make someone else’s day</a></>:<div className="sealed-gift"><Heart size={42}/><h1>This little gift got lost.</h1><p role="alert">{linkError}</p><a className="primary-button" href="/">Create a new gift</a></div>}</main></div>;
- return <div className="app-shell">{header}
- <main id="studio"><div className="intro"><div><p className="eyebrow">A LITTLE SOMETHING, JUST FOR THEM</p><h1>Make their day <em>bloom.</em></h1><p>For the big moments. For the hard days. For no reason at all.</p></div><div className="handwritten">Love, delivered differently.<Sparkles size={20}/></div></div>
- <div className="studio-grid"><section className={`gift-stage gift-${gift}`} aria-label="Your gift preview"><div className="stage-top"><span className="pill"><Sparkles size={14}/> Made to make them smile</span><span className="edition">THE LOVE NOTES COLLECTION</span></div><div className="bouquet-art">{mode3d||gift!=='roses'?<GiftScene gift={gift} motion={motion}/>:<img src="/bouquet.png" alt="Blush, coral, and raspberry roses wrapped in ivory paper with a burgundy ribbon"/>}</div><div className="floating-note"><Heart size={18}/><span>A little love,<br/><em>just for {to||'you'}.</em></span></div><div className="stage-controls"><button className="pill" onClick={()=>{if(gift==='roses')setMode3d(!mode3d);else {setGift('roses');setMode3d(false);}}}><Rotate3D size={15}/>{mode3d||gift!=='roses'?'Bouquet photo':'Explore in 3D'}</button>{(mode3d||gift!=='roses')&&<span>Drag to turn</span>}</div><div className="stage-bottom"><div><p className="eyebrow">{gift==='stars'?'A LITTLE LIGHT FOR THEIR WORLD':gift==='surprise'?'GOOD THINGS COME IN LITTLE BOXES':'FOREVER IN BLOOM'}</p><h2>{gift==='roses'?'The love-you bouquet':gift==='surprise'?'A little box of happiness':'A sky full of wishes'}</h2><p>A thoughtful digital gift that never fades.</p></div><span className="round-mark"><Flower2 size={26}/></span></div></section>
- <section className="composer" aria-label="Personalize your gift"><div className="composer-title"><span className="eyebrow">YOUR THOUGHTFUL LITTLE GESTURE</span><span className="free-label">Free to send</span></div><h2>Let’s make it personal.</h2><div className="field-group"><h3><span>01</span> What’s the feeling?</h3><RadioGroup aria-label="What’s the feeling?" value={mood} onValueChange={chooseMood} className="mood-grid">{moods.map(m=><label className="choice-chip" key={m} data-selected={mood===m}><RadioGroupItem aria-label={m} className="sr-only" value={m}/>{mood===m&&<Heart size={13}/>} {m}</label>)}</RadioGroup></div>
- <div className="field-group"><h3><span>02</span> Pick a little happiness</h3><RadioGroup aria-label="Choose a gift" className="gift-options" value={gift} onValueChange={v=>{setGift(v as GiftData['gift']);setMode3d(v!=='roses');}}>{[{id:'roses',label:'Flowers',icon:Flower2},{id:'surprise',label:'Surprise',icon:Gift},{id:'stars',label:'Star wishes',icon:Stars}].map(({id,label,icon:Icon})=><label key={id} className="gift-option" data-selected={gift===id}><RadioGroupItem aria-label={label} className="sr-only" value={id}/><Icon size={24}/><span>{label}</span>{gift===id&&<Check className="selection-check" size={13}/>}</label>)}</RadioGroup></div>
- <div className="field-group"><h3><span>03</span> Add your heart to it</h3><div className="names-row"><label>To<input maxLength={40} value={to} onChange={e=>setTo(e.target.value)} placeholder="Someone special" aria-required="true"/></label><label>From<input maxLength={40} value={from} onChange={e=>setFrom(e.target.value)} placeholder="Your name" aria-required="true"/></label></div><label className="message-label">Your little love note<textarea maxLength={500} value={message} onChange={e=>setMessage(e.target.value)} rows={3} aria-required="true"/><span className="character-count">{message.length}/500</span></label><button className="suggest-button" onClick={()=>setMessage(suggestions[mood])}><WandSparkles size={13}/> A little help finding the words</button></div>
- {error&&!wrapped&&<p className="form-error" role="alert">{error}</p>}<button className="primary-button" type="button" onClick={wrap}><Mail size={18}/> Wrap it with love</button><button className="text-button" type="button" onClick={()=>setPreview(true)}><Eye size={17}/> Preview their surprise</button><p className="fine-print"><Heart size={12}/> No address needed. Just a little heart.</p></section></div>
- <section className="how-strip" id="how"><div><span className="step-icon"><Flower2/></span><p><strong>A gift that feels like you</strong><span>Pick something they’ll love.</span></p></div><div><span className="step-icon"><Mail/></span><p><strong>Your words make it special</strong><span>A small note. A lasting feeling.</span></p></div><div><span className="step-icon"><Rotate3D/></span><p><strong>A moment to open, and keep</strong><span>Share a link to their surprise.</span></p></div></section>
- <div className="studio-bottom"><label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion}/> Gentle motion</label><span>Digital gifts are free. Paid gifts and automatic email delivery are coming later.</span></div></main>
- <footer><span className="footer-brand">bloom <Heart size={12}/></span><span>Made for the people who make your world.</span><span>A little love goes a long way.</span></footer>
- <Dialog open={preview} onOpenChange={setPreview}><DialogContent className="gift-dialog"><DialogTitle className="sr-only">Preview their surprise</DialogTitle><DialogDescription className="sr-only">See the gift as your recipient will open it.</DialogDescription><GiftReveal data={data} motion={motion}/></DialogContent></Dialog>
- <Dialog open={wrapped} onOpenChange={setWrapped}><DialogContent className="share-dialog"><div className="share-icon"><Heart size={30}/></div><DialogTitle>Your little gift is ready.</DialogTitle><DialogDescription>Send {to} a moment worth opening.</DialogDescription><label className="share-link-label">Your gift link<input readOnly value={link} onFocus={e=>e.target.select()} /></label><button className="primary-button" onClick={copy}>{copied?<Check size={18}/>:<Copy size={18}/>} {copied?'Gift link copied':'Copy gift link'}</button><a className="secondary-button" href={`mailto:?subject=${encodeURIComponent(`A little something for you, ${to}`)}&body=${encodeURIComponent(`Hi ${to},\n\nI made you a little surprise. Open it here:\n${link}\n\nWith love,\n${from}`)}`}><Mail size={17}/> Open my email app</a><a className="text-button" href={link} target="_blank" rel="noopener noreferrer"><Link size={16}/> Open the recipient view</a><p className="share-note">Your message is included in the link. Anyone with access to the site and this link can read it. Email opens a draft for you to send; nothing is sent automatically.</p>{error&&<p role="alert" className="form-error">{error}</p>}<p role="status" className="sr-only">{copied?'Link copied to clipboard.':''}</p></DialogContent></Dialog>
- </div>;
+
+import Link from "next/link";
+import { AccountButton, SignInButtons, accessLabel } from "@/components/account-button";
+import { PassCheckout, PlanCards } from "@/components/pass-checkout";
+import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } from "@/lib/account-store";
+import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, PLANS, sendBlockedMessage, sendCostLine, TRIAL, type PlanId } from "@/lib/plans";
+import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import GiftScene from "@/components/gift-scene";
+import { enterImmersive, leaveImmersive, onImmersiveExit } from "@/lib/immersive";
+import GiftReveal from "@/components/gift-reveal";
+import CollageStep from "@/components/collage-step";
+import { CREATOR_EVENT } from "@/components/creator-code";
+import PhotoViewer from "@/components/photo-viewer";
+import { ScrollHint } from "@/components/scroll-hint";
+import { COLLAGE_MAX, collageLabels, photoUrl, type Collage, type CollageLayout, type ShownPhoto } from "@/lib/collage";
+import { collagePhotos, sampleLocalPhotos, type LocalPhoto } from "@/lib/photos";
+import { connectDrive, DriveError, driveConnected, saveSongToDrive, saveToDrive } from "@/lib/drive";
+import { checkSongFile, driveMediaUrl, readYoutubeLink, SONG_ACCEPT, SONG_NAME_MAX, songName, youtubeThumb, type GiftMusic, type ShownMusic } from "@/lib/music";
+import LoveNote, { noteClassName } from "@/components/love-note";
+import { closingFor, countWords, decodeGift, defaultNoteStyle, encodeGift, giftWords, LONG_NOTE, MESSAGE_MAX, MESSAGE_WORDS_MAX, moods, NOTE_LINE_MAX, noteAligns, noteExcerpt, noteFonts, noteInks, notePapers, noteSizes, palettes, recipientLabels, recipients, validateGift, type GiftData, type NoteStyle, type Occasion, type Recipient } from "@/lib/gift";
+import { FIRST_OCCASIONS, occasionsFor, starterLine } from "@/lib/occasions";
+import { bouquetFromPrompt, createEmailDraft, createGmailDraft } from "@/lib/bouquet";
+import { COST_QUESTION, costAnswer, faqs, homeSchema } from "@/lib/site";
+import { usePricing } from "@/lib/price-store";
+import { HUB_PATH, MEANINGS_PATH, occasionPages, occasionPath } from "@/lib/seo-pages";
+import { describeSpec, flowerSpec } from "@/lib/flower-spec";
+import { allSamples, randomSample } from "@/lib/samples";
+import { PromptIdeas } from "@/components/prompt-ideas";
+import { t, useLanguage } from "@/lib/i18n";
+import { LanguageMenu } from "@/components/language-menu";
+import {
+  buildRecipientUrl,
+  DEV_BYPASS_STORAGE_KEY,
+  generateGiftTransactionId,
+} from "@/lib/payment";
+import {
+  saveGiftRecordRealtime,
+  subscribeToGiftRealtime,
+  trackRecipientOpenRealtime,
+  type RealtimeGiftRecord,
+} from "@/lib/firebase-gifts";
+
+const paperLabels: Record<NoteStyle["paper"], string> = { classic: "Classic", cream: "Cream", blush: "Blush", kraft: "Kraft", lined: "Lined", midnight: "Midnight" };
+const fontLabels: Record<NoteStyle["font"], string> = { serif: "Elegant", script: "Script", hand: "Handwritten", sans: "Clean", type: "Typewriter" };
+const inkLabels: Record<NoteStyle["ink"], string> = { auto: "Auto", navy: "Navy", black: "Black", rose: "Rose", sepia: "Sepia", gold: "Gold" };
+const sizeLabels: Record<NoteStyle["size"], string> = { s: "Small", m: "Medium", l: "Large" };
+const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
+
+/**
+ * The studio's guide: the kinds of things a description can say, one tab each, with phrases to tap into it. Every
+ * phrase is one the studio understands (the full list is in docs/vocabulary.md).
+ */
+const promptGuide: { label: string; hint: string; examples: string[] }[] = [
+  { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies"] },
+  { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single stem", "in a heart box", "in a hat box"] },
+  { label: "Sky", hint: "The time of day and the weather.", examples: ["at sunset", "by moonlight", "at dawn", "in the rain", "in falling snow", "in the mist"] },
+  { label: "Life", hint: "Something alive in the scene.", examples: ["with butterflies", "with koi fish", "with a frog", "with lovebirds", "with fireflies", "with floating hearts", "with falling petals", "with morning dew"] },
+  { label: "Gifts", hint: "Something to give with the flowers.", examples: ["with a box of chocolates", "with chocolate strawberries", "with pink macarons", "with a teddy bear", "with candles", "with a love letter", "with an engagement ring", "with champagne", "with heart balloons", "with a birthday cake", "with perfume"] },
+  { label: "Places", hint: "Where the flowers are set down.", examples: ["on a wooden table", "by the window", "on the bed", "at a café", "on a picnic blanket", "at the beach", "on a garden bench"] },
+  { label: "Wrapping", hint: "The paper and the ribbon, with their colors.", examples: ["in black paper with a gold ribbon", "in kraft paper", "in soft pink tissue", "with a navy bow", "in pink gingham", "in polka dot paper", "in navy and white stripes", "in frosted paper", "in clear cellophane", "a slim bouquet", "laid on its side", "Korean style", "with a diamond fold", "in a paper cone", "in gathered paper", "paper to the bottom", "against a pink wall", "with eucalyptus", "with just greenery", "tied with twine", "a long, trailing ribbon"] },
+  { label: "Characters", hint: "WALL-E, EVE or the snowman, and what they do or feel.", examples: ["Wall-E giving Eve a rose", "Eve flying around", "robots dancing", "a snowman holding a sunflower", "a snowman hugging a bouquet", "warm hugs", "blowing a kiss", "shy", "in love"] },
+  { label: "Cats", hint: "A cat or a kitten, by its coat or breed. Say small or big.", examples: ["with a kitten", "with a ginger cat", "with a calico cat", "with a tuxedo cat", "with a Siamese cat", "with a Persian cat", "with a Maine Coon", "with a small white kitten", "with a big gray cat"] },
+  { label: "Blocky friends", hint: "Our own pixel people, in a costume. Say small or big.", examples: ["with a blocky couple", "with a blocky boy", "with a blocky girl", "with a blocky knight", "with a blocky bunny", "with a blocky puppy", "with a blocky bear", "with a blocky frog", "with a blocky witch", "with a blocky astronaut", "with a blocky strawberry girl", "with a big blocky boy"] },
+  { label: "Surprise", hint: "Optional: the gift arrives in a box that pops open.", examples: ["unboxing a surprise gift box", "a red and gold gift box", "an explosion of petals", "a burst of confetti", "bubbles", "a shower of hearts"] },
+  { label: "Toon", hint: "Optional: the same scene, inked and hand-painted.", examples: ["mesh toon", "cartoon", "storybook"] },
+  { label: "Watercolor", hint: "Optional: the same scene, painted in soft watercolor.", examples: ["watercolor", "hand-painted", "aquarelle"] },
+  { label: "Painted", hint: "Optional: the same scene as a painting, gouache by day and oil at sunset.", examples: ["painted", "impressionist", "an oil painting", "in gouache", "oil on canvas"] },
+  { label: "Paper & origami", hint: "Optional: a pop-up paper book, drawn in ink, with origami gifts.", examples: ["in a pop-up book", "in a toon room", "a dollhouse", "a waterfall in a pop-up book", "hand-drawn", "with paper cranes", "with origami hearts", "with a paper boat", "with a jar of lucky stars"] },
+  { label: "Christmas", hint: "Optional: a Christmas gift on a plate of snow. The boxes open full of flowers.", examples: ["a snowflake Christmas gift", "a tartan tower", "a candy stripe hat box", "a starry night gift", "a gingerbread house", "Santa’s sack", "a snowman gift"] },
+];
+/** Phrases that read on from what's already written ("…roses in a glass vase"); anything else joins with a comma. */
+const CONNECTS = /^(in|on|at|by|with|beneath|under|over|inside|from)\b/i;
+/** `prompt` with `phrase` added (joined the way it reads), or taken out again if it's already there. */
+function togglePhrase(prompt: string, phrase: string) {
+  const text = prompt.trim(), found = text.toLowerCase().indexOf(phrase.toLowerCase());
+  if (found >= 0) {
+    // Out, with the comma or space that joined it.
+    const before = text.slice(0, found).replace(/[,\s]+$/, ""), after = text.slice(found + phrase.length).replace(/^[,\s]+/, "");
+    const joined = [before, after].filter(Boolean).join(after && CONNECTS.test(after) ? " " : ", ");
+    return joined ? joined.charAt(0).toUpperCase() + joined.slice(1) : "";
+  }
+  if (!text) return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+  return `${text.replace(/[,.\s]+$/, "")}${CONNECTS.test(phrase) ? " " : ", "}${phrase}`;
 }
 
+/**
+ * What the studio grows before anything is typed, and the hint in every prompt box: Aphrodite's own blue, head to toe.
+ * A mixed bouquet, all in ocean blue, in baby blue paper with a navy ribbon, and the scene dresses itself in blue.
+ */
+/** The gift's song in the studio: a YouTube video, or the sender's own song file (on this device until it's sent). */
+type StudioSong = { kind: "youtube"; id: string; start: number; title: string } | { kind: "file"; name: string; url: string; file?: File; saved?: string };
 
+/** Where the studio remembers (for this visit) that it has shown the hint to turn the phone sideways. */
+const ROTATE_HINT_KEY = "aphrodite_rotate_hint";
+
+const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with baby blue wrapping and a navy satin ribbon";
+
+/** Ready-made scenes. Only the `featured` few show as chips; the rest are in “More prompt ideas” (lib/samples.ts, Favorites). */
+const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
+  // (First: WALL-E and EVE in their painted world, gouache by day and oil paint at sunset.)
+  {
+    label: "Painted sunset with EVE",
+    featured: true,
+    swatch: "orange",
+    occasion: "Just because",
+    prompt: "Eve waving at sunset",
+  },
+  {
+    label: "WALL-E & EVE by moonlight",
+    featured: true,
+    swatch: "night",
+    occasion: "I love you",
+    prompt: "Wall-E giving Eve a red rose under the stars",
+  },
+  // (Our own blocky pixel people with a kitten: a couple in the sunflowers, and the pink bunny-hoodie girl.)
+  {
+    label: "Blocky couple & kitten",
+    featured: true,
+    swatch: "blocky",
+    occasion: "I love you",
+    prompt: "A blocky couple and a kitten in a meadow of sunflowers",
+  },
+  {
+    label: "Kawaii bunny & kitten",
+    featured: true,
+    swatch: "bunny",
+    occasion: "Just because",
+    prompt: "A blocky bunny and a kitten with pink tulips in a glass vase",
+  },
+  // (Below the water: clear sunlit sea, caustics and light shafts, schools of fish round a floating bouquet.)
+  {
+    label: "Under the sea",
+    featured: true,
+    swatch: "sea",
+    occasion: "Just because",
+    prompt: "Pink roses under the sea with a school of fish",
+  },
+  {
+    label: "Aegean blue bouquet",
+    featured: true,
+    swatch: "blue",
+    occasion: "Just because",
+    prompt: DEFAULT_PROMPT,
+  },
+  {
+    label: "Photo bouquet",
+    featured: true,
+    swatch: "photo",
+    occasion: "I love you",
+    prompt: "A photo bouquet of our memories with red roses in red paper with a red satin ribbon",
+  },
+  {
+    label: "Paper cone bouquet",
+    swatch: "pink",
+    occasion: "Happy birthday",
+    prompt: "A paper cone bouquet of pink roses and tulips",
+  },
+  {
+    label: "Rose hat box",
+    swatch: "red",
+    occasion: "Happy anniversary",
+    prompt: "Red roses in a black hat box with a gold ribbon",
+  },
+  {
+    label: "Heart box",
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "A heart box of pink and red roses",
+  },
+  {
+    label: "Snowman with a bouquet",
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "A snowman with a bouquet of red roses, melting for you",
+  },
+  {
+    label: "Toon snowman Christmas gift",
+    swatch: "red",
+    occasion: "Merry Christmas",
+    prompt: "A mesh toon snowman Christmas gift with red roses",
+  },
+  {
+    label: "Mesh toon heart box",
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "A mesh toon heart box of pink and red roses",
+  },
+  {
+    label: "Blush pink bouquet",
+    swatch: "pink",
+    occasion: "Just because",
+    prompt: "Pink roses with pink wrapping and a pink satin ribbon",
+  },
+  {
+    label: "Daisy branch",
+    swatch: "white",
+    occasion: "Just because",
+    prompt: "Three white daisies on one branching stem",
+  },
+  // (A big teddy bear and a heart box of fine chocolates with the roses.)
+  {
+    label: "Teddy bear & chocolates",
+    featured: true,
+    swatch: "teddy",
+    occasion: "I love you",
+    prompt: "Red roses with a teddy bear and chocolates",
+  },
+  // (The pop-up books: a hand-drawn paper room, a mesh toon dollhouse room, a painted nature room.)
+  {
+    label: "Pop-up paper book",
+    featured: true,
+    swatch: "book",
+    occasion: "Just because",
+    prompt: "Pink tulips in a pop-up book with paper cranes",
+  },
+  {
+    label: "Toon dollhouse room",
+    featured: true,
+    swatch: "room",
+    occasion: "I love you",
+    prompt: "Red roses in a toon room with a teddy bear",
+  },
+  {
+    label: "Waterfall pop-up book",
+    featured: true,
+    swatch: "nature",
+    occasion: "Just because",
+    prompt: "White roses beneath a waterfall in a pop-up book",
+  },
+  {
+    label: "Red roses & hearts",
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "Two dozen deep red roses wrapped in red paper with a red satin ribbon and floating hearts at sunset",
+  },
+  {
+    label: "Peonies in a glass vase",
+    swatch: "pink",
+    occasion: "Just because",
+    prompt: "Soft pink peonies and roses in a glass vase with falling petals",
+  },
+  {
+    label: "Lotus pond & koi",
+    swatch: "blue",
+    occasion: "Thank you",
+    prompt: "Ocean blue lotuses on a still pond with koi fish and a butterfly",
+  },
+  {
+    label: "Moonlit lilies & fireflies",
+    swatch: "night",
+    occasion: "I miss you",
+    prompt: "White lilies by moonlight with fireflies and stars",
+  },
+  {
+    label: "Glowing lotus pond",
+    featured: true,
+    swatch: "night",
+    occasion: "I love you",
+    prompt: "A pink lotus opening on a moonlit pond",
+  },
+  {
+    label: "Waterfall sanctuary",
+    swatch: "lavender",
+    occasion: "Get well soon",
+    prompt: "Lavender irises beneath a waterfall in the mist with a bluebird",
+  },
+  {
+    label: "Sunflower meadow",
+    featured: true,
+    swatch: "yellow",
+    occasion: "Let’s celebrate",
+    prompt: "Golden sunflowers and daisies in a meadow with butterflies",
+  },
+  {
+    label: "Surprise gift box",
+    swatch: "pink",
+    occasion: "Happy birthday",
+    prompt: "Unboxing a surprise bouquet of pink cherry blossoms and roses with an explosion of petals and confetti",
+  },
+];
+/** The showpiece scenes, shown as chips wherever a scene can be started. */
+const featuredRecipes = starterRecipes.filter(recipe => recipe.featured);
+
+/** The example anyone can open: a real-looking gift, simple and elegant: one red gumamela opening on a moonlit pond, fireflies rising. */
+const exampleGift: GiftData = {
+  version: 1, gift: "roses", mood: "I love you", to: "Bea", from: "Migs", recipient: "partner",
+  message: "In case I don’t say it enough, life is a little lovelier with you in it. Thank you for every ordinary day that you made feel special.", bouquet: "blush",
+  flowers: "Red gumamela on a still pond with fireflies",
+  note: { paper: "cream", font: "hand", ink: "navy", align: "left", size: "m" },
+};
+
+/** How long typing has to pause before the 3D scene regrows. */
+const TYPING_SETTLE_MS = 1500;
+
+/**
+ * Gifts wrapped on this device lately but not sent yet. Wrapping the very same gift again before it's sent (after
+ * closing the send window, or a refresh) reuses its first record instead of saving another copy. Once a gift is sent it
+ * is forgotten here, so making another gift after that, even the same one, is a new gift with its own link.
+ * Kept well under the 6 hours an unsent gift lasts before it's deleted.
+ */
+const WRAPS_KEY = "aphrodite_wraps";
+const REUSE_MS = 5 * 60 * 60 * 1000;
+type Wrap = { f: string; tx: string; at: number };
+const fingerprint = (text: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return `${(h >>> 0).toString(36)}${text.length.toString(36)}`;
+};
+const recentWraps = (): Wrap[] => {
+  try { return (JSON.parse(window.localStorage.getItem(WRAPS_KEY) || "[]") as Wrap[]).filter(w => Date.now() - w.at < REUSE_MS); } catch { return []; }
+};
+/** The link this exact gift was already wrapped under, if it was, lately, on this device. */
+const wrappedBefore = (encoded: string) => recentWraps().find(w => w.f === fingerprint(encoded))?.tx ?? null;
+const rememberWrap = (encoded: string, tx: string) => {
+  const f = fingerprint(encoded);
+  if (recentWraps().some(w => w.f === f)) return;
+  try { window.localStorage.setItem(WRAPS_KEY, JSON.stringify([{ f, tx, at: Date.now() }, ...recentWraps()].slice(0, 10))); } catch { /* optional */ }
+};
+
+/** A gift has been sent: wrapping again makes a new one. */
+const forgetWrap = (tx: string) => {
+  try { window.localStorage.setItem(WRAPS_KEY, JSON.stringify(recentWraps().filter(w => w.tx !== tx))); } catch { /* optional */ }
+};
+
+/** A gift waiting to send while its sender buys a pass on PayMongo's checkout. */
+const PASS_GIFT_KEY = "aphrodite_pass_gift";
+
+// Only the server can mark a gift as paid; it checks the VIP code or asks PayPal before unlocking.
+async function requestUnlock(body: Record<string, string>): Promise<{ status?: string; ref?: string }> {
+  const res = await fetch("/api/unlock", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = (await res.json().catch(() => ({}))) as { status?: string; ref?: string; error?: string };
+  if (!res.ok) throw new Error(payload.error || "Could not unlock this gift. Please try again.");
+  return payload;
+}
+
+export default function Home() {
+  // Prices by the visitor's country (dollars; pesos only where they're offered).
+  const pricing = usePricing();
+  useLanguage();
+  const [prompt, setPrompt] = useState("");
+  const [mood, setMood] = useState<Occasion>(moods[0]);
+  const [gift, setGift] = useState<GiftData["gift"]>("roses");
+  const [to, setTo] = useState("");
+  const [from, setFrom] = useState("");
+  const [message, setMessage] = useState("");
+  // null = the sender hasn't touched the line, so it follows their names ("Dear Maya," / "With love, Julle").
+  const [greeting, setGreeting] = useState<string | null>(null);
+  const [signoff, setSignoff] = useState<string | null>(null);
+  const [noteStyle, setNoteStyle] = useState<NoteStyle>(defaultNoteStyle);
+  // Who the gift is for (null: not said). It sets the note's tone and closing line, and which occasions come first.
+  const [forWhom, setForWhom] = useState<Recipient | null>(null);
+  const [allOccasions, setAllOccasions] = useState(false);
+  const [replayRequest, setReplayRequest] = useState(0);
+  const [senderEmail, setSenderEmail] = useState("");
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [step, setStep] = useState(0);
+  // What's inside the gift: flowers only, or flowers with a photo collage (a pass feature; photos live in the
+  // sender's own Google Drive).
+  const [contents, setContents] = useState<"flowers" | "collage">("flowers");
+  const [localPhotos, setLocalPhotos] = useState<LocalPhoto[]>([]);
+  const [collageLayout, setCollageLayout] = useState<CollageLayout>("tucked");
+  const [viewing, setViewing] = useState<{ photos: ShownPhoto[]; index: number } | null>(null);
+  const [driveReady, setDriveReady] = useState(false);
+  const [savingPhotos, setSavingPhotos] = useState<{ done: number; total: number } | null>(null);
+  // A song that plays when they open the gift: a YouTube link, or the sender's own song file (saved to their Google
+  // Drive when it's sent, like their photos).
+  const [song, setSong] = useState<StudioSong | null>(null);
+  const [songLink, setSongLink] = useState("");
+  const [songProblem, setSongProblem] = useState("");
+  const [songChecking, setSongChecking] = useState(false);
+  const [savingSong, setSavingSong] = useState(false);
+  const songInput = useRef<HTMLInputElement>(null);
+  const [motion, setMotion] = useState(false);
+  const [preview, setPreview] = useState<"example" | "personal" | null>(null);
+  // While the preview's full-screen 3D view is open, the dialog drops its centering (its translate would otherwise
+  // shift the full-screen view half off the screen).
+  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [ideasOpen, setIdeasOpen] = useState(false);
+  const [guideTab, setGuideTab] = useState(0);
+  const [wrapped, setWrapped] = useState(false);
+  const [wrapping, setWrapping] = useState(false);
+  const [recipientLoading, setRecipientLoading] = useState(false);
+  const [link, setLink] = useState("");
+  const [encodedPayload, setEncodedPayload] = useState("");
+  const [txId, setTxId] = useState("");
+  const [emailDraft, setEmailDraft] = useState("");
+  const [gmailDraft, setGmailDraft] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [autoCopiedNotice, setAutoCopiedNotice] = useState(false);
+  const [recipient, setRecipient] = useState<GiftData | null>(null);
+  const [linkError, setLinkError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [localLink, setLocalLink] = useState(false);
+  const [stageMode, setStageMode] = useState<"inline" | "from-inline" | "fullscreen" | "to-inline">("inline");
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [slotRect, setSlotRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+
+  // Payment, PayMongo, Firebase Realtime & Developer Bypass State
+  const [paymentUnlocked, setPaymentUnlocked] = useState(false);
+  const [devModeActive, setDevModeActive] = useState(false);
+  const [verifiedRefId, setVerifiedRefId] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const { user, account } = useAccount();
+  const [pricingPlan, setPricingPlan] = useState<PlanId>("year");
+  // The gift being sent on the free trial or a pass, so it's only sent once.
+  const sendingFor = useRef("");
+  const [devCodeOpen, setDevCodeOpen] = useState(false);
+  const [devCodeInput, setDevCodeInput] = useState("");
+  const [devCode, setDevCode] = useState("");
+  const [realtimeRecord, setRealtimeRecord] = useState<RealtimeGiftRecord | null>(null);
+
+  const stageSlotRef = useRef<HTMLDivElement>(null);
+  const stageTimer = useRef<number | null>(null);
+  const isFullscreen = stageMode !== "inline";
+  const [rotateHint, setRotateHint] = useState(false);
+  const stageModeRef = useRef(stageMode);
+  useEffect(() => { stageModeRef.current = stageMode; }, [stageMode]);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  const bouquet = bouquetFromPrompt(prompt);
+  // The scene regrows once typing pauses, so every keystroke doesn't rebuild the flowers.
+  const [settled, setSettled] = useState(prompt);
+  // Typing waits until they've stopped for a moment, so the 3D scene doesn't rebuild (or drop a new gift box) on every
+  // pause mid-sentence. Picking a sample, a random scene or an idea, and "Grow it" / Enter, grow right away.
+  useEffect(() => { const t = setTimeout(() => setSettled(prompt), TYPING_SETTLE_MS); return () => clearTimeout(t); }, [prompt]);
+  const growNow = (text: string) => { setPrompt(text); setSettled(text); };
+  const spec = useMemo(() => flowerSpec(settled.trim() ? settled : DEFAULT_PROMPT, mood), [settled, mood]);
+  const scene = describeSpec(spec);
+  const growing = settled !== prompt;
+  // The backdrop follows the sky first (night, sunset, dawn), then the weather, then the feeling.
+  const backdrop = spec.sky !== "day" ? spec.sky : spec.weather.some(w => w !== "mist") ? "overcast" : spec.mood;
+  const activeNote = message.trim();
+  const noteWords = useMemo(() => countWords(activeNote), [activeNote]);
+  // Before they hold a pass, the note is measured against the smallest one.
+  const wordLimit = account?.active ? account.wordLimit : PLANS.month.words;
+  const noteOverPass = Boolean(account?.active) && noteWords > wordLimit;
+  const recipientName = to.trim() || "someone special";
+  const senderName = from.trim() || "someone who loves you";
+  const greetingLine = greeting ?? `Dear ${recipientName},`;
+  const signoffLine = signoff ?? `${closingFor(forWhom ?? undefined)} ${from.trim() || "you"}`;
+  const words = giftWords(forWhom ?? undefined);
+  const noteName = words.note;
+  // The occasions that suit this person first; the one chosen always shows, even if it's further down the list.
+  const occasionList = useMemo(() => {
+    const all = occasionsFor(forWhom ?? undefined);
+    if (allOccasions) return all;
+    const first = all.slice(0, FIRST_OCCASIONS);
+    return first.includes(mood) ? first : [...first, mood];
+  }, [forWhom, allOccasions, mood]);
+  const surprise = Boolean(spec.unbox || spec.bursts?.length);
+  // The photo step sits between the note and wrapping, only for a gift with photos.
+  const withPhotos = contents === "collage";
+  const PHOTOS_STEP = withPhotos ? 2 : -1, WRAP_STEP = withPhotos ? 3 : 2;
+  const hasPhotoPass = devModeActive || Boolean(account?.active && account.photoLimit > 0);
+  const photoLimit = devModeActive ? COLLAGE_MAX : account?.active && account.photoLimit ? account.photoLimit : PLANS.month.photos;
+  const layoutUsed = spec.collage?.layout ?? collageLayout;
+  const shownPhotos = useMemo<ShownPhoto[]>(() => localPhotos.map(p => ({ url: p.sceneUrl, full: p.fullUrl, ratio: p.ratio, caption: p.caption.trim(),
+    ...(p.videoUrl ? { video: p.videoUrl } : p.saved?.video ? { video: driveMediaUrl(p.saved.video) } : {}) })), [localPhotos]);
+  // Captions settle before the 3D scene redraws them, so typing one doesn't rebuild the collage on every key.
+  const [scenePhotos, setScenePhotos] = useState<ShownPhoto[]>([]);
+  useEffect(() => { const t = setTimeout(() => setScenePhotos(shownPhotos), 700); return () => clearTimeout(t); }, [shownPhotos]);
+  // A photo bouquet is made of photos: until the sender adds their own, the preview shows it with the site's sample
+  // photos (only here, in the studio; a gift is never sent with them unless they're chosen in the photo step).
+  const samplePreview = useMemo<ShownPhoto[]>(() => sampleLocalPhotos(6).map(p => ({ url: p.sceneUrl, full: p.fullUrl, ratio: p.ratio, caption: p.caption })), []);
+  const ownPhotos = withPhotos && scenePhotos.length > 0;
+  const previewPhotos = ownPhotos ? scenePhotos : spec.setting === "photobouquet" ? samplePreview : [];
+  const studioCollage = useMemo(() => (previewPhotos.length ? { layout: layoutUsed, photos: previewPhotos } : null), [previewPhotos, layoutUsed]);
+  const viewStudioPhoto = useCallback((index: number) => setViewing({ photos: withPhotos && shownPhotos.length ? shownPhotos : previewPhotos, index }), [withPhotos, shownPhotos, previewPhotos]);
+  const noteFields = useMemo(() => ({
+    ...(greeting !== null ? { greeting } : {}),
+    ...(signoff !== null ? { signoff } : {}),
+    note: noteStyle,
+    ...(forWhom ? { recipient: forWhom } : {}),
+  }), [greeting, signoff, noteStyle, forWhom]);
+  const data = useMemo<GiftData>(() => ({
+    version: 1, gift, mood, bouquet, ...(prompt.trim() ? { flowers: prompt.trim().slice(0, 300) } : {}),
+    to: to.trim() || "you", from: senderName,
+    message: activeNote, ...noteFields,
+  }), [gift, mood, bouquet, prompt, to, senderName, activeNote, noteFields]);
+  const styleNote = (patch: Partial<NoteStyle>) => setNoteStyle(current => ({ ...current, ...patch }));
+  /** A pasted YouTube link: checked with YouTube (that it exists and may play on other sites), and its title kept. */
+  async function addSongLink(text = songLink) {
+    setSongProblem("");
+    const found = readYoutubeLink(text);
+    if (!found) { setSongProblem(t("That doesn’t look like a YouTube link. Copy it from the Share button on YouTube.")); return; }
+    setSongChecking(true);
+    try {
+      const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${found.id}`)}`);
+      if (res.status === 401 || res.status === 403) { setSongProblem(t("This video’s owner doesn’t let it play outside YouTube. Try another link.")); return; }
+      if (res.status === 400 || res.status === 404) { setSongProblem(t("That YouTube video couldn’t be found. It may be private or removed.")); return; }
+      const info = (res.ok ? await res.json() : {}) as { title?: string };
+      setSong({ kind: "youtube", id: found.id, start: found.start, title: (info.title ?? "").slice(0, SONG_NAME_MAX) });
+      setSongLink("");
+    } catch {
+      // (YouTube unreachable from here: the song is kept, untitled.)
+      setSong({ kind: "youtube", id: found.id, start: found.start, title: "" });
+      setSongLink("");
+    } finally { setSongChecking(false); }
+  }
+  const releaseSong = (current: StudioSong | null) => { if (current?.kind === "file" && current.url.startsWith("blob:")) URL.revokeObjectURL(current.url); };
+  function chooseSongFile(file: File) {
+    setSongProblem("");
+    try { checkSongFile(file); } catch (e) { setSongProblem((e as Error).message); return; }
+    setSong(current => { releaseSong(current); return { kind: "file", name: songName(file.name), url: URL.createObjectURL(file), file }; });
+  }
+  const removeSong = () => { setSong(current => { releaseSong(current); return null; }); setSongProblem(""); };
+  // How the preview plays it: from this device, or from YouTube.
+  const previewSong = useMemo<ShownMusic | undefined>(() => (song ? (song.kind === "youtube" ? { kind: "youtube", id: song.id, start: song.start, title: song.title } : { kind: "file", url: song.url, name: song.name }) : undefined), [song]);
+  const restoreNote = (d: GiftData) => {
+    setGreeting(d.greeting ?? null);
+    setSignoff(d.signoff ?? null);
+    setNoteStyle(d.note ?? defaultNoteStyle);
+    setForWhom(d.recipient ?? null);
+    if (d.music) setSong("youtube" in d.music ? { kind: "youtube", id: d.music.youtube, start: d.music.start ?? 0, title: d.music.title ?? "" } : { kind: "file", name: d.music.name ?? "", url: driveMediaUrl(d.music.drive), saved: d.music.drive });
+    if (d.collage) {
+      setContents("collage");
+      setCollageLayout(d.collage.layout);
+      setLocalPhotos(d.collage.photos.map((p, i) => ({
+        key: `saved${i}`, sceneUrl: photoUrl(p.src), fullUrl: photoUrl(p.full ?? p.src, p.full ? "full" : "scene"), ratio: p.ratio ?? 1, caption: p.caption ?? "",
+        saved: { src: p.src, full: p.full ?? p.src, ...(p.video ? { video: p.video } : {}) },
+      })));
+    }
+  };
+
+  // Helper to update link + email drafts and auto-copy to clipboard
+  const applyUnlockedRecipientUrl = useCallback(async (finalLink: string, giftObj: GiftData, finalRefId: string) => {
+    const recipientTx = new URL(finalLink).searchParams.get("tx");
+    if (recipientTx) forgetWrap(recipientTx); // sent: the next wrap is a new gift
+    const shareUrl = recipientTx ? buildRecipientUrl(finalLink, recipientTx) : finalLink;
+    setLink(shareUrl);
+    setVerifiedRefId(finalRefId);
+    const hasBothEmails = Boolean(senderEmail.trim() && recipientEmail.trim());
+    setEmailDraft(
+      hasBothEmails
+        ? createEmailDraft({ gift: giftObj, link: shareUrl, senderEmail, recipientEmail })
+        : ""
+    );
+    setGmailDraft(createGmailDraft({ gift: giftObj, link: shareUrl, senderEmail, recipientEmail }));
+    setPaymentUnlocked(true);
+    setPaymentError("");
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setAutoCopiedNotice(true);
+    } catch {
+      /* Browser may require user gesture if triggered asynchronously */
+    }
+  }, [senderEmail, recipientEmail]);
+
+  // The guide pages (/flowers/…, /flower-meanings) link here as /?occasion=…&flowers=…#create: open the studio with
+  // that occasion and scene. Gift links (?tx, ?id) win, and the query is dropped so a refresh or share stays clean.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("tx") || params.has("id")) return;
+    const occasion = params.get("occasion");
+    const flowers = params.get("flowers")?.trim().slice(0, 300) ?? "";
+    if (!flowers && !occasion) return;
+    window.history.replaceState(null, "", "/#create");
+    const frame = requestAnimationFrame(() => {
+      if (occasion && (moods as readonly string[]).includes(occasion)) setMood(occasion as Occasion);
+      if (flowers) { setPrompt(flowers); setSettled(flowers); }
+      document.getElementById("create")?.scrollIntoView();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setMotion(!query.matches);
+    const onMotion = () => setMotion(!query.matches);
+    query.addEventListener("change", onMotion);
+
+    // Check saved developer bypass or ?dev= URL query parameter
+    try {
+      const params = new URLSearchParams(window.location.search);
+      window.localStorage.removeItem("aphrodite_dev_unlocked"); // old, trust-the-browser flag
+      const savedCode = params.get("dev") || params.get("vip") || window.localStorage.getItem(DEV_BYPASS_STORAGE_KEY) || "";
+      if (savedCode) {
+        requestUnlock({ action: "vip-check", code: savedCode })
+          .then(() => {
+            try { window.localStorage.setItem(DEV_BYPASS_STORAGE_KEY, savedCode); } catch { /* ignore */ }
+            setDevCode(savedCode);
+            setDevModeActive(true);
+          })
+          .catch(() => {
+            try { window.localStorage.removeItem(DEV_BYPASS_STORAGE_KEY); } catch { /* ignore */ }
+          });
+      }
+
+      // Check if returning from PayMongo Checkout (?paymongo_tx=APH-...)
+      const paymongoCancelled = params.has("paymongo_cancel");
+      const paymongoReturnTx = params.get("paymongo_tx") || params.get("paymongo_cancel");
+      const savedSessionId = window.localStorage.getItem("aphrodite_paymongo_session") || "";
+      const savedRecipientUrl = paymongoReturnTx ? buildRecipientUrl(window.location.href, paymongoReturnTx) : "";
+      const savedEncodedGift = window.localStorage.getItem("aphrodite_paymongo_gift") || "";
+
+      if (paymongoReturnTx) {
+        if (paymongoCancelled) setPaymentError(t("Checkout was cancelled. Your gift is saved here; you can try again."));
+        setTxId(paymongoReturnTx);
+        if (savedRecipientUrl) setLink(savedRecipientUrl);
+        if (savedEncodedGift) {
+          setEncodedPayload(savedEncodedGift);
+          try {
+            const restored = decodeGift(savedEncodedGift);
+            setTo(restored.to);
+            setFrom(restored.from);
+            setMessage(restored.message);
+            restoreNote(restored);
+            setMood(restored.mood as Occasion);
+            if (restored.flowers) setPrompt(restored.flowers);
+          } catch { /* ignore */ }
+        }
+        setWrapped(true);
+        if (savedSessionId && !paymongoCancelled) {
+          fetch(`/api/paymongo?sessionId=${encodeURIComponent(savedSessionId)}&txId=${encodeURIComponent(paymongoReturnTx)}`)
+            .then(r => r.json() as Promise<{ status?: string; paymentId?: string; error?: string }>)
+            .then(res => {
+              if (res?.status === "paid" && savedRecipientUrl) {
+                const restoredGift = savedEncodedGift ? decodeGift(savedEncodedGift) : data;
+                applyUnlockedRecipientUrl(savedRecipientUrl, restoredGift, res.paymentId || paymongoReturnTx);
+              } else {
+                setPaymentError(res.error || t("Payment is not confirmed yet. Please check your checkout before trying again."));
+              }
+            })
+            .catch(() => setPaymentError(t("We could not check your payment. Please try again shortly.")));
+        }
+      }
+
+      // Back from buying a pass with a gift waiting: bring the gift back; it sends once the pass is confirmed.
+      if (params.has("paymongo_pass") || params.has("paymongo_pass_cancel")) {
+        const saved = JSON.parse(window.localStorage.getItem(PASS_GIFT_KEY) || "null") as { txId?: string; encoded?: string; senderEmail?: string; recipientEmail?: string } | null;
+        window.localStorage.removeItem(PASS_GIFT_KEY);
+        if (saved?.txId && saved.encoded) {
+          markGiftWaiting();
+          const restored = decodeGift(saved.encoded);
+          setTo(restored.to); setFrom(restored.from); setMessage(restored.message); restoreNote(restored);
+          setMood(restored.mood as Occasion);
+          if (restored.flowers) setPrompt(restored.flowers);
+          setSenderEmail(saved.senderEmail || ""); setRecipientEmail(saved.recipientEmail || "");
+          setEncodedPayload(saved.encoded);
+          setTxId(saved.txId);
+          setLink(buildRecipientUrl(window.location.href, saved.txId));
+          setWrapped(true);
+          if (params.has("paymongo_pass_cancel")) setPaymentError(t("Checkout was cancelled. Your gift is saved here; you can choose a pass again."));
+        }
+      }
+    } catch { /* localStorage optional */ }
+
+    const read = async () => {
+      setReady(false);
+      setRecipient(null);
+      setLinkError("");
+      const params = new URLSearchParams(window.location.search);
+      const txParam = params.get("tx") || params.get("id") || "";
+      const hasHashGift = window.location.hash.startsWith("#gift=");
+      setRecipientLoading(Boolean(txParam || hasHashGift));
+
+      if (txParam) {
+        try {
+          const record = await trackRecipientOpenRealtime(txParam);
+          if (!record) {
+            setLinkError("This gift could not be found. Its link may have expired, or it may be incomplete. Ask the sender to send it again.");
+          } else if (record.expiresAt && record.expiresAt <= Date.now()) {
+            setLinkError("This gift’s link has expired. Gifts stay open for a limited time; ask the sender to send you a fresh one.");
+          } else if (record.status !== "unlocked") {
+            setLinkError("This gift isn’t ready yet. Ask the sender to finish wrapping it, then open the link again.");
+          } else if (record.gift) {
+            setRecipient(validateGift(record.gift));
+          } else if (record.encodedGift) {
+            setRecipient(decodeGift(record.encodedGift));
+          } else if (hasHashGift) {
+            // Very old paid links kept the gift in the URL; the paid ID above is what makes it trustworthy.
+            setRecipient(decodeGift(window.location.hash.slice(6)));
+          }
+        } catch (e) {
+          setLinkError(e instanceof Error && e.message.startsWith("This gift") ? e.message : "Could not load this gift link right now.");
+        }
+      } else if (hasHashGift) {
+        setLinkError("This gift link is missing its ID. Ask the sender for a fresh link.");
+      }
+      setRecipientLoading(false);
+      setReady(true);
+    };
+    read();
+    window.addEventListener("hashchange", read);
+    return () => {
+      window.removeEventListener("hashchange", read);
+      query.removeEventListener("change", onMotion);
+    };
+  }, []);
+
+  // Real-time Firebase listener for the active wrapped gift transaction
+  useEffect(() => {
+    if (!wrapped || !txId) return;
+    const unsubscribe = subscribeToGiftRealtime(txId, record => {
+      setRealtimeRecord(record);
+      if (record.status === "unlocked" && !paymentUnlocked) {
+        const finalUrl = record.recipientUrl || link;
+        applyUnlockedRecipientUrl(finalUrl, record.gift || data, record.paymentRef || record.txId);
+      }
+    });
+    return () => unsubscribe();
+  }, [wrapped, txId, paymentUnlocked, link, data, applyUnlockedRecipientUrl]);
+
+  // A wrapped gift sends as soon as its sender can send: right away on their free trial or pass (with sends left), or
+  // the moment they sign in, buy a pass from the send dialog, or their sends refill. A note too long for their pass
+  // waits for a bigger one.
+  useEffect(() => {
+    if (!wrapped || paymentUnlocked || !txId || devModeActive || !account?.canSend || noteOverPass || sendingFor.current === txId) return;
+    sendingFor.current = txId;
+    const url = link || buildRecipientUrl(window.location.href, txId);
+    const gift = encodedPayload ? decodeGift(encodedPayload) : data;
+    accountRequest<{ ref: string }>({ action: "send", txId })
+      .then(result => applyUnlockedRecipientUrl(url, gift, result.ref))
+      .catch(err => {
+        // Refused for now (trial over, no sends left): it tries again once they can send.
+        if ([402, 429].includes((err as { status?: number }).status ?? 0)) sendingFor.current = "";
+        setPaymentError(t("{0} Your gift is saved with ID {1}.", { 0: (err as Error).message, 1: txId }));
+      });
+  }, [wrapped, paymentUnlocked, txId, devModeActive, account, noteOverPass, link, encodedPayload, data, applyUnlockedRecipientUrl]);
+
+  /** Keeps the gift being sent across a trip to PayMongo's checkout. */
+  function savePendingGift() {
+    try { window.localStorage.setItem(PASS_GIFT_KEY, JSON.stringify({ txId, encoded: encodedPayload, senderEmail, recipientEmail })); } catch { /* optional */ }
+  }
+
+  useEffect(() => {
+    if (!ready || recipient || linkError) return;
+    type Context = { registerTool: (tool: unknown, options: { signal: AbortSignal }) => unknown };
+    const context = (document as Document & { modelContext?: Context }).modelContext;
+    if (!context?.registerTool) return;
+    const lifecycle = new AbortController();
+    try {
+      Promise.resolve(context.registerTool({
+        name: "configure_gift",
+        description: "Stage a personal digital gift in the visible Aphrodite studio. Does not send email or create a link.",
+        inputSchema: {
+          type: "object", additionalProperties: false,
+          properties: {
+            version: { const: 1 }, gift: { enum: ["roses", "surprise", "stars"] },
+            mood: { enum: [...moods] }, to: { type: "string", maxLength: 40 },
+            from: { type: "string", maxLength: 40 }, message: { type: "string", maxLength: MESSAGE_MAX },
+            greeting: { type: "string", maxLength: NOTE_LINE_MAX, description: "The note's opening line, e.g. “Hey you,”. Omit for “Dear <to>,”; empty for none." },
+            signoff: { type: "string", maxLength: NOTE_LINE_MAX, description: "The note's closing line, e.g. “Yours, always — J”. Omit for “With love, <from>”; empty for none." },
+            note: {
+              type: "object", additionalProperties: false,
+              properties: { paper: { enum: [...notePapers] }, font: { enum: [...noteFonts] }, ink: { enum: [...noteInks] }, align: { enum: [...noteAligns] }, size: { enum: [...noteSizes] } },
+              required: ["paper", "font", "ink", "align", "size"],
+            },
+            bouquet: { enum: [...palettes] },
+            flowers: { type: "string", maxLength: 300, description: "A free-form flower description, e.g. “deep red lotuses on a pond”, or “unboxing a surprise box of roses with an explosion of petals”." },
+            recipient: { enum: [...recipients], description: "Who the gift is for. Sets the note's tone and default closing line." },
+          },
+          required: ["version", "gift", "mood", "to", "from", "message"],
+        },
+        annotations: { readOnlyHint: false, untrustedContentHint: false },
+        execute: async (input: unknown) => {
+          const d = validateGift(input);
+          setGift(d.gift); setMood(d.mood as Occasion); setTo(d.to); setFrom(d.from); setMessage(d.message); restoreNote(d);
+          setPrompt(d.flowers ?? `${{ blush: "Pink", rouge: "Red", ivory: "Ivory", lavender: "Lavender", azure: "Ocean blue" }[d.bouquet ?? "blush"]} roses, just for ${d.to}.`);
+          setStep(1); setError("");
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          document.getElementById("create")?.scrollIntoView();
+          return { staged: true, gift: d.gift };
+        },
+      }, { signal: lifecycle.signal })).catch(() => { });
+    } catch { /* Browser agent support is optional. */ }
+    return () => lifecycle.abort();
+  }, [ready, recipient, linkError]);
+
+  // A creator / VIP passcode accepted anywhere (the pass window, the photo step) turns on free sending here.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const code = (e as CustomEvent<string>).detail;
+      setDevCode(code); setDevModeActive(true); setError(""); setPaymentError("");
+    };
+    window.addEventListener(CREATOR_EVENT, on);
+    return () => window.removeEventListener(CREATOR_EVENT, on);
+  }, []);
+
+  useEffect(() => {
+    if (previousStep.current !== step) stepHeading.current?.focus();
+    previousStep.current = step;
+  }, [step]);
+
+  function openFullscreen() {
+    if (stageTimer.current) window.clearTimeout(stageTimer.current);
+    // On a phone the whole screen goes to the flowers: the browser's bars hide, and the ideas start folded away.
+    enterImmersive();
+    if (window.matchMedia("(max-width: 760px), (orientation: landscape) and (max-height: 560px)").matches) setDockCollapsed(true);
+    // A phone held upright gets one hint a visit to turn it: the flowers fill a sideways screen.
+    let hinted = true;
+    try { hinted = window.sessionStorage.getItem(ROTATE_HINT_KEY) === "1"; } catch { /* (no storage: show it) */ hinted = false; }
+    const upright = window.matchMedia("(pointer: coarse) and (orientation: portrait) and (max-width: 760px)").matches;
+    if (upright && !hinted) { try { window.sessionStorage.setItem(ROTATE_HINT_KEY, "1"); } catch { /* optional */ } }
+    setRotateHint(upright && !hinted);
+    const el = stageSlotRef.current;
+    if (el && motion) {
+      const r = el.getBoundingClientRect();
+      setSlotRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      setStageMode("from-inline");
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setStageMode("fullscreen"));
+      });
+    } else {
+      setStageMode("fullscreen");
+    }
+  }
+
+  function closeFullscreen() {
+    if (stageTimer.current) window.clearTimeout(stageTimer.current);
+    setRotateHint(false);
+    leaveImmersive();
+    const el = stageSlotRef.current;
+    if (el && motion) {
+      const r = el.getBoundingClientRect();
+      setSlotRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      setStageMode("to-inline");
+      stageTimer.current = window.setTimeout(() => {
+        setStageMode("inline");
+      }, 480);
+    } else {
+      setStageMode("inline");
+    }
+  }
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !ideasOpen && !preview && !wrapped) {
+        e.preventDefault();
+        closeFullscreen();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    // The phone's back gesture (or the browser's own exit) leaves full screen: the preview follows it back.
+    const stopWatching = onImmersiveExit(() => { if (stageModeRef.current === "fullscreen") closeFullscreen(); });
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      stopWatching();
+    };
+  }, [isFullscreen, ideasOpen, preview, wrapped, motion]);
+
+  function goToStep(next: number) { setStep(next); setError(""); }
+
+  function canSelectStep(targetStep: number) {
+    if (targetStep === 0 || targetStep === 1 || targetStep <= step) return true;
+    const noteDone = Boolean(prompt.trim() && to.trim() && from.trim() && message.trim());
+    if (targetStep === 2) return noteDone;
+    if (targetStep === WRAP_STEP) return noteDone && localPhotos.length > 0;
+    return false;
+  }
+
+  function jumpToNoteEditor() {
+    setSettled(prompt);
+    if (!prompt.trim()) setPrompt(DEFAULT_PROMPT);
+    setGift("roses");
+    goToStep(1);
+    if (isFullscreen) {
+      closeFullscreen();
+      window.setTimeout(() => {
+        document.getElementById("create")?.scrollIntoView({ behavior: motion ? "smooth" : "auto" });
+      }, motion ? 240 : 0);
+    } else {
+      requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ behavior: motion ? "smooth" : "auto" }));
+    }
+  }
+
+  function jumpToStudio() {
+    setSettled(prompt);
+    if (step === 0 && prompt.trim()) {
+      setGift("roses");
+      goToStep(1);
+    }
+  }
+
+  async function submitStep(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (wrapping) return;
+    if (step === 0) {
+      if (!prompt.trim()) { setError(t("Tell us a little about the flowers you have in mind.")); return; }
+      setGift("roses"); goToStep(1); return;
+    }
+    try {
+      const validatedNote = validateGift({
+        version: 1,
+        gift,
+        mood,
+        bouquet,
+        ...(prompt.trim() ? { flowers: prompt.trim().slice(0, 300) } : {}),
+        to,
+        from,
+        message,
+        ...noteFields,
+      });
+      if (step === 1) { goToStep(withPhotos ? PHOTOS_STEP : WRAP_STEP); return; }
+      if (step === PHOTOS_STEP) {
+        if (!localPhotos.length) { setError(t("Add at least one photo, or choose “Flowers only” in the note step.")); return; }
+        if (localPhotos.length > photoLimit) { setError(t("This collage holds {0} photos. Remove {1} to continue.", { 0: photoLimit, 1: localPhotos.length - photoLimit })); return; }
+        goToStep(WRAP_STEP); return;
+      }
+      // Photos (and the song file) are saved to the sender's own Google Drive (only what isn't there yet), then the gift
+      // keeps their IDs.
+      const driveTitle = `For ${to.trim() || "someone special"} · ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+      let collage: Collage | undefined;
+      if (withPhotos) {
+        if (!localPhotos.length) { setError(t("Add at least one photo, or choose “Flowers only” in the note step.")); goToStep(PHOTOS_STEP); return; }
+        if (localPhotos.length > photoLimit) { setError(t("This collage holds {0} photos.", { 0: photoLimit })); goToStep(PHOTOS_STEP); return; }
+        let photos = localPhotos;
+        const unsaved = photos.filter(p => !p.saved);
+        if (unsaved.length) {
+          if (!devModeActive && !user) { openSignIn("Sign in to send your photos with a pass."); return; }
+          if (!hasPhotoPass) { setError(t("Photo collages come with a pass. Choose one to send your photos.")); openPlans(); return; }
+          setWrapping(true);
+          if (!driveConnected()) await connectDrive();
+          setDriveReady(true);
+          const saved = new Map<string, { src: string; full: string; video?: string }>();
+          await saveToDrive(unsaved.map(p => ({ key: p.key, scene: p.scene!, full: p.full!, ...(p.video ? { video: p.video } : {}) })), {
+            title: driveTitle,
+            onSaved: (key, ids) => { saved.set(key, ids); setLocalPhotos(current => current.map(p => (p.key === key ? { ...p, saved: ids } : p))); },
+            onProgress: (done, total) => setSavingPhotos({ done, total }),
+          });
+          photos = photos.map(p => (p.saved ? p : { ...p, saved: saved.get(p.key) }));
+        }
+        collage = { layout: layoutUsed, photos: collagePhotos(photos) };
+      }
+
+      let music: GiftMusic | undefined;
+      if (song?.kind === "youtube") music = { youtube: song.id, ...(song.start ? { start: song.start } : {}), ...(song.title ? { title: song.title } : {}) };
+      else if (song?.kind === "file") {
+        let id = song.saved;
+        if (!id) {
+          if (!devModeActive && !user) { openSignIn("Sign in to send your song with a pass."); return; }
+          if (!hasPhotoPass) { setError(t("Song files come with a pass. Choose one to send your song, or use a YouTube link.")); openPlans(); return; }
+          if (!song.file) { setError(t("Choose your song file again.")); return; }
+          setWrapping(true);
+          if (!driveConnected()) await connectDrive();
+          setDriveReady(true);
+          setSavingSong(true);
+          id = await saveSongToDrive(song.file, { title: driveTitle, fileName: song.file.name });
+          const savedId = id;
+          setSong(current => (current?.kind === "file" && current.url === song.url ? { ...current, saved: savedId } : current));
+        }
+        music = { drive: id, ...(song.name ? { name: song.name } : {}) };
+      }
+      const validated = collage || music ? validateGift({ ...validatedNote, ...(collage ? { collage } : {}), ...(music ? { music } : {}) }) : validatedNote;
+      setWrapping(true);
+      setError("");
+      const encoded = encodeGift(validated);
+      // The same gift wrapped again keeps its first link (and record); only a changed gift is saved anew.
+      const again = wrappedBefore(encoded);
+      const newTxId = again ?? generateGiftTransactionId("APH");
+      const trackedUrl = buildRecipientUrl(window.location.href, newTxId);
+      const parsedUrl = new URL(trackedUrl);
+
+      const hasBothEmails = Boolean(senderEmail.trim() && recipientEmail.trim());
+      const draft = hasBothEmails
+        ? createEmailDraft({ gift: validated, link: trackedUrl, senderEmail, recipientEmail })
+        : "";
+      const gmail = createGmailDraft({ gift: validated, link: trackedUrl, senderEmail, recipientEmail });
+
+      // Confirm persistence before making the short link available.
+      const now = Date.now();
+      if (!again) await saveGiftRecordRealtime({
+        txId: newTxId,
+        status: "pending",
+        paymentMethod: "pass",
+        paymentRef: "",
+        amountUsd: "0.00",
+        recipientUrl: trackedUrl,
+        encodedGift: encoded,
+        senderEmail,
+        recipientEmail,
+        createdAt: now,
+        unlockedAt: null,
+        openedAt: null,
+        openCount: 0,
+        recipientStatus: "waiting",
+      });
+      rememberWrap(encoded, newTxId);
+
+      setEncodedPayload(encoded);
+      setTxId(newTxId);
+      setLocalLink(["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedUrl.hostname));
+      setLink(trackedUrl);
+      setEmailDraft(draft);
+      setGmailDraft(gmail);
+      setCopied(false);
+      setAutoCopiedNotice(false);
+      setError("");
+      setPaymentError("");
+
+      setPaymentUnlocked(false);
+      setVerifiedRefId("");
+      setWrapped(true);
+      if (devModeActive) {
+        try {
+          await requestUnlock({ action: "vip", txId: newTxId, code: devCode });
+          await applyUnlockedRecipientUrl(trackedUrl, validated, newTxId);
+        } catch (err) {
+          setPaymentError((err as Error).message);
+        }
+      }
+    } catch (e) {
+      if (e instanceof DriveError && e.reconnect) setDriveReady(false);
+      setError((e as Error).message);
+    }
+    finally { setWrapping(false); setSavingPhotos(null); setSavingSong(false); }
+  }
+
+  async function activateDevBypass(code: string) {
+    setPaymentError("");
+    setPaymentSubmitting(true);
+    try {
+      await requestUnlock({ action: "vip", txId, code });
+      try { window.localStorage.setItem(DEV_BYPASS_STORAGE_KEY, code); } catch { /* ignore */ }
+      setDevCode(code);
+      setDevModeActive(true);
+      setDevCodeOpen(false);
+      setDevCodeInput("");
+      await applyUnlockedRecipientUrl(buildRecipientUrl(window.location.href, txId), data, txId);
+    } catch (err) {
+      setPaymentError((err as Error).message);
+    } finally {
+      setPaymentSubmitting(false);
+    }
+  }
+
+  function disableDevBypass() {
+    try { window.localStorage.removeItem(DEV_BYPASS_STORAGE_KEY); } catch { /* ignore */ }
+    setDevCode("");
+    setDevModeActive(false);
+    setPaymentUnlocked(false);
+    setAutoCopiedNotice(false);
+  }
+
+  function applyDevCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (devCodeInput.trim()) activateDevBypass(devCodeInput.trim());
+  }
+
+  function growFromHero(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSettled(prompt);
+    goToStep(prompt.trim() ? 1 : 0);
+    requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ behavior: motion ? "smooth" : "auto" }));
+  }
+
+  function growFromDock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSettled(prompt);
+  }
+
+  function chooseRecipe(recipe: typeof starterRecipes[number]) {
+    growNow(recipe.prompt);
+    setMood(recipe.occasion);
+    setError("");
+  }
+
+  function typePrompt(value: string) {
+    setPrompt(value);
+    setError("");
+  }
+
+  async function copyLink() {
+    if (!paymentUnlocked) return;
+    try { await navigator.clipboard.writeText(link); setCopied(true); setError(""); }
+    catch { setError(t("Select the gift link below and copy it manually.")); }
+  }
+
+  const isRecipientView = recipientLoading || (ready && Boolean(recipient || linkError));
+  const header = (
+    <header className="site-header">
+      <div className={`nav-shell page-width${isRecipientView ? " is-recipient-nav" : ""}`}>
+        <a className="wordmark" href="/" translate="no" aria-label={t("Aphrodite home")}><img className="brand-mark" src="/favicon.svg" alt="" width={36} height={36} />{t("aphrodite")}<span className="brand-dot">.</span></a>
+        {!isRecipientView ? (
+          <>
+            <nav aria-label={t("Main navigation")} className="nav-links">
+              <a href="/#how">{t("How it works")}</a>
+              <a href="/#create" onClick={jumpToStudio}>{t("The studio")}</a>
+              <button type="button" onClick={() => setPreview("example")}>{t("See an example")}</button>
+            </nav>
+            <div className="nav-actions">
+              {devModeActive && (
+                <button
+                  type="button"
+                  className="dev-badge-pill"
+                  onClick={disableDevBypass}
+                  title={t("Creator Bypass is ON (free sending). Click to turn off and test sign-in and passes.")}
+                >
+                  <Unlock size={12} /> {t("Dev Free Mode · ON")}
+                </button>
+              )}
+              <button type="button" className="nav-mobile-example" onClick={() => setPreview("example")} aria-label={t("See an example gift")}>
+                <Play size={11} fill="currentColor" aria-hidden="true" /> {t("Example")}
+              </button>
+              <AccountButton />
+              <LanguageMenu />
+              <a href="/#create" className="nav-cta" onClick={jumpToStudio}>{t("Send flowers")}{" "}<ArrowRight size={15} /></a>
+            </div>
+          </>
+        ) : (
+          <a href="/" className="nav-recipient-cta">{t("Create your own bloom")}{" "}<ArrowRight size={14} /></a>
+        )}
+      </div>
+    </header>
+  );
+
+  if (isRecipientView) return (
+    <div className="app-shell">{header}<main className="recipient-page">
+      {recipientLoading ? <div className="sealed-gift" role="status"><Flower2 size={36} /><h1>{t("Opening your gift…")}</h1><p>{t("Gathering your flowers and love note.")}</p></div> : recipient ? <><GiftReveal data={recipient} motion={motion} /><label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion} /> {t("Gentle motion")}</label><a className="text-button" href="/">{t("Pass a little love along")}{" "}<ArrowRight size={16} /></a></> : <div className="sealed-gift broken-gift"><Heart size={36} /><h1>{t("This gift needs a fresh link.")}</h1><p role="alert">{linkError}</p><a className="primary-button" href="/">{t("Create a gift")}{" "}<ArrowRight size={16} /></a></div>}
+    </main></div>
+  );
+
+  return (
+    <div className="app-shell">{header}
+      <main>
+        <section className="hero page-width" aria-labelledby="hero-title">
+          <div className="hero-copy">
+            <h1 id="hero-title">{t("Send your")}<br />{t("loved ones")}<br /><em>{t("a little bloom.")}</em></h1>
+            <p className="hero-description">{t("Describe the flowers and setting you want, watch your digital bouquet grow in 3D, then send it online with a personal love note they can open and keep.")}</p>
+            <form className="hero-prompt" onSubmit={growFromHero}>
+              <label className="sr-only" htmlFor="hero-prompt">{t("Describe their flowers")}</label>
+              <Flower2 size={18} strokeWidth={1.4} aria-hidden="true" />
+              <ScrollHint className="prompt-field" watch={prompt}><input id="hero-prompt" autoComplete="off" maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} /></ScrollHint>
+              <button className="primary-button" type="submit">{t("Write your note")}{" "}<ArrowRight size={16} /></button>
+            </form>
+            <div className="palette-chips" role="group" aria-label={t("Sample flower scenes")}>
+              {featuredRecipes.map(recipe => (
+                <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                  <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                  {t(recipe.label)}
+                </button>
+              ))}
+              <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
+                <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
+              </button>
+              <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
+                <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("More prompt ideas")}
+              </button>
+            </div>
+            <div className="hero-meta"><button className="example-button" onClick={() => setPreview("example")}><span><Play size={11} fill="currentColor" /></span> {t("See a full example with note")}</button><span className="hero-footnote"><Heart size={13} strokeWidth={1.6} /> {t("Free to design ·")}{" "}{sendCostLine(t, pricing)}</span></div>
+          </div>
+          <div className="hero-stage-slot" ref={stageSlotRef}>
+            {isFullscreen && <div className={`stage-scrim${stageMode === "fullscreen" ? " is-active" : ""}`} onClick={closeFullscreen} aria-hidden="true" />}
+            <div
+              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""} is-${stageMode}`}
+              data-mood={backdrop}
+              style={slotRect && isFullscreen ? ({
+                "--slot-top": `${slotRect.top}px`,
+                "--slot-left": `${slotRect.left}px`,
+                "--slot-width": `${slotRect.width}px`,
+                "--slot-height": `${slotRect.height}px`,
+              } as CSSProperties) : undefined}
+            >
+              <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
+              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} /></div>
+              <div className="stage-label glass" aria-live="polite">
+                <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
+                <strong>{scene.title}</strong>
+                <em>{t("Occasion ·")}{" "}{t(mood)}</em>
+              </div>
+              <div className="stage-top-actions">
+                {surprise && motion && (
+                  <button type="button" className="stage-expand-btn glass stage-replay-btn" aria-label={t("Replay the surprise")} onClick={() => setReplayRequest(n => n + 1)}>
+                    <RotateCcw size={14} strokeWidth={1.8} /><span>{t("Replay surprise")}</span>
+                  </button>
+                )}
+                {stageMode === "fullscreen" && (
+                  <button type="button" className="stage-continue-btn" onClick={jumpToNoteEditor}>
+                    {t("Write your love note")}{" "}<ArrowRight size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="stage-expand-btn glass"
+                  onClick={stageMode === "fullscreen" ? closeFullscreen : openFullscreen}
+                  aria-label={stageMode === "fullscreen" ? t("Exit full screen preview") : t("Open full screen preview")}
+                >
+                  {stageMode === "fullscreen" ? (
+                    <><Minimize2 size={15} strokeWidth={1.8} /><span>{t("Exit full screen")}</span><kbd>{t("Esc")}</kbd></>
+                  ) : (
+                    <><Maximize2 size={15} strokeWidth={1.8} /><span>{t("Open full screen")}</span></>
+                  )}
+                </button>
+              </div>
+              {isFullscreen && (
+                <div className={`stage-dock glass${dockCollapsed ? " is-collapsed" : ""}${stageMode === "fullscreen" ? " is-visible" : ""}`}>
+                  <div className="stage-dock-bar">
+                    <form className="hero-prompt stage-dock-prompt" onSubmit={growFromDock}>
+                      <label className="sr-only" htmlFor="fullscreen-prompt">{t("Describe their flowers")}</label>
+                      <Flower2 size={18} strokeWidth={1.4} aria-hidden="true" />
+                      <ScrollHint className="prompt-field" watch={prompt}><input id="fullscreen-prompt" autoComplete="off" maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} /></ScrollHint>
+                      <button className="primary-button" type="submit">{t("Grow it")}{" "}<ArrowRight size={16} /></button>
+                    </form>
+                    <button
+                      type="button"
+                      className="stage-dock-toggle"
+                      onClick={() => setDockCollapsed(v => !v)}
+                      aria-expanded={!dockCollapsed}
+                      aria-label={dockCollapsed ? t("Show flower ideas and options") : t("Hide flower ideas and options")}
+                      title={dockCollapsed ? t("Show ideas") : t("Hide ideas")}
+                    >
+                      {dockCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </button>
+                  </div>
+                  {!dockCollapsed && (
+                    <div className="stage-dock-body">
+                      <ScrollHint><div className="palette-chips" role="group" aria-label={t("Sample flower scenes")}>
+                        {featuredRecipes.map(recipe => (
+                          <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                            <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                            {t(recipe.label)}
+                          </button>
+                        ))}
+                        <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
+                          <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
+                        </button>
+                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
+                          <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("More ideas")}
+                        </button>
+                      </div></ScrollHint>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="love-note glass">
+                <div className="note-card-header">
+                  <span className="note-to">{greetingLine}</span>
+                  <span className="note-mood-pill">{t(mood)}</span>
+                </div>
+                <p className="note-card-body">{noteExcerpt(activeNote, 400) || t("Your words, your way.")}</p>
+                <div className="note-signature">
+                  <span>{signoffLine}</span>
+                  <button type="button" className="note-edit-trigger" onClick={jumpToNoteEditor}>
+                    <Feather size={12} /> {message.trim() ? t("Edit note") : t("Personalize")}
+                  </button>
+                </div>
+              </div>
+              {rotateHint && stageMode === "fullscreen" && (
+                <button type="button" className="rotate-hint glass" title={t("Close")} onClick={() => setRotateHint(false)} onAnimationEnd={event => { if (event.animationName === "rotate-hint-life") setRotateHint(false); }}>
+                  <Smartphone className="rotate-hint-phone" size={18} strokeWidth={1.7} aria-hidden="true" />
+                  <span role="status">{t("Turn your phone sideways for a bigger view")}</span>
+                  <X size={14} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{t("Tap the flowers and friends to say hi")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="how-section page-width" id="how" aria-labelledby="how-title">
+          <div className="how-heading"><p className="eyebrow">{t("FLOWERS & A LOVE NOTE")}</p><h2 id="how-title">{t("It starts with a thought.")}<br /><em>{t("It ends with your words.")}</em></h2></div>
+          <ol className="how-steps">
+            <li><span className="step-number">01</span><h3>{t("Dream up their 3D scene")}</h3><p>{t("Combine any flowers, colors, setting, sky, and creatures. Watch it grow in real time for free.")}</p></li>
+            <li><span className="step-number">02</span><h3>{t("Write your love note")}</h3><p>{t("Pair your flowers with a heartfelt letter. Start from an occasion or write every word yourself.")}</p></li>
+            <li><span className="step-number">03</span><h3>{t("Sign in & send")}</h3><p>{FREE_GIFT_ENABLED ? t("Your first gift is on us. After that, a pass from ${0} lets you send more, with links that stay open longer.", { 0: pricing.usd.month }) : t("Choose a pass from ${0} and send your gift, with a link that stays open for days.", { 0: pricing.usd.month })}</p></li>
+          </ol>
+        </section>
+
+        <section className="pricing-section page-width" id="pricing" aria-labelledby="pricing-title">
+          <div className="pricing-heading">
+            <p className="eyebrow">{t("SIMPLE PRICING")}</p>
+            {FREE_GIFT_ENABLED ? (
+              <>
+                <h2 id="pricing-title">{t("Your first gift is free.")}<br /><em>{t("Then keep the love going.")}</em></h2>
+                <p>{t("Designing is always free. Sign in for one free gift per account. Its link stays open for")}{" "}{TRIAL.giftDays} {t("days from sending. After that one gift, choose a pass from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>} {t("to send more. Bigger passes keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</p>
+              </>
+            ) : (
+              <>
+                <h2 id="pricing-title">{t("Choose your pass.")}<br /><em>{t("Keep the love going.")}</em></h2>
+                {/* (On a phone, the short version: each pass card below says the rest.) */}
+                <p><span className="pricing-intro-long">{t("Designing is always free. To send a gift, choose a pass from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>}{t(", with room for")}{" "}{formatWords(PLANS.month.words)} {t("words in every note. Bigger passes hold up to")}{" "}{formatWords(MESSAGE_WORDS_MAX)} {t("words and keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</span><span className="pricing-intro-short">{t("Designing is always free. Pay once to send, from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>}{t(". No subscriptions.")}</span></p>
+              </>
+            )}
+          </div>
+          <div className="pricing-body">
+            {FREE_GIFT_ENABLED && (
+              <div className="trial-card">
+                <span className="plan-card-label">{t("Your first gift")}</span>
+                <strong className="plan-card-price">{t("Free")}</strong>
+                <span className="plan-card-note">{describeLimits(TRIAL)} {t("· once per account")}</span>
+                {user
+                  ? <p className="trial-card-status">{accessLabel(account) || t("Signed in")}</p>
+                  : <button type="button" className="secondary-button" onClick={() => openSignIn()}>{t("Sign in & start free")}</button>}
+              </div>
+            )}
+            <PlanCards value={pricingPlan} onChange={setPricingPlan} />
+            <button type="button" className="primary-button pricing-cta" onClick={() => openPlans(pricingPlan)}>{pricingPlan === "lifetime" ? t("Become a lifetime supporter") : t("Get the {0} pass", { 0: t(PLANS[pricingPlan].label) })} · ${pricing.usd[pricingPlan]} <ArrowRight size={16} /></button>
+            <details className="support-note">
+              <summary><Heart size={15} strokeWidth={1.6} aria-hidden="true" /><strong>{t("Aphrodite is a small, independent project.")}</strong><span className="support-note-more">{t("Why passes?")}<ChevronDown size={14} aria-hidden="true" /></span></summary>
+              <p>{t("Growing your flowers and keeping your links open costs real money in servers every month. Every pass is really a donation that keeps the site alive for everyone, and the lifetime pass most of all. If Aphrodite made someone smile, thank you for helping it stay.")}</p>
+            </details>
+          </div>
+        </section>
+
+        <section className="studio-section" id="create" aria-labelledby="studio-title">
+          <div className="page-width">
+            <div className="section-heading"><div><p className="eyebrow">{t("THE GIFT STUDIO")}</p><h2 id="studio-title">{t("Their flowers &")}{" "}<em>{t("your love note.")}</em></h2></div><ArrowDown size={24} strokeWidth={1} aria-hidden="true" /></div>
+            <div className="studio-layout">
+              <aside className={`bouquet-preview mood-${backdrop}`} aria-label={t("Your digital bouquet and love note preview")}>
+                <div className="preview-topline"><span>{t("LIVE GIFT PREVIEW")}</span><span className="preview-actions">{surprise && motion && <button type="button" className="studio-expand-btn" onClick={() => setReplayRequest(n => n + 1)}><RotateCcw size={13} strokeWidth={1.7} /> {t("Replay surprise")}</button>}<button type="button" className="studio-expand-btn" onClick={openFullscreen}><Maximize2 size={13} strokeWidth={1.7} /> {t("Full screen")}</button></span></div>
+                <div className="studio-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} /></div>
+                <div className="preview-caption">
+                  <p>{scene.title}<span><Rotate3D size={13} /> <span className="hint-mouse">{t("Move over the 3D scene to look around")}</span><span className="hint-touch">{t("Drag the 3D scene to look around")}</span></span></p>
+                  <label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion} /> {t("Gentle motion")}</label>
+                </div>
+
+                <div className="studio-love-note" aria-label={t("Attached love note preview")}>
+                  <div className="studio-love-note-top">
+                    <span className="studio-note-kicker"><Heart size={12} strokeWidth={1.8} /> {t("ATTACHED")}{" "}{noteName.toUpperCase()} · {mood.toUpperCase()}</span>
+                    {step !== 1 && (
+                      <button type="button" className="studio-note-edit-btn" onClick={() => goToStep(1)}>
+                        <Feather size={12} /> {message.trim() ? t("Edit note") : t("Write your note")}
+                      </button>
+                    )}
+                  </div>
+                  <LoveNote greeting={greetingLine} message={noteExcerpt(activeNote)} signoff={signoffLine} style={noteStyle} placeholder={t("Your words will appear here, exactly as they’ll see them.")} className="is-studio" />
+                  {activeNote.length > LONG_NOTE && <p className="studio-note-more">{t("Showing the start. They’ll read all")}{" "}{formatWords(noteWords)} {t("words in the full note.")}</p>}
+                </div>
+              </aside>
+
+              <div className="composer">
+                <ol className="composer-progress" aria-label={t("Gift creation progress")}>
+                  {["The flowers", `Your ${noteName}`, ...(withPhotos ? ["Photos"] : []), "Wrap & unlock"].map((label, index) => {
+                    const reachable = canSelectStep(index);
+                    return (
+                      <li
+                        key={label}
+                        className={index === step ? "current" : index < step ? "complete" : reachable ? "reachable" : ""}
+                        aria-current={index === step ? "step" : undefined}
+                      >
+                        <button
+                          type="button"
+                          className="step-trigger"
+                          disabled={!reachable}
+                          onClick={() => reachable && goToStep(index)}
+                        >
+                          <span className="step-badge">{index < step ? <Check size={12} /> : `0${index + 1}`}</span>
+                          {t(label)}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <form onSubmit={submitStep}>
+                  {step === 0 && <div className="form-step">
+                    <p className="step-kicker">{t("STEP 01 · THE 3D SCENE")}</p>
+                    <h3 ref={stepHeading} tabIndex={-1}>{t("Describe the flowers & setting")}</h3>
+                    <p className="step-description">{t("Type any combination of flowers, colors, place, time of day, and creatures—then write the love note that goes with it.")}</p>
+                    <label className="input-label" htmlFor="flower-prompt">{t("Your scene description")}</label>
+                    <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={3} aria-describedby="prompt-help" />
+                    <div className="studio-guide-box" id="prompt-help">
+                      <div className="studio-guide-header">
+                        <span>{t("Scene building blocks you can type")}</span>
+                        <div className="studio-guide-actions">
+                          <button type="button" onClick={() => growNow(randomSample(prompt))}><Shuffle size={12} /> {t("Random scene")}</button>
+                          <button type="button" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} /> {t("Browse")}{" "}{Math.floor(allSamples.length / 10) * 10}{t("+ prompts")}</button>
+                        </div>
+                      </div>
+                      <ScrollHint><div className="guide-tabs" role="tablist" aria-label={t("What you can describe")}>
+                        {promptGuide.map((item, index) => (
+                          <button
+                            type="button"
+                            key={item.label}
+                            role="tab"
+                            id={`guide-tab-${index}`}
+                            aria-selected={guideTab === index}
+                            aria-controls="guide-panel"
+                            tabIndex={guideTab === index ? 0 : -1}
+                            onClick={() => setGuideTab(index)}
+                            onKeyDown={event => {
+                              const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                              if (!move) return;
+                              event.preventDefault();
+                              const next = (index + move + promptGuide.length) % promptGuide.length;
+                              setGuideTab(next);
+                              document.getElementById(`guide-tab-${next}`)?.focus();
+                            }}
+                          >
+                            {t(item.label)}
+                          </button>
+                        ))}
+                      </div></ScrollHint>
+                      <div className="guide-panel" role="tabpanel" id="guide-panel" aria-labelledby={`guide-tab-${guideTab}`}>
+                        <p>{t(promptGuide[guideTab].hint)} <span>{t("Tap to add.")}</span></p>
+                        <div className="guide-phrases">
+                          {promptGuide[guideTab].examples.map(phrase => {
+                            const added = prompt.toLowerCase().includes(phrase.toLowerCase());
+                            return (
+                              <button type="button" key={phrase} aria-pressed={added} onClick={() => typePrompt(togglePhrase(prompt, phrase).slice(0, 300))}>
+                                {added ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}{phrase}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="palette-chips studio-chips" role="group" aria-label={t("Or start from a scene")}>
+                        {featuredRecipes.map(recipe => (
+                          <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                            <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                            {t(recipe.label)}
+                          </button>
+                        ))}
+                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("More ideas")}</button>
+                      </div>
+                    </div>
+                  </div>}
+                  {step === 1 && <div className="form-step">
+                    <p className="step-kicker">{t("STEP 02 · THE")}{" "}{noteName.toUpperCase()}</p>
+                    <h3 ref={stepHeading} tabIndex={-1}>{t("Write the note they’ll keep.")}</h3>
+                    <p className="step-description">{t("Your words, your way. Write anything you like, then choose the paper, handwriting, and ink. They’ll see it exactly as it looks here.")}</p>
+                    <div className="contents-choice" role="radiogroup" aria-label={t("What’s inside the gift")}>
+                      <button type="button" role="radio" aria-checked={!withPhotos} className={`contents-option${!withPhotos ? " is-active" : ""}`} onClick={() => setContents("flowers")}>
+                        <Flower2 size={18} strokeWidth={1.5} aria-hidden="true" />
+                        <strong>{t("Flowers only")}</strong>
+                        <span>{t("Your 3D flowers and")}{" "}{t(noteName)}</span>
+                      </button>
+                      <button type="button" role="radio" aria-checked={withPhotos} className={`contents-option${withPhotos ? " is-active" : ""}`} onClick={() => setContents("collage")}>
+                        <Images size={18} strokeWidth={1.5} aria-hidden="true" />
+                        <strong>{t("Flowers & photo collage")}{" "}<small className="pass-tag">{t("PASS")}</small></strong>
+                        <span>{t("Up to")}{" "}{photoLimit} {t("of your photos with the flowers")}</span>
+                      </button>
+                    </div>
+                    <div className="song-field">
+                      <span className="input-label"><span className="label-row"><span className="song-label"><Music2 size={14} strokeWidth={1.8} aria-hidden="true" /> {t("Add a song")}</span>{" "}<small className="optional-tag">{t("Optional · plays when they open it")}</small></span></span>
+                      {song ? (
+                        <div className="song-chosen">
+                          {song.kind === "youtube"
+                            // eslint-disable-next-line @next/next/no-img-element
+                            ? <img className="song-thumb" src={youtubeThumb(song.id)} alt="" />
+                            : <span className="song-thumb is-file" aria-hidden="true"><Music2 size={18} strokeWidth={1.6} /></span>}
+                          <span className="song-chosen-text">
+                            <strong>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</strong>
+                            <span>{song.kind === "youtube" ? t("From YouTube{0}", { 0: song.start ? ` · ${t("starts at {0}", { 0: `${Math.floor(song.start / 60)}:${String(song.start % 60).padStart(2, "0")}` })}` : "" }) : song.saved ? t("In your Google Drive") : hasPhotoPass ? t("Saved to your Google Drive when you send") : t("Song files come with a pass")}</span>
+                          </span>
+                          <button type="button" className="song-remove" onClick={removeSong} aria-label={t("Remove the song")}><X size={14} /></button>
+                          {song.kind === "file" && <audio className="song-try" src={song.url} controls preload="none" />}
+                        </div>
+                      ) : (
+                        <div className="song-inputs">
+                          <div className="song-link">
+                            <Link2 size={15} strokeWidth={1.7} aria-hidden="true" />
+                            <ScrollHint className="prompt-field" watch={songLink}><input type="url" inputMode="url" value={songLink} onChange={e => { setSongLink(e.target.value); setSongProblem(""); }}
+                              onPaste={e => { const text = e.clipboardData.getData("text"); if (readYoutubeLink(text)) { e.preventDefault(); setSongLink(text); addSongLink(text); } }}
+                              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSongLink(); } }}
+                              placeholder={t("Paste a YouTube link")} aria-label={t("YouTube link for the song")} /></ScrollHint>
+                            <button type="button" className="secondary-button" onClick={() => addSongLink()} disabled={!songLink.trim() || songChecking}>{songChecking ? t("Checking…") : t("Add")}</button>
+                          </div>
+                          <span className="song-or">{t("or")}</span>
+                          <button type="button" className="secondary-button song-upload" onClick={() => songInput.current?.click()}><Music2 size={15} /> {t("Upload a song")}</button>
+                          <input ref={songInput} type="file" accept={SONG_ACCEPT} hidden onChange={e => { const f = e.target.files?.[0]; if (f) chooseSongFile(f); e.target.value = ""; }} />
+                        </div>
+                      )}
+                      {songProblem && <p className="form-error" role="alert">{songProblem}</p>}
+                    </div>
+                    <div className="recipient-Section">
+                      <span className="input-label"><span className="label-row">{t("Who is it for?")}{" "}<small className="optional-tag">{t("Sets the tone of the note")}</small></span></span>
+                      <div className="occasion-pills recipient-pills" role="group" aria-label={t("Who the gift is for")}>
+                        {recipients.map(value => (
+                          <button
+                            type="button"
+                            key={value}
+                            className={`occasion-pill${forWhom === value ? " is-active" : ""}`}
+                            aria-pressed={forWhom === value}
+                            onClick={() => setForWhom(current => (current === value ? null : value))}
+                          >
+                            {t(recipientLabels[value])}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="note-names">
+                      <label className="input-label">{t("To")}<input autoComplete="off" required maxLength={40} value={to} onChange={event => setTo(event.target.value)} placeholder={t("Their name")} /></label>
+                      <label className="input-label">{t("From")}<input autoComplete="name" required maxLength={40} value={from} onChange={event => setFrom(event.target.value)} placeholder={t("Your name")} /></label>
+                    </div>
+                    <div className="occasion-Section">
+                      <span className="input-label"><span className="label-row">{t("Occasion")}{" "}<small className="optional-tag">{t("Sets the scene’s mood")}</small></span></span>
+                      <div className="occasion-pills" role="group" aria-label={t("Occasion")}>
+                        {occasionList.map(value => (
+                          <button
+                            type="button"
+                            key={value}
+                            className={`occasion-pill${mood === value ? " is-active" : ""}`}
+                            aria-pressed={mood === value}
+                            onClick={() => setMood(value)}
+                          >
+                            {t(value)}
+                          </button>
+                        ))}
+                        <button type="button" className="occasion-pill occasion-more" aria-expanded={allOccasions} onClick={() => setAllOccasions(v => !v)}>
+                          {allOccasions ? t("Fewer occasions") : t("More occasions ({0})", { 0: moods.length - FIRST_OCCASIONS })}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="note-design" role="group" aria-label={t("Note design")}>
+                      <div className="note-design-row">
+                        <span className="note-design-label">{t("Paper")}</span>
+                        <div className="note-design-options">
+                          {notePapers.map(paper => (
+                            <button type="button" key={paper} className={`paper-swatch swatch-paper-${paper}`} aria-pressed={noteStyle.paper === paper} onClick={() => styleNote({ paper })}>
+                              {t(paperLabels[paper])}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="note-design-row">
+                        <span className="note-design-label">{t("Writing")}</span>
+                        <div className="note-design-options">
+                          {noteFonts.map(font => (
+                            <button type="button" key={font} className={`font-chip font-${font}`} aria-pressed={noteStyle.font === font} onClick={() => styleNote({ font })}>
+                              {t(fontLabels[font])}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="note-design-row">
+                        <span className="note-design-label">{t("Ink")}</span>
+                        <div className="note-design-options">
+                          {noteInks.map(ink => (
+                            <button type="button" key={ink} className={`ink-dot ink-dot-${ink}`} aria-pressed={noteStyle.ink === ink} aria-label={t("{0} ink", { 0: t(inkLabels[ink]) })} title={t(inkLabels[ink])} onClick={() => styleNote({ ink })}>
+                              {ink === "auto" ? t("Auto") : null}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="note-design-row">
+                        <span className="note-design-label">{t("Layout")}</span>
+                        <div className="note-design-options">
+                          {noteAligns.map(align => {
+                            const Icon = alignIcons[align];
+                            return (
+                              <button type="button" key={align} className="icon-chip" aria-pressed={noteStyle.align === align} aria-label={t("Align {0}", { 0: align })} title={t("Align {0}", { 0: align })} onClick={() => styleNote({ align })}>
+                                <Icon size={14} strokeWidth={1.8} />
+                              </button>
+                            );
+                          })}
+                          <span className="note-design-divider" aria-hidden="true" />
+                          {noteSizes.map(size => (
+                            <button type="button" key={size} className="icon-chip" aria-pressed={noteStyle.size === size} aria-label={t("{0} text", { 0: t(sizeLabels[size]) })} title={t("{0} text", { 0: t(sizeLabels[size]) })} onClick={() => styleNote({ size })}>
+                              {size.toUpperCase()}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <div className={`love-letter-sheet ${noteClassName(noteStyle)}`}>
+                      <label className="letter-line">
+                        <span className="sr-only">{t("Opening line")}</span>
+                        <input
+                          className="note-paper-greeting"
+                          autoComplete="off"
+                          maxLength={NOTE_LINE_MAX}
+                          value={greeting ?? (to.trim() ? `Dear ${to.trim()},` : "")}
+                          onChange={event => setGreeting(event.target.value)}
+                          placeholder={t("Opening line, or leave it blank")}
+                        />
+                      </label>
+                      <label className="letter-body-label">
+                        <span className="sr-only">{t("Your love note")}</span>
+                        <textarea
+                          className="note-paper-body"
+                          required
+                          maxLength={MESSAGE_MAX}
+                          rows={6}
+                          value={message}
+                          onChange={event => setMessage(event.target.value)}
+                          placeholder={t("Write anything you want: a memory, an inside joke, a poem, or just three words.")}
+                        />
+                        <span className={`character-count${noteWords > wordLimit ? " is-over" : ""}`}>
+                          {formatWords(noteWords)} / {formatWords(wordLimit)} {t("words")}
+                          {noteWords > MESSAGE_WORDS_MAX ? t(" · the most any pass holds is {0}", { 0: formatWords(MESSAGE_WORDS_MAX) })
+                            : noteWords > wordLimit ? t(" · needs the {0} pass", { 0: t(PLANS[planForWords(noteWords)].label) }) : ""}
+                        </span>
+                      </label>
+                      <label className="letter-line">
+                        <span className="sr-only">{t("Closing line")}</span>
+                        <input
+                          className="note-paper-signoff"
+                          autoComplete="off"
+                          maxLength={NOTE_LINE_MAX}
+                          value={signoff ?? (from.trim() ? `${closingFor(forWhom ?? undefined)} ${from.trim()}` : "")}
+                          onChange={event => setSignoff(event.target.value)}
+                          placeholder={t("Closing line, or leave it blank")}
+                        />
+                      </label>
+                    </div>
+                    {!message.trim() && (
+                      <button type="button" className="starter-link" onClick={() => setMessage(starterLine(mood, forWhom ?? undefined))}>
+                        <Sparkles size={12} /> {t("Stuck? Start from a “")}{t(mood)}{t("” line")}
+                      </button>
+                    )}
+                  </div>}
+                  {step === PHOTOS_STEP && (
+                    <CollageStep photos={localPhotos} setPhotos={setLocalPhotos} layout={collageLayout} setLayout={setCollageLayout} wordsLayout={spec.collage?.layout}
+                      limit={photoLimit} signedIn={Boolean(user) || devModeActive} hasPass={hasPhotoPass} onView={viewStudioPhoto}
+                      driveReady={driveReady} setDriveReady={setDriveReady} stepLabel="STEP 03" headingRef={stepHeading} />
+                  )}
+                  {step === WRAP_STEP && <div className="form-step">
+                    <p className="step-kicker">{t("STEP 0")}{WRAP_STEP + 1} {t("· WRAP & SEND")}</p><h3 ref={stepHeading} tabIndex={-1}>{t("From")}{" "}{from.trim() || t("you")} {t("to")}{" "}{to.trim() || t("them")}.</h3><p className="step-description">{t("Add optional emails if you want a pre-written Gmail or Mail draft, then wrap your gift to create its link.")}</p>
+                    <label className="input-label"><span className="label-row">{t("Your email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="email" maxLength={254} value={senderEmail} onChange={event => setSenderEmail(event.target.value)} placeholder={t("you@example.com")} /></label>
+                    <label className="input-label"><span className="label-row">{t("Their email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="off" maxLength={254} value={recipientEmail} onChange={event => setRecipientEmail(event.target.value)} placeholder={t("someone.special@example.com")} /></label>
+                    <div className="delivery-note">
+                      <CreditCard size={19} strokeWidth={1.4} />
+                      <p>
+                        {devModeActive
+                          ? t("Creator / VIP Bypass is active — your tracked gift link & Gmail send will unlock and copy for free.")
+                          : noteOverPass ? noteTooLongMessage(noteWords, wordLimit)
+                            : account?.canSend ? t("Sending is on: {0} · {1}.", { 0: accessLabel(account).toLowerCase(), 1: describeSends(account) })
+                              : account ? sendBlockedMessage(account, Date.now(), t)
+                                : t("Sign in to send. {0}", { 0: sendCostLine(t, pricing) })}
+                        <span>
+                          {devModeActive
+                            ? t("You can toggle Creator Bypass off anytime in the top bar or inside the checkout modal.")
+                            : account?.canSend ? t("Your link is created and copied the moment you wrap it, and stays open for {0}.", { 0: account.giftDays === 1 ? t("1 day") : t("{0} days", { 0: account.giftDays }) })
+                              : t("Wrapping saves your gift. Its link is created and copied as soon as you can send.")}
+                        </span>
+                      </p>
+                    </div>
+                    {withPhotos && localPhotos.length > 0 && (
+                      <div className="delivery-note">
+                        <Images size={19} strokeWidth={1.4} />
+                        <p>
+                          {localPhotos.every(p => p.saved) ? (localPhotos.length === 1 ? t("Your photo is ready to go with the gift.") : t("Your {0} photos are ready to go with the gift.", { 0: localPhotos.length })) : (localPhotos.length === 1 ? t("Your photo will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.") : t("Your {0} photos will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.", { 0: localPhotos.length }))}
+                          <span>{t(collageLabels[layoutUsed].name)} {t("· they’re shown from your Drive, and only to people with the gift’s link.")}</span>
+                        </p>
+                      </div>
+                    )}
+                    {song && (
+                      <div className="delivery-note">
+                        <Music2 size={19} strokeWidth={1.4} />
+                        <p>
+                          {song.kind === "youtube" ? t("Your song plays from YouTube when they open the gift.") : song.saved ? t("Your song is ready to go with the gift.") : t("Your song will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.")}
+                          <span>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</span>
+                        </p>
+                      </div>
+                    )}
+                    <button type="button" className="preview-button" onClick={() => setPreview("personal")}><Play size={13} /> {t("Preview how they will unwrap your flowers")}{withPhotos && localPhotos.length ? t(", photos") : ""} {t("&")}{" "}{t(noteName)} <ArrowRight size={14} /></button>
+                  </div>}
+                  {error && !wrapped && <p className="form-error" role="alert">{error}</p>}
+                  <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
+                  <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="occasions-section page-width" aria-labelledby="occasions-title">
+          <div>
+            <p className="eyebrow">{t("FOR EVERY KIND OF LOVE")}</p>
+            <h2 id="occasions-title">{t("Flowers for")}{" "}<em>{t("every occasion.")}</em></h2>
+          </div>
+          <nav className="occasion-links" aria-label={t("Digital flowers by occasion")}>
+            {occasionPages.map(p => <Link key={p.slug} href={occasionPath(p.slug)}>{p.label}</Link>)}
+            <Link href={MEANINGS_PATH}>{t("What flowers mean")}</Link>
+          </nav>
+        </section>
+
+        <section className="faq-section page-width" id="faq" aria-labelledby="faq-title">
+          <div>
+            <p className="eyebrow">{t("GOOD TO KNOW")}</p>
+            <h2 id="faq-title">{t("Sending digital flowers,")}{" "}<em>{t("answered.")}</em></h2>
+          </div>
+          <div className="faq-list">
+            {faqs.map(faq => (
+              <details key={faq.question}>
+                <summary>{t(faq.question)}<ChevronDown size={16} strokeWidth={1.6} aria-hidden="true" /></summary>
+                <p>{t(faq.question === COST_QUESTION ? costAnswer(pricing) : faq.answer)}</p>
+              </details>
+            ))}
+          </div>
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: homeSchema() }} />
+        </section>
+
+        <section className="closing-note page-width"><Heart size={22} strokeWidth={1} /><p>{t("You don’t need a reason.")}<br /><em>{t("Just someone.")}</em></p><a href="#create" onClick={jumpToStudio}>{t("Send a little love")}{" "}<ArrowRight size={15} /></a></section>
+      </main>
+      <footer className="site-footer page-width"><a className="footer-wordmark" href="/" translate="no">{t("aphrodite.")}</a><p>{t("For the people who make life beautiful.")}</p><nav><Link href={HUB_PATH}>{t("Occasions")}</Link><Link href={MEANINGS_PATH}>{t("Flower meanings")}</Link><Link href="/privacy">{t("Privacy")}</Link><Link href="/terms">{t("Terms")}</Link><Link href="/data-deletion">{t("Data deletion")}</Link></nav><span>{t("Digital flowers. Real love.")}</span>
+        <p className="footer-credits">
+          {t("3D models:")}{" "}{modelCredits.map((m, i) => <span key={m.title}>{i > 0 && (i === modelCredits.length - 1 ? t(" and ") : ", ")}“<a href={m.url} target="_blank" rel="noopener noreferrer">{m.title}</a>{t("” by")}{" "}<a href={m.authorUrl} target="_blank" rel="noopener noreferrer">{m.author}</a></span>)}{t(", licensed")}{" "}<a href={LICENSE.url} target="_blank" rel="noopener noreferrer">{LICENSE.name}</a> {t("and optimized for the web.")}{" "}{TRADEMARKS}
+        </p>
+      </footer>
+
+      {viewing && <PhotoViewer photos={viewing.photos} start={viewing.index} onClose={() => setViewing(null)} />}
+      <Dialog open={preview !== null} onOpenChange={open => { if (!open) { setPreview(null); setPreviewExpanded(false); } }}><DialogContent className={previewExpanded ? "gift-dialog is-expanded inset-0 top-0 left-0 translate-x-0 translate-y-0" : "gift-dialog"}><DialogTitle className="sr-only">{preview === "example" ? t("An example love gift") : t("Preview your love gift")}</DialogTitle><DialogDescription className="sr-only">{t("Open the gift to see the flowers and personal note.")}</DialogDescription><GiftReveal data={preview === "example" ? exampleGift : data} motion={motion} photos={preview === "personal" && withPhotos && shownPhotos.length ? { layout: layoutUsed, photos: shownPhotos } : undefined} music={preview === "personal" ? previewSong : undefined} onExpandedChange={setPreviewExpanded} /></DialogContent></Dialog>
+      <PromptIdeas open={ideasOpen} onOpenChange={setIdeasOpen} onPick={text => { growNow(text); setIdeasOpen(false); }} />
+
+      <Dialog open={wrapped} onOpenChange={setWrapped}>
+        <DialogContent className="share-dialog">
+          {!paymentUnlocked ? (
+            <>
+              <div className="share-seal is-locked"><Lock size={24} strokeWidth={1.5} /></div>
+              <p className="eyebrow">{t("ONE LAST STEP")}</p>
+              <DialogTitle>{t("Send {0}’s bloom & note", { 0: to.trim() || t("their") })}</DialogTitle>
+              <DialogDescription>
+                {devModeActive ? t("Unlocking with your creator passcode…")
+                  : user === null ? t("Sign in to send it. {0}", { 0: sendCostLine(t, pricing) })
+                    : !account ? t("Checking your account…")
+                      : noteOverPass ? t("{0} Your gift is saved and sends as soon as you can.", { 0: noteTooLongMessage(noteWords, wordLimit) })
+                        : account.canSend ? t("Sending with your {0}…", { 0: account.source === "pass" ? t("pass") : t("free gift") })
+                          : t("{0} Your gift is saved and sends as soon as you can.", { 0: sendBlockedMessage(account, Date.now(), t) })}
+              </DialogDescription>
+
+              <div className="locked-gift-preview" aria-label={t("Gift summary")}>
+                <div className="locked-gift-row">
+                  <span>{t("Love Note & 3D Scene")}</span>
+                  <strong>{t("For")}{" "}{to.trim() || t("them")} · {scene.title}</strong>
+                </div>
+              </div>
+
+              {!devModeActive && user === null && <SignInButtons />}
+              {!devModeActive && user && account && (!account.canSend || noteOverPass) && account.tier !== "year" && account.tier !== "lifetime" && <PassCheckout initialPlan={planForWords(noteWords)} onPurchased={() => { /* the gift sends as the account updates */ }} beforeRedirect={savePendingGift} />}
+
+              {paymentError && <p className="form-error" role="alert">{paymentError}</p>}
+
+              <div className="dev-bypass-footer">
+                {!devCodeOpen ? (
+                  <button type="button" className="dev-code-trigger" onClick={() => { setDevCodeOpen(true); setPaymentError(""); }}>
+                    <KeyRound size={12} /> {t("Creator / VIP Passcode?")}
+                  </button>
+                ) : (
+                  <form className="dev-code-form" onSubmit={applyDevCode}>
+                    <input
+                      type="password"
+                      value={devCodeInput}
+                      onChange={e => { setDevCodeInput(e.target.value); setPaymentError(""); }}
+                      placeholder={t("Enter creator passcode…")}
+                      aria-label={t("Creator or VIP passcode")}
+                    />
+                    <button type="submit" className="secondary-button" disabled={paymentSubmitting}>{t("Unlock")}</button>
+                  </form>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="share-seal"><Heart size={25} strokeWidth={1.3} /></div>
+              <div className="unlocked-banner">
+                <ShieldCheck size={14} />
+                <span>
+                  {devModeActive
+                    ? t("Creator VIP Bypass Active · Unlocked & Synced")
+                    : t("Sent with your {0} · Unlocked", { 0: verifiedRefId.startsWith("pass-") ? t("pass") : verifiedRefId.startsWith("trial-") ? t("free gift") : t("payment") })}
+                </span>
+                {devModeActive && (
+                  <button type="button" className="dev-relock-link" onClick={disableDevBypass}>
+                    {t("Test Paywall")}
+                  </button>
+                )}
+              </div>
+
+              {autoCopiedNotice && (
+                <div className="auto-copied-banner" role="status">
+                  <Check size={14} />
+                  <span>{t("Gift link copied to your clipboard!")}</span>
+                </div>
+              )}
+
+              <p className="eyebrow">{t("A LITTLE PIECE OF YOUR HEART")}</p>
+              <DialogTitle>{t("All wrapped up for")}{" "}{to.trim()}.</DialogTitle>
+              <DialogDescription>
+                {emailDraft
+                  ? t("Your gift link is ready! Send it via Gmail, your email app, or paste the copied link directly.")
+                  : t("Your gift link is already copied — paste it into Messenger, iMessage, WhatsApp, Instagram, or Gmail.")}
+              </DialogDescription>
+
+              {emailDraft && <div className="email-summary"><span>{t("To")}{" "}<strong>{recipientEmail.trim()}</strong></span><span>{t("Reply contact")}{" "}<strong>{senderEmail.trim()}</strong></span></div>}
+              {localLink && <p className="local-link-note">{t("This is a local preview. Use your deployed Vercel URL so your recipient can open their gift on another device.")}</p>}
+              <label className="input-label share-link-label">{t("Short gift link")}<input readOnly value={link} onFocus={event => event.target.select()} /></label>
+              <button type="button" className="primary-button" onClick={copyLink}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? t("Recipient URL copied!") : t("Copy recipient URL")}</button>
+              <div className="share-divider"><span>{t("or send via email")}</span></div>
+              <div className="share-email-actions">
+                <a className="secondary-button" href={gmailDraft} target="_blank" rel="noopener noreferrer">
+                  <Mail size={16} /> {t("Open in Gmail")}{" "}<ExternalLink size={13} />
+                </a>
+                {emailDraft && (
+                  <a className="secondary-button" href={emailDraft}>
+                    <Mail size={16} /> {t("Open Mail App")}{" "}<ArrowRight size={14} />
+                  </a>
+                )}
+              </div>
+              <p className="share-note">{t("When")}{" "}{to.trim() || t("your recipient")} {t("opens this link, your 3D flowers & love note are revealed.")}{realtimeRecord?.expiresAt ? <> {t("The link stays open until")}{" "}<strong>{new Date(realtimeRecord.expiresAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>{t(", then the gift is deleted.")}</> : null}</p>
+              {!devModeActive && account?.tier === "trial" && realtimeRecord?.expiresAt && (
+                <div className="keep-open-card">
+                  <Clock3 size={16} aria-hidden="true" />
+                  <div>
+                    <p><strong>{t("This link closes")}{" "}{describeWait(realtimeRecord.expiresAt)}.</strong> {t("Get a pass before then and this gift stays open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days, so")}{" "}{to.trim() || t("they")} {t("can open it again and again. You’ll be able to send more gifts too.")}</p>
+                    <button type="button" className="primary-button" onClick={() => { setWrapped(false); openPlans("year"); }}>{t("Keep it open longer · from $")}{pricing.usd.month} <ArrowRight size={15} /></button>
+                  </div>
+                </div>
+              )}
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <span className="sr-only" role="status">{copied ? t("Gift link copied to clipboard.") : ""}</span>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

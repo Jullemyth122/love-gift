@@ -1,0 +1,16 @@
+3D models used in Aphrodite, all licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
+Optimized for the web (textures resized and converted to WebP, geometry compressed); otherwise unchanged.
+
+"Wall-E" (https://sketchfab.com/3d-models/wall-e-79a0bff7dbc34d0098cabc3c5717b48c) by snakadaktal (https://sketchfab.com/snakadaktal)
+"EVE Ah!" (https://sketchfab.com/3d-models/eve-ah-5773b360ade74da89746317b345f7d8b) by treechai111 (https://sketchfab.com/treechai111)
+This work is based on "An Animated Cat" (https://sketchfab.com/3d-models/an-animated-cat-aec25699660043a29595f9572149d1e8) by Evil_Katz (https://sketchfab.com/Evil_Katz) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+  -> cat-shorthair.v1.glb (texture converted to WebP), cat-coats/*.webp (extra coats recolored from its texture)
+This work is based on "Chibi Kitten With Bell - Tripo 3D vs SupaVoxel" (https://sketchfab.com/3d-models/chibi-kitten-with-bell-tripo-3d-vs-supavoxel-e75473f853184396ab630f4819b8350e) by Cato Berg (https://sketchfab.com/catoberg13) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+  -> kitten.v1.glb (mesh simplified, rigged and animated by us, textures resized to WebP), cat-coats/kitten-*.webp (extra coats)
+This work is based on "3d modelling my cat: Fripouille" (https://sketchfab.com/3d-models/3d-modelling-my-cat-fripouille-0ab14bf98e754f8d90fe1bf1c84ca66c) by guillaume bolis (https://sketchfab.com/guillaume.bolis.neko) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+  -> cat-fripouille.v1.glb (skeleton rebuilt to fit the mesh, new eyes, whisker cards and extra maps removed, textures resized to WebP), cat-coats/fripouille.webp (its coat); animated by us
+
+"Animated Fish Pack" (https://opengameart.org/content/animated-fish) by Quaternius (https://quaternius.com), CC0 1.0 (public domain, https://creativecommons.org/publicdomain/zero/1.0/)
+  -> fish/tang.v1.glb, fish/snapper.v1.glb, fish/clownfish.v1.glb (eyes added, colors baked into one material; blender/fish/fish_eyes.py)
+
+WALL-E and EVE are characters © Disney/Pixar.
