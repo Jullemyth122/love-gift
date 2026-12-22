@@ -75,13 +75,8 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its seven video highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “futuristic quadrants”, “Japanese byobu quadrants”, “slanted comic quadrants”, “girly x-slice quadrants”, “chaotic aurora quadrants”, “sumi-e”, “ukiyo-e”, “spider-verse”, “shōnen manga”, or “under the red/green/pink aurora borealis”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “under the aurora borealis”, “with snowflakes under the red/green/pink aurora”, “on the beach at sunset”, “with crystal dew”, “two roses bending into a heart”, or “golden sunflare”.",
     prompts: [
-      "White lilies and cherry blossoms in Japanese byobu quadrants — thinking of you",
-      "A cluster of dandelions in slanted comic quadrants — wish you were here",
-      "Pink peonies and roses in girly x-slice quadrants — my heart is yours",
-      "Red roses and peonies with futuristic quadrants — I love you",
-      "A single dandelion under the stars in chaotic aurora quadrants",
       "A single dandelion under the aurora borealis — wish you were here",
       "A cluster of dandelions under the aurora borealis — thinking of you",
       "A group of dandelions with snowflakes under the red aurora borealis",
@@ -619,6 +614,11 @@ export const guideGroups: SampleGroup[] = [
     title: "Spectrum & Quadrants",
     tip: "Split any 3D flower scene into 4 curated artistic panels — “Japanese byobu quadrants” (Sumi-e / Kintsugi / Torii Vermilion / Ukiyo-e), “slanted comic quadrants” (Spider-Verse / Shōnen Manga / Sakuga Cel / Kirby Krackle), “girly x-slice quadrants” (Rose Quartz Glitter / Barbiecore / Fairycore / Coquette), “futuristic quadrants” (4 horizontal laser slices), or “chaotic aurora quadrants” (4 vertical aurora warp slices) — or use “sumi-e”, “ukiyo-e”, “spider-verse”, or “shōnen manga” full-screen! Press keys 1–4 in quadrant mode to solo any panel.",
     prompts: [
+      "White lilies and cherry blossoms in Japanese byobu quadrants — thinking of you",
+      "A cluster of dandelions in slanted comic quadrants — wish you were here",
+      "Pink peonies and roses in girly x-slice quadrants — my heart is yours",
+      "Red roses and peonies with futuristic quadrants — I love you",
+      "A single dandelion under the stars in chaotic aurora quadrants",
       "Two red roses bending into a heart in Japanese byobu quadrants",
       "Wall-E and Eve dancing by moonlight in slanted comic quadrants",
       "Sumi-e Japanese ink wash white lilies on washi paper",
