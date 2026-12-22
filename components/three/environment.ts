@@ -8,9 +8,10 @@ import { OpticalBloomPass } from "./optical-bloom";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GlintPass } from "./glints";
 import { createArtPass, type ArtMode } from "./art-pass";
+import { createSpectrumPass } from "./spectrum-pass";
 import { createCinemaPass } from "./cinema-pass";
 import { LensPass, ScenePass } from "./lens";
-import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting } from "@/lib/flower-spec";
+import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting, type SpectrumMode } from "@/lib/flower-spec";
 import { SAND, seaSky } from "./undersea";
 import { auroraPaletteFor } from "./aurora";
 
@@ -686,6 +687,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   // Real-time Maxime Heckel-inspired ASCII art, 8x8 Bayer Pixel art, Pixel-Sculpted ASCII+Pixel, and Slanted Shattered Glass view.
   const artPass = createArtPass();
   composer.addPass(artPass.pass);
+  // Camera-locked 4-slice Multi-Spectrum Quadrant Pipelines & 20 Individual Artistic Shader Looks (SceneGraph2_1–2_5).
+  const spectrumPass = createSpectrumPass();
+  composer.addPass(spectrumPass.pass);
   let effectsCompiled = false;
   // (The same as the passes' own full-screen triangle: a position and uv, no normals, or each shader would be another.)
   const quad = new THREE.BufferGeometry();
@@ -709,6 +713,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       ink.uniforms.width.value = Math.max(1.6, pixelRatio * 1.5);
       cinemaPass.setSize(width, height, pixelRatio);
       artPass.setSize(width, height, pixelRatio);
+      spectrumPass.setSize(width, height, pixelRatio);
     },
     render(time: number, look: {
       night: boolean; glow?: { strength: number; radius: number; threshold: number }; ink?: { strength: number; color: THREE.Color; fadeNear: number; fadeFar: number; paper: THREE.Color; drawn?: number; clean?: boolean };
@@ -724,6 +729,8 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       cinema?: { mode?: CinemaLook; flare?: number; volumetric?: number; sun: THREE.Vector2 | null; sunVis?: number; rayVis?: number; sunDirWorld?: THREE.Vector3; sunColor: THREE.Color };
       /** Real-time art modes: ASCII, Pixel, ASCII+Pixel fusion, and/or Broken Glass fracture refraction. */
       art?: { mode: ArtMode; glass: boolean; glassProgress?: number };
+      /** Camera-locked 4-slice multi-spectrum quadrant pipelines & 20 individual aesthetic looks (SceneGraph2_1–2_5). */
+      spectrum?: { mode: SpectrumMode; soloSlice?: number };
     }) {
       const wash = look.wash ?? 0;
       paintPass.enabled = !!look.paint;
@@ -803,6 +810,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         night: look.night,
       });
       artPass.update({ time, mode: look.art?.mode ?? "none", glass: Boolean(look.art?.glass), glassProgress: look.art?.glassProgress ?? 1, night: look.night });
+      spectrumPass.update({ time, mode: look.spectrum?.mode, soloSlice: look.spectrum?.soloSlice ?? -1, night: look.night });
       composer.render();
     },
     /** Turns off only heavy GTAO shading if a device genuinely struggles — keeps bokeh, bloom, glints & cinema looks alive! */
@@ -836,7 +844,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         return Promise.all(waits).then(() => object, () => object);
       } finally { renderer.setRenderTarget(was); }
     },
-    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
+    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); spectrumPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
   };
 }
 

@@ -2,7 +2,7 @@
 // air and motion follow the feeling behind it.
 import * as THREE from "three";
 import type { GiftData } from "@/lib/gift";
-import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CinemaLook, type CreatureSize, type FlowerSpec, type Mood, type Robot, type Setting, type Sky } from "@/lib/flower-spec";
+import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CinemaLook, type CreatureSize, type FlowerSpec, type Mood, type Robot, type Setting, type Sky, type SpectrumMode } from "@/lib/flower-spec";
 import { petalGeometry, random, softDisc } from "./flora";
 import { buildArrangement, carriedBouquet, createKit, disposeArrangement, groundSkin, heldFlower, type Arrangement, type Kit } from "./arrangements";
 import { makeDandelionSeeds, makeDandelionStream } from "./dandelion";
@@ -724,6 +724,22 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   let toon = 0, toonSweepIn = 0, wash = 0, painted = false, field = false;
   let artMode: ArtMode = "none", brokenGlass = false;
+  let spectrumMode: SpectrumMode | undefined;
+  let spectrumSoloSlice = -1;
+  const isQuadrantSuite = (m?: SpectrumMode) => m === "futuristic" || m === "byobu" || m === "comic" || m === "girly" || m === "chaotic";
+  const onSpectrumKey = (e: KeyboardEvent) => {
+    if (!isQuadrantSuite(spectrumMode)) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+    const k = e.key.toLowerCase();
+    if (k === "1" || k === "2" || k === "3" || k === "4") {
+      const idx = Number(k) - 1;
+      spectrumSoloSlice = spectrumSoloSlice === idx ? -1 : idx;
+    } else if (k === "0" || k === " " || k === "escape") {
+      spectrumSoloSlice = -1;
+    }
+  };
+  window.addEventListener("keydown", onSpectrumKey);
   let glassStart: number | null = null, glassSoundPlayed = false;
   const GLASS_DELAY = 1.6, GLASS_DUR = 1.15;
   armShatterAudio();
@@ -1705,6 +1721,8 @@ export function createGiftWorld(host: HTMLElement, options: {
     clean = inBook && spec.room && toon ? 1 : 0;
     wash = spec.style === "watercolor" ? 1 : 0;
     artMode = spec.style === "ascii" || spec.style === "pixel" || spec.style === "asciiPixel" ? spec.style : "none";
+    spectrumMode = spec.spectrum;
+    spectrumSoloSlice = -1;
     brokenGlass = spec.effects.includes("glass");
     if (brokenGlass) resetGlassShatter(GLASS_DELAY); else { glassStart = null; glassSoundPlayed = false; }
     cinemaLook = spec.cinema;
@@ -2769,6 +2787,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         ? { mode: cinemaLook, flare: flareStrength, volumetric: volStrength, sun: flareOrigin, sunVis, rayVis, sunDirWorld: sunDir, sunColor: sky.uniforms.glow.value }
         : undefined,
       art: artMode !== "none" || brokenGlass ? { mode: artMode, glass: brokenGlass, glassProgress } : undefined,
+      spectrum: spectrumMode ? { mode: spectrumMode, soloSlice: spectrumSoloSlice } : undefined,
     });
     if (!shown) { shown = true; options.onShown?.(); }
   };
@@ -3361,6 +3380,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("pointerleave", leaveMouse);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onSpectrumKey);
       clearSurroundings();
       if (current) disposeArrangement(current.group, kit);
       disposeArrangement(pedestal, kit);

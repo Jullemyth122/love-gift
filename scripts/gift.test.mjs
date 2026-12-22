@@ -1458,3 +1458,20 @@ test('Volumetric Aurora & Fluorescent flowers work across meadows, ponds, single
  assert.ok(dandGroupAurora.weather.includes('snow'));
  assert.ok(dandGroupAurora.effects.includes('aurora'));
 });
+
+test('spectrum & quadrants: all 5 SceneGraph2_1-2_5 4-slice quadrant suites and 20 individual looks parse cleanly',()=>{
+ assert.equal(flowerSpec('Red roses and peonies with futuristic quadrants — I love you').spectrum,'futuristic');
+ assert.equal(flowerSpec('White lilies and cherry blossoms in Japanese byobu quadrants').spectrum,'byobu');
+ assert.equal(flowerSpec('A cluster of dandelions in slanted comic quadrants').spectrum,'comic');
+ assert.equal(flowerSpec('Pink peonies and roses in girly x-slice quadrants').spectrum,'girly');
+ assert.equal(flowerSpec('A single dandelion under the stars in chaotic aurora quadrants').spectrum,'chaotic');
+ assert.equal(flowerSpec('Kintsugi black and gold lacquer roses and peonies').spectrum,'kintsugi');
+ assert.equal(flowerSpec('Sumi-e Japanese ink wash white lilies on washi paper').spectrum,'sumie');
+ assert.equal(flowerSpec('Spider-Verse CMYK halftone red roses in a meadow').spectrum,'spiderverse');
+ assert.equal(flowerSpec('Shōnen manga ink sunflowers with speedlines').spectrum,'manga');
+ assert.equal(flowerSpec('Rose quartz diamond glitter pink peonies').spectrum,'roseQuartz');
+ assert.equal(flowerSpec('Liquid aurora melt wildflowers in a meadow').spectrum,'liquidAurora');
+ for(const p of guideGroups.find(g=>g.title==='Spectrum & Quadrants').prompts){
+  assert.ok(flowerSpec(p).spectrum,p);
+ }
+});

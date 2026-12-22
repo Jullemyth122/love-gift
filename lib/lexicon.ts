@@ -54,6 +54,24 @@ export type GiftProp = "chocolates" | "strawberries" | "macarons" | "teddy" | "c
  */
 export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "sketch" | "ascii" | "pixel" | "asciiPixel";
 /**
+ * Camera-locked 4-slice multi-spectrum quadrant pipelines & their 20 individual aesthetic looks
+ * (ported directly from CreativeWeb SceneGraph2_1 through SceneGraph2_5):
+ *  · 5 Quadrant / 4-Slice Suites:
+ *    - "futuristic": 4 horizontal laser slices (Holographic Prism / Quantum Plasma / Solar Singularity / Cyber Glitch)
+ *    - "byobu": 4 vertical Japanese Byōbu gold-trimmed panels (Sumi-e / Kintsugi / Torii Vermilion / Aizome & Sakura)
+ *    - "comic": 4 slanted comic/anime panels with bold gutters (Spider-Verse / Shōnen Manga / Sakuga Cel / Kirby Krackle)
+ *    - "girly": 4 diagonal X-slice wedges with champagne-pearl halo (Rose Quartz / Y2K Barbiecore / Fairycore / Coquette)
+ *    - "chaotic": 4 vertical chaotic aurora slices (Liquid Aurora / Shattered Prism / Light-Pillar Smear / Plasma Shockwave)
+ *  · 20 Individual Full-Screen Looks (any single slice applied across the whole flower scene!).
+ */
+export type SpectrumMode =
+  | "futuristic" | "byobu" | "comic" | "girly" | "chaotic"
+  | "holoPrism" | "quantumPlasma" | "solarGold" | "cyberGlitch"
+  | "sumie" | "kintsugi" | "vermilion" | "ukiyoe"
+  | "spiderverse" | "manga" | "sakuga" | "kirby"
+  | "roseQuartz" | "barbiecore" | "fairycore" | "coquette"
+  | "liquidAurora" | "prismShards" | "lightPillar" | "plasmaShock";
+/**
  * Real-time cinematic camera & post-processing looks:
  *  · golden: telephoto shallow bokeh, diagonal golden sunflare / god rays, warm halation & cinema grade.
  *  · film: intimate 35mm analog macro bokeh, authentic animated film grain, warm core halation & matte lifted violet-charcoal shadows.
@@ -141,6 +159,8 @@ export type Concept =
   | { group: "popup"; id?: "room"; words: string[] }
   /** How the scene is drawn ("mesh toon", "cartoon", "cel shaded"): it changes the look, never what grows. */
   | { group: "style"; id: Style; words: string[] }
+  /** Camera-locked 4-slice quadrant multi-spectrum pipelines & 20 individual shader looks (SceneGraph2_1–2_5). */
+  | { group: "spectrum"; id: SpectrumMode; words: string[]; implies?: Partial<Implied> }
   /** Cinematic camera framing & photographic post-processing (golden sunflare bokeh, 35mm analog film grain, moody editorial LUT). */
   | { group: "cinema"; id: CinemaLook; words: string[] }
   /** A Christmas gift; `id` is the design, when the words name one ("a snowman gift"). */
@@ -823,6 +843,76 @@ export const concepts: Concept[] = [
     "in pixel", "in pixels", "pixels", "pixelize", "pixelized", "pixelise", "pixelised", "retro pixel", "low-res pixel",
     "8-bit", "8 bit", "8bit", "8-bit art", "8-bit style", "16-bit", "16 bit", "16bit", "16-bit art", "16-bit style",
     "gameboy", "game boy", "snes style", "retro game style", "pixel na"] },
+  /* ---------- 4-Slice Multi-Spectrum Quadrant Pipelines & 20 Individual Looks (SceneGraph2_1–2_5) ---------- */
+  // 1. Futuristic 4-Horizontal-Slice Multi-Spectrum (SceneGraph2_1)
+  { group: "spectrum", id: "futuristic", implies: { sky: "night" }, words: [
+    "futuristic quadrants", "futuristic slices", "futuristic 4 slices", "futuristic split", "futuristic spectrum",
+    "multi-spectrum", "multi spectrum", "multispectrum", "cyber quadrants", "neon quadrants", "sci-fi quadrants", "scifi quadrants",
+    "horizontal quadrants", "horizontal slices", "horizontal 4 slices", "horizontal 4 cuts", "straight x cuts", "4 horizontal slices"] },
+  // 2. Japanese Byōbu 4-Vertical-Slice Folding Screen (SceneGraph2_2)
+  { group: "spectrum", id: "byobu", implies: { sky: "night" }, words: [
+    "byobu", "byōbu", "japanese quadrants", "japanese slices", "japanese screen", "folding screen", "japanese folding screen",
+    "byobu quadrants", "byobu screen", "byobu slices", "ukiyo quadrants", "kintsugi quadrants", "sumi-e quadrants", "sumie quadrants"] },
+  // 3. 4-Panel Slanted Comic / Anime Multi-Style (SceneGraph2_3)
+  { group: "spectrum", id: "comic", implies: { sky: "night" }, words: [
+    "comic quadrants", "anime quadrants", "manga quadrants", "slanted quadrants", "slanted comic", "slanted 4 cuts", "slanted cuts",
+    "slant quadrants", "slant cuts", "diagonal comic", "comic panels", "4 comic panels", "four comic panels", "anime panels",
+    "manga panels", "spiderverse quadrants", "spider-verse quadrants", "comic split", "anime split"] },
+  // 4. Diagonal X-Slice 4-Girly Aesthetic (SceneGraph2_4)
+  { group: "spectrum", id: "girly", implies: { sky: "night" }, words: [
+    "girly quadrants", "girly x slice", "girly x-slice", "x-slice", "x slice", "diagonal x", "x quadrants", "x-quadrants",
+    "pastel quadrants", "coquette quadrants", "fairycore quadrants", "barbiecore quadrants", "rose quartz quadrants",
+    "glitter quadrants", "pink quadrants", "dreamy quadrants", "diagonal quadrants", "diagonal 4 cuts", "4 wedges"] },
+  // 5. 4-Vertical-Slice Chaotic Aurora (SceneGraph2_5)
+  { group: "spectrum", id: "chaotic", implies: { sky: "night" }, words: [
+    "chaotic aurora", "chaotic quadrants", "chaotic slices", "aurora quadrants", "aurora slices", "4 vertical slices",
+    "vertical quadrants", "vertical slices", "vertical 4 cuts", "straight y cuts", "straight y quadrants",
+    "quadrants", "4 quadrants", "four quadrants", "quadrant split", "quadrant view", "4 cuts", "four cuts"] },
+  // Individual full-screen looks from SceneGraph2_1 (Futuristic)
+  { group: "spectrum", id: "holoPrism", implies: { sky: "night" }, words: [
+    "holographic prism", "holographic nebula", "holo prism", "iridescent prism", "hologram style", "hologram look", "holographic scanlines"] },
+  { group: "spectrum", id: "quantumPlasma", implies: { sky: "night" }, words: [
+    "quantum plasma", "electric cyan", "plasma cyan", "quantum blue", "cyber cyan", "plasma sweep"] },
+  { group: "spectrum", id: "solarGold", implies: { sky: "night" }, words: [
+    "solar singularity", "molten gold", "solar flare", "solar gold", "crimson gold", "golden singularity"] },
+  { group: "spectrum", id: "cyberGlitch", implies: { sky: "night" }, words: [
+    "cyber glitch", "glitch art", "glitch style", "neon glitch", "acid emerald", "glitch mode", "vaporwave glitch"] },
+  // Individual full-screen looks from SceneGraph2_2 (Japanese Byōbu)
+  { group: "spectrum", id: "sumie", words: [
+    "sumi-e", "sumie", "sumi e", "japanese ink wash", "ink wash", "washi paper", "charcoal ink wash", "zen ink"] },
+  { group: "spectrum", id: "kintsugi", implies: { sky: "night" }, words: [
+    "kintsugi", "urushi lacquer", "black and gold lacquer", "molten gold lacquer", "gold leaf lacquer", "kintsugi gold"] },
+  { group: "spectrum", id: "vermilion", implies: { sky: "night" }, words: [
+    "torii vermilion", "vermilion", "cinnabar", "cinnabar obsidian", "torii red", "japanese vermilion"] },
+  { group: "spectrum", id: "ukiyoe", implies: { sky: "night" }, words: [
+    "ukiyo-e", "ukiyoe", "ukiyo e", "aizome", "aizome sakura", "japanese woodblock", "woodblock print", "indigo woodblock"] },
+  // Individual full-screen looks from SceneGraph2_3 (Comic / Anime)
+  { group: "spectrum", id: "spiderverse", implies: { sky: "night" }, words: [
+    "spider-verse", "spiderverse", "spider verse", "cmyk halftone", "ben-day halftone", "pop art halftone", "comic halftone"] },
+  { group: "spectrum", id: "manga", words: [
+    "shonen manga", "shōnen manga", "manga style", "manga art", "manga ink", "manga speedlines", "manga screentone", "in manga", "black and white manga"] },
+  { group: "spectrum", id: "sakuga", implies: { sky: "night" }, words: [
+    "sakuga", "cel anime", "akira style", "anime cel", "sakuga anime", "4-band cel", "hard cel anime"] },
+  { group: "spectrum", id: "kirby", implies: { sky: "night" }, words: [
+    "kirby krackle", "retro cosmic comic", "marvel cosmic", "cosmic comic", "krackle"] },
+  // Individual full-screen looks from SceneGraph2_4 (Girly Aesthetic)
+  { group: "spectrum", id: "roseQuartz", implies: { sky: "night" }, words: [
+    "rose quartz", "rose quartz glitter", "diamond glitter", "blush glitter", "sparkling rose quartz"] },
+  { group: "spectrum", id: "barbiecore", implies: { sky: "night" }, words: [
+    "barbiecore", "y2k barbiecore", "y2k pink", "glossy pink chrome", "hot pink chrome", "y2k glossy"] },
+  { group: "spectrum", id: "fairycore", implies: { sky: "night" }, words: [
+    "fairycore", "fairycore pastel", "iridescent lilac", "pastel lilac mint", "fairy pastel"] },
+  { group: "spectrum", id: "coquette", implies: { sky: "night" }, words: [
+    "coquette", "coquette satin", "velvet peach", "rose-gold pearl", "satin peach", "coquette style"] },
+  // Individual full-screen looks from SceneGraph2_5 (Chaotic Aurora)
+  { group: "spectrum", id: "liquidAurora", implies: { sky: "night" }, words: [
+    "liquid aurora", "aurora melt", "liquid aurora melt", "melting aurora", "fluid aurora"] },
+  { group: "spectrum", id: "prismShards", implies: { sky: "night" }, words: [
+    "shattered prism", "prism refraction", "prism shards", "refraction shards", "rgb prism shards"] },
+  { group: "spectrum", id: "lightPillar", implies: { sky: "night" }, words: [
+    "light pillar", "light-pillar", "light pillar smear", "pixel sort", "pixel-sort", "aurora smear"] },
+  { group: "spectrum", id: "plasmaShock", implies: { sky: "night" }, words: [
+    "plasma shockwave", "shockwave interference", "moire shockwave", "moiré shockwave", "ripple shockwave"] },
   // Cinematic views & photographic post-processing (combines freely with any flower, dandelion, meadow, bouquet or character!).
   { group: "cinema", id: "golden", words: [
     "cinematic", "cinematic view", "cinematic look", "cinematic shot", "cinematic lighting", "cinematic scene", "cinematic photo",

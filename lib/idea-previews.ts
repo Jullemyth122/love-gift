@@ -29,8 +29,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "styles",
     label: "Art & Styles",
-    description: "ASCII art, 16-bit pixel art, shattered glass view, mesh toon, oil paintings & pop-up books.",
-    groups: ["ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
+    description: "4-slice quadrant spectrums (Futuristic, Japanese Byōbu, Slanted Comic/Anime, Diagonal X-Slice & Chaotic Aurora), 20 solo art filters, ASCII, pixel art, broken glass & paintings.",
+    groups: ["Spectrum & Quadrants", "ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
   },
   {
     id: "nature",
@@ -113,6 +113,18 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   if (spec.style === "ascii") tags.push("ASCII art");
   if (spec.style === "pixel") tags.push("Pixel art");
   if (spec.style === "asciiPixel") tags.push("ASCII + Pixel");
+  if (spec.spectrum) {
+    const specLabels: Record<string, string> = {
+      futuristic: "Futuristic 4-Slice", byobu: "Japanese Byōbu", comic: "Slanted Comic 4-Panel",
+      girly: "Diagonal X-Slice", chaotic: "Chaotic Aurora 4-Slice",
+      holoPrism: "Holographic Prism", quantumPlasma: "Quantum Plasma", solarGold: "Solar Gold", cyberGlitch: "Cyber Glitch",
+      sumie: "Sumi-e Ink", kintsugi: "Kintsugi Gold", vermilion: "Torii Vermilion", ukiyoe: "Ukiyo-e Indigo",
+      spiderverse: "Spider-Verse", manga: "Shōnen Manga", sakuga: "Sakuga Anime", kirby: "Kirby Krackle",
+      roseQuartz: "Rose Quartz", barbiecore: "Y2K Barbiecore", fairycore: "Fairycore", coquette: "Coquette Satin",
+      liquidAurora: "Liquid Aurora", prismShards: "Prism Shards", lightPillar: "Light-Pillar", plasmaShock: "Plasma Shockwave",
+    };
+    tags.push(specLabels[spec.spectrum] ?? "Spectrum");
+  }
   if (spec.style === "toon") tags.push("Mesh toon");
   if (spec.style === "watercolor") tags.push("Watercolor");
   if (spec.style === "painted" || spec.style === "oil" || spec.style === "gouache") tags.push("Oil / Gouache");
