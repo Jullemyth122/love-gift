@@ -11,6 +11,7 @@
 //    R/Y/G/C/B/P) the flowers behind every piece, with directional facet reflection & hairline diamond bevel seams.
 import * as THREE from "three";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import type { QuadrantMode } from "@/lib/flower-spec";
 
 const ASCII_RAMP = " .:-=+*#%@";
 
@@ -54,6 +55,13 @@ export const ART_MODE_VALUE: Record<ArtMode, number> = {
   asciiPixel: 3,
 };
 
+export const QUADRANT_MODE_VALUE: Record<QuadrantMode, number> = {
+  grid: 1,
+  slant: 2,
+  vertical: 3,
+  horizontal: 4,
+};
+
 const ArtShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -65,6 +73,9 @@ const ArtShader = {
     glass: { value: 0 },
     glassProgress: { value: 1 },
     night: { value: 0 },
+    quadMode: { value: 0 },
+    quadFocus: { value: -1 },
+    quadExpand: { value: 0 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -83,6 +94,9 @@ const ArtShader = {
     uniform float glass;
     uniform float glassProgress;
     uniform float night;
+    uniform float quadMode;
+    uniform float quadFocus;
+    uniform float quadExpand;
     varying vec2 vUv;
 
     const float PI = 3.14159265359;
@@ -332,114 +346,102 @@ const ArtShader = {
 
     vec3 sampleCellAvg(vec2 center, vec2 grid) {
       vec2 d = 0.24 / grid;
-      vec3 c0 = sampleShatteredGlass(center);
-      vec3 c1 = sampleShatteredGlass(clamp(center + vec2(-d.x, -d.y), 0.001, 0.999));
-      vec3 c2 = sampleShatteredGlass(clamp(center + vec2( d.x, -d.y), 0.001, 0.999));
-      vec3 c3 = sampleShatteredGlass(clamp(center + vec2(-d.x,  d.y), 0.001, 0.999));
-      vec3 c4 = sampleShatteredGlass(clamp(center + vec2( d.x,  d.y), 0.001, 0.999));
+      vec3 c0 = texture2D(tDiffuse, center).rgb;
+      vec3 c1 = texture2D(tDiffuse, clamp(center + vec2(-d.x, -d.y), 0.001, 0.999)).rgb;
+      vec3 c2 = texture2D(tDiffuse, clamp(center + vec2( d.x, -d.y), 0.001, 0.999)).rgb;
+      vec3 c3 = texture2D(tDiffuse, clamp(center + vec2(-d.x,  d.y), 0.001, 0.999)).rgb;
+      vec3 c4 = texture2D(tDiffuse, clamp(center + vec2( d.x,  d.y), 0.001, 0.999)).rgb;
       return (c0 * 2.0 + c1 + c2 + c3 + c4) / 6.0;
     }
 
-    void main() {
-      // Pure Broken / Shattered Glass view of the entire scene!
-      if (artMode < 0.5) {
-        gl_FragColor = vec4(sampleShatteredGlass(vUv), 1.0);
-        return;
-      }
+    // =========================================================================
+    // MODULAR GPU ART LAYERS (instant shader compile + 60 FPS across all GPUs!)
+    // =========================================================================
+    vec3 renderOriginalEditorial(vec2 uv) {
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      float lum = luma(c);
+      // Subtle editorial punch + crisp contrast so Layer 0 anchors the 4-cut composition clearly
+      vec3 vivid = mix(vec3(lum), c, 1.12);
+      vec3 graded = vivid * vivid * (3.0 - 2.0 * vivid);
+      return clamp(mix(vivid, graded, 0.22), 0.0, 1.0);
+    }
 
-      float pr = max(pixelRatio, 1.0);
-
-      // =========================================================================
-      // MODE 2: RETRO PIXEL ART (Maxime Heckel 8x8 Bayer Dithering + Clean Wall)
-      // =========================================================================
-      if (artMode > 1.5 && artMode < 2.5) {
-        float pxSize = max(3.0, floor(4.2 * pr + 0.5));
-        vec2 grid = resolution / pxSize;
-        vec2 cellIdx = floor(vUv * grid);
-        vec2 cellUv = (cellIdx + 0.5) / grid;
-        vec2 stepUv = 1.0 / grid;
-
-        vec3 c = sampleShatteredGlass(cellUv);
-        vec3 nL = sampleShatteredGlass(clamp(cellUv - vec2(stepUv.x, 0.0), 0.001, 0.999));
-        vec3 nR = sampleShatteredGlass(clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999));
-        vec3 nU = sampleShatteredGlass(clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999));
-        vec3 nD = sampleShatteredGlass(clamp(cellUv - vec2(0.0, stepUv.y), 0.001, 0.999));
-        float localVar = length(c - nL) + length(c - nR) + length(c - nU) + length(c - nD);
-
-        float lum = luma(c);
-        float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-        vec3 vivid = clamp(mix(vec3(lum), c, 1.24), 0.0, 1.0);
-
-        float detail = smoothstep(0.025, 0.14, localVar + chroma * 0.45);
-        float levels = 11.0;
-        float bayer = bayer8(cellIdx) - 0.5;
-        float ditherAmp = mix(0.08, 0.85, detail);
-        vec3 q = clamp(floor((vivid + bayer * (ditherAmp / levels)) * levels + 0.5) / levels, 0.0, 1.0);
-
-        float edge = max(max(length(c - nL), length(c - nR)), max(length(c - nU), length(c - nD)));
-        float outline = smoothstep(0.15, 0.36, edge);
-        q = mix(q, q * 0.56, outline * 0.55);
-
-        gl_FragColor = vec4(q, 1.0);
-        return;
-      }
-
-      // =========================================================================
-      // MODE 1: PURE 3D ASCII ART (Editorial Print by Day, Luminous Neon by Night)
-      // =========================================================================
-      if (artMode < 1.5) {
-        float cellPx = max(7.0, floor(8.0 * pr + 0.5));
-        vec2 grid = resolution / cellPx;
-        vec2 cellIdx = floor(vUv * grid);
-        vec2 cellUv = (cellIdx + 0.5) / grid;
-        vec2 localUv = fract(vUv * grid);
-        vec2 stepUv = 1.0 / grid;
-
-        vec3 avg = sampleCellAvg(cellUv, grid);
-        float edge = length(avg - sampleCellAvg(clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999), grid))
-                   + length(avg - sampleCellAvg(clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999), grid));
-
-        float lum = luma(avg);
-        float chroma = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
-        vec3 vivid = clamp(mix(vec3(lum), avg, 1.55), 0.0, 1.0);
-
-        if (night > 0.5) {
-          float density = clamp(pow(max(lum, 1e-4), 0.58) * 1.08 + chroma * 0.55 + smoothstep(0.05, 0.28, edge) * 0.35, 0.0, 1.0);
-          density *= smoothstep(0.035, 0.14, lum + chroma * 0.7 + edge * 0.5);
-          float glyph = sampleGlyph(density, localUv);
-          vec3 bg = vec3(0.025, 0.032, 0.055);
-          vec3 ink = clamp(vivid * 1.45 + 0.12, 0.0, 1.0);
-          vec3 col = mix(bg, ink, glyph) + ink * (0.08 * density);
-          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-          return;
-        }
-
-        float darkness = clamp(1.0 - lum, 1e-4, 1.0);
-        float inkWeight = clamp(pow(darkness, 0.78) * 1.18 + chroma * 0.78 + smoothstep(0.035, 0.24, edge) * 0.52, 0.0, 1.0);
-        float presence = smoothstep(0.14, 0.36, inkWeight);
-        float density = inkWeight * presence;
-
-        float glyph = sampleGlyph(density, localUv);
-        vec3 paper = mix(vec3(0.968, 0.960, 0.946), avg, 0.14);
-        vec3 printInk = clamp(vivid * 0.76 - vec3(0.04), 0.0, 0.92);
-        vec3 col = mix(paper, printInk, glyph * smoothstep(0.05, 0.25, density));
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-        return;
-      }
-
-      // =========================================================================
-      // MODE 3: COMBINED ASCII + PIXEL ART ("Pixel Sculpting")
-      // =========================================================================
-      float cellPx = max(8.0, floor(9.6 * pr + 0.5));
-      vec2 grid = resolution / cellPx;
-      vec2 cellIdx = floor(vUv * grid);
+    vec3 renderPixelArt(vec2 uv, float pr) {
+      float pxSize = max(3.0, floor(4.2 * pr + 0.5));
+      vec2 grid = resolution / pxSize;
+      vec2 cellIdx = floor(uv * grid);
       vec2 cellUv = (cellIdx + 0.5) / grid;
-      vec2 localUv = fract(vUv * grid);
+      vec2 stepUv = 1.0 / grid;
+
+      vec3 c = texture2D(tDiffuse, cellUv).rgb;
+      vec3 nL = texture2D(tDiffuse, clamp(cellUv - vec2(stepUv.x, 0.0), 0.001, 0.999)).rgb;
+      vec3 nR = texture2D(tDiffuse, clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999)).rgb;
+      vec3 nU = texture2D(tDiffuse, clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999)).rgb;
+      vec3 nD = texture2D(tDiffuse, clamp(cellUv - vec2(0.0, stepUv.y), 0.001, 0.999)).rgb;
+      float localVar = length(c - nL) + length(c - nR) + length(c - nU) + length(c - nD);
+
+      float lum = luma(c);
+      float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      vec3 vivid = clamp(mix(vec3(lum), c, 1.24), 0.0, 1.0);
+
+      float detail = smoothstep(0.025, 0.14, localVar + chroma * 0.45);
+      float levels = 11.0;
+      float bayer = bayer8(cellIdx) - 0.5;
+      float ditherAmp = mix(0.08, 0.85, detail);
+      vec3 q = clamp(floor((vivid + bayer * (ditherAmp / levels)) * levels + 0.5) / levels, 0.0, 1.0);
+
+      float edge = max(max(length(c - nL), length(c - nR)), max(length(c - nU), length(c - nD)));
+      float outline = smoothstep(0.15, 0.36, edge);
+      return mix(q, q * 0.56, outline * 0.55);
+    }
+
+    vec3 renderAsciiArt(vec2 uv, float pr) {
+      float cellPx = max(7.0, floor(8.0 * pr + 0.5));
+      vec2 grid = resolution / cellPx;
+      vec2 cellIdx = floor(uv * grid);
+      vec2 cellUv = (cellIdx + 0.5) / grid;
+      vec2 localUv = fract(uv * grid);
       vec2 stepUv = 1.0 / grid;
 
       vec3 avg = sampleCellAvg(cellUv, grid);
-      float edge = length(avg - sampleCellAvg(clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999), grid))
-                 + length(avg - sampleCellAvg(clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999), grid));
+      float edge = length(avg - texture2D(tDiffuse, clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999)).rgb)
+                 + length(avg - texture2D(tDiffuse, clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999)).rgb);
+
+      float lum = luma(avg);
+      float chroma = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
+      vec3 vivid = clamp(mix(vec3(lum), avg, 1.55), 0.0, 1.0);
+
+      if (night > 0.5) {
+        float density = clamp(pow(max(lum, 1e-4), 0.58) * 1.08 + chroma * 0.55 + smoothstep(0.05, 0.28, edge) * 0.35, 0.0, 1.0);
+        density *= smoothstep(0.035, 0.14, lum + chroma * 0.7 + edge * 0.5);
+        float glyph = sampleGlyph(density, localUv);
+        vec3 bg = vec3(0.025, 0.032, 0.055);
+        vec3 ink = clamp(vivid * 1.45 + 0.12, 0.0, 1.0);
+        return clamp(mix(bg, ink, glyph) + ink * (0.08 * density), 0.0, 1.0);
+      }
+
+      float darkness = clamp(1.0 - lum, 1e-4, 1.0);
+      float inkWeight = clamp(pow(darkness, 0.78) * 1.18 + chroma * 0.78 + smoothstep(0.035, 0.24, edge) * 0.52, 0.0, 1.0);
+      float presence = smoothstep(0.14, 0.36, inkWeight);
+      float density = inkWeight * presence;
+
+      float glyph = sampleGlyph(density, localUv);
+      vec3 paper = mix(vec3(0.968, 0.960, 0.946), avg, 0.14);
+      vec3 printInk = clamp(vivid * 0.76 - vec3(0.04), 0.0, 0.92);
+      return mix(paper, printInk, glyph * smoothstep(0.05, 0.25, density));
+    }
+
+    vec3 renderAsciiPixelArt(vec2 uv, float pr) {
+      float cellPx = max(8.0, floor(9.6 * pr + 0.5));
+      vec2 grid = resolution / cellPx;
+      vec2 cellIdx = floor(uv * grid);
+      vec2 cellUv = (cellIdx + 0.5) / grid;
+      vec2 localUv = fract(uv * grid);
+      vec2 stepUv = 1.0 / grid;
+
+      vec3 avg = sampleCellAvg(cellUv, grid);
+      float edge = length(avg - texture2D(tDiffuse, clamp(cellUv + vec2(stepUv.x, 0.0), 0.001, 0.999)).rgb)
+                 + length(avg - texture2D(tDiffuse, clamp(cellUv + vec2(0.0, stepUv.y), 0.001, 0.999)).rgb);
       float lum = luma(avg);
       float chroma = max(avg.r, max(avg.g, avg.b)) - min(avg.r, min(avg.g, avg.b));
       vec3 vivid = clamp(mix(vec3(lum), avg, 1.38), 0.0, 1.0);
@@ -459,9 +461,7 @@ const ArtShader = {
         float glyph = sampleGlyph(density, (localUv - 0.5) * 1.12 + 0.5);
         vec3 tileBase = mix(vec3(0.04, 0.05, 0.08), qCol * 0.78, lit);
         vec3 glyphCol = clamp(qCol * 1.45 + 0.22, 0.0, 1.0);
-        vec3 col = mix(gap, mix(tileBase, glyphCol, glyph * 0.90), tileMask);
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-        return;
+        return clamp(mix(gap, mix(tileBase, glyphCol, glyph * 0.90), tileMask), 0.0, 1.0);
       }
 
       float darkness = clamp(1.0 - lum, 1e-4, 1.0);
@@ -478,8 +478,143 @@ const ArtShader = {
 
       vec3 tileFill = mix(bgSoft, qCol, litMask);
       vec3 inner = mix(tileFill, glyphCol, glyph * litMask * 0.88);
-      vec3 outCol = mix(gapCol, inner, tileMask);
-      gl_FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+      return clamp(mix(gapCol, inner, tileMask), 0.0, 1.0);
+    }
+
+    // Layer 3: Graphic Novel Halftone Dot Screen + Ink Contour + Chromatic Prism Rim (inspired by CreativeWeb halftone & Clip2World!)
+    vec3 renderHalftoneInk(vec2 uv, float pr) {
+      vec2 stepUv = (1.35 * pr) / max(resolution, vec2(1.0));
+      vec3 cC = texture2D(tDiffuse, uv).rgb;
+      vec3 cR = texture2D(tDiffuse, clamp(uv + vec2(stepUv.x * 1.15, 0.0), 0.001, 0.999)).rgb;
+      vec3 cB = texture2D(tDiffuse, clamp(uv - vec2(stepUv.x * 1.15, 0.0), 0.001, 0.999)).rgb;
+      vec3 nL = texture2D(tDiffuse, clamp(uv - vec2(stepUv.x, 0.0), 0.001, 0.999)).rgb;
+      vec3 nU = texture2D(tDiffuse, clamp(uv + vec2(0.0, stepUv.y), 0.001, 0.999)).rgb;
+      vec3 nD = texture2D(tDiffuse, clamp(uv - vec2(0.0, stepUv.y), 0.001, 0.999)).rgb;
+
+      float edge = length(cR - nL) + length(nU - nD);
+      float inkEdge = smoothstep(0.14, 0.36, edge);
+
+      // 45-degree rotated crisp circular halftone screen scaled cleanly to viewport
+      float dotCell = max(5.0, floor(6.2 * pr + 0.5));
+      vec2 pxPos = uv * resolution;
+      float rotC = 0.70710678;
+      vec2 rotPx = mat2(rotC, -rotC, rotC, rotC) * pxPos;
+      vec2 cellUv = fract(rotPx / dotCell) - 0.5;
+      float dist = length(cellUv);
+
+      // Quantized graphic print color + subtle chromatic edge pop
+      vec3 chromaCol = vec3(cR.r, cC.g, cB.b);
+      vec3 base = mix(cC, chromaCol, 0.35 + 0.45 * inkEdge);
+      float lum = luma(base);
+      vec3 vivid = clamp(mix(vec3(lum), base, 1.34), 0.0, 1.0);
+      vec3 poster = clamp(floor(vivid * 6.0 + 0.5) / 6.0, 0.0, 1.0);
+      vec3 printCol = mix(vivid, poster, 0.52);
+
+      if (night > 0.5) {
+        // Night neon comic halftone: glowing bright halftone dots + electric cyan/magenta rim contours
+        float radius = mix(0.12, 0.48, pow(clamp(lum, 0.0, 1.0), 0.72));
+        float dotMask = smoothstep(radius + 0.07, radius - 0.06, dist);
+        vec3 bg = mix(vec3(0.03, 0.025, 0.07), printCol * 0.42, 0.65);
+        vec3 col = mix(bg, clamp(printCol * 1.24 + 0.06, 0.0, 1.0), 0.52 + 0.48 * dotMask);
+        vec3 neonRim = mix(vec3(0.28, 0.92, 1.0), vec3(1.0, 0.36, 0.76), smoothstep(0.25, 0.75, uv.x));
+        col = mix(col, neonRim, inkEdge * 0.58);
+        return clamp(col, 0.0, 1.0);
+      }
+
+      // Daylight editorial graphic print: warm cream halftone paper + crisp indigo-charcoal ink contours
+      float darkness = clamp(1.0 - lum, 0.0, 1.0);
+      float radius = mix(0.08, 0.46, pow(darkness, 0.82));
+      float dotMask = smoothstep(radius + 0.07, radius - 0.06, dist);
+      vec3 paperTint = mix(vec3(0.975, 0.958, 0.925), printCol, 0.58);
+      vec3 dotInk = printCol * 0.84;
+      vec3 col = mix(paperTint, dotInk, dotMask * 0.55);
+      col = mix(col, vec3(0.10, 0.11, 0.18), inkEdge * 0.68);
+      return clamp(col, 0.0, 1.0);
+    }
+
+    void main() {
+      float pr = max(pixelRatio, 1.0);
+
+      // =========================================================================
+      // 4-CUT MULTI-LAYER QUADRANTS (Grid 2x2, Slanted ///, Vertical |||, Horizontal ===)
+      // Animated sliding cut boundaries (inspired by CreativeWeb Clip2World.jsx) — single layer eval per pixel!
+      // =========================================================================
+      if (quadMode > 0.5) {
+        float layerId = 0.0;
+        float seamPx = 9999.0;
+        float expT = smoothstep(0.0, 1.0, clamp(quadExpand, 0.0, 1.0));
+        float hasFocus = step(-0.5, quadFocus) * expT;
+
+        if (quadMode < 1.5) {
+          // Mode 1: 2x2 Four-Quadrant Cross (+) — crosshairs smoothly slide to expand chosen quadrant!
+          float targetX = (quadFocus < 0.5 || (quadFocus > 1.5 && quadFocus < 2.5)) ? 1.04 : -0.04;
+          float targetY = (quadFocus < 1.5) ? -0.04 : 1.04;
+          float sx = mix(0.5, targetX, hasFocus);
+          float sy = mix(0.5, targetY, hasFocus);
+          float isRight = step(sx, vUv.x);
+          float isBottom = step(vUv.y, sy);
+          layerId = isBottom * 2.0 + isRight;
+          seamPx = min(abs(vUv.x - sx) * resolution.x, abs(vUv.y - sy) * resolution.y);
+        } else {
+          // 4 parallel editorial cuts (Slanted ///, Vertical |||, or Horizontal ===) with sliding shutter focus!
+          float c1 = mix(0.25, quadFocus > 0.5 ? -0.22 : 1.22, hasFocus);
+          float c2 = mix(0.50, quadFocus > 1.5 ? -0.22 : 1.22, hasFocus);
+          float c3 = mix(0.75, quadFocus > 2.5 ? -0.22 : 1.22, hasFocus);
+
+          if (quadMode < 2.5) {
+            // Mode 2: 4 Slanted Diagonal Cuts (///) at a crisp ~20-degree aspect-correct editorial tilt
+            float tilt = 0.364 * (resolution.y / max(resolution.x, 1.0));
+            float s = vUv.x - (vUv.y - 0.5) * tilt;
+            layerId = step(c1, s) + step(c2, s) + step(c3, s);
+            float dNorm = min(abs(s - c1), min(abs(s - c2), abs(s - c3)));
+            seamPx = (dNorm * resolution.x) / 1.0642;
+          } else if (quadMode < 3.5) {
+            // Mode 3: 4 Straight Vertical Y-Axis Cuts (|||)
+            layerId = step(c1, vUv.x) + step(c2, vUv.x) + step(c3, vUv.x);
+            float dNorm = min(abs(vUv.x - c1), min(abs(vUv.x - c2), abs(vUv.x - c3)));
+            seamPx = dNorm * resolution.x;
+          } else {
+            // Mode 4: 4 Straight Horizontal X-Axis Cuts (===), Top to Bottom (0, 1, 2, 3)
+            float topDown = 1.0 - vUv.y;
+            layerId = step(c1, topDown) + step(c2, topDown) + step(c3, topDown);
+            float dNorm = min(abs(topDown - c1), min(abs(topDown - c2), abs(topDown - c3)));
+            seamPx = dNorm * resolution.y;
+          }
+        }
+
+        vec3 col;
+        if (layerId < 0.5) col = renderOriginalEditorial(vUv);
+        else if (layerId < 1.5) col = renderPixelArt(vUv, pr);
+        else if (layerId < 2.5) col = renderAsciiArt(vUv, pr);
+        else col = renderHalftoneInk(vUv, pr);
+
+        // Crisp anti-aliased editorial hairline divider seams
+        float shadowLine = smoothstep(3.4 * pr, 1.2 * pr, seamPx) * 0.42;
+        float brightLine = smoothstep(1.45 * pr, 0.35 * pr, seamPx) * 0.90;
+        vec3 hairlineCol = night > 0.5 ? vec3(0.92, 0.96, 1.0) : vec3(0.99, 0.975, 0.945);
+        col *= (1.0 - shadowLine);
+        col = mix(col, hairlineCol, brightLine);
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        return;
+      }
+
+      // Pure Broken / Shattered Glass view of the entire scene!
+      if (artMode < 0.5) {
+        gl_FragColor = vec4(sampleShatteredGlass(vUv), 1.0);
+        return;
+      }
+
+      // Standalone art modes (ASCII / Pixel / ASCII+Pixel)
+      if (artMode > 1.5 && artMode < 2.5) {
+        gl_FragColor = vec4(renderPixelArt(vUv, pr), 1.0);
+        return;
+      }
+      if (artMode < 1.5) {
+        gl_FragColor = vec4(renderAsciiArt(vUv, pr), 1.0);
+        return;
+      }
+      gl_FragColor = vec4(renderAsciiPixelArt(vUv, pr), 1.0);
     }
   `,
 };
@@ -487,7 +622,16 @@ const ArtShader = {
 export interface ArtPassHandle {
   pass: ShaderPass;
   setSize(width: number, height: number, pixelRatio: number): void;
-  update(opts: { time: number; mode: ArtMode; glass: boolean; glassProgress?: number; night: boolean }): void;
+  update(opts: {
+    time: number;
+    mode: ArtMode;
+    glass: boolean;
+    glassProgress?: number;
+    night: boolean;
+    quadrants?: QuadrantMode;
+    quadFocus?: number;
+    quadExpand?: number;
+  }): void;
   dispose(): void;
 }
 
@@ -505,9 +649,10 @@ export function createArtPass(): ArtPassHandle {
       pass.uniforms.resolution.value.set(w, h);
       pass.uniforms.pixelRatio.value = pixelRatio;
     },
-    update({ time, mode, glass, glassProgress = 1, night }) {
+    update({ time, mode, glass, glassProgress = 1, night, quadrants, quadFocus = -1, quadExpand = 0 }) {
       const modeVal = ART_MODE_VALUE[mode];
-      const on = modeVal > 0 || (glass && glassProgress > 0.001);
+      const quadVal = quadrants ? QUADRANT_MODE_VALUE[quadrants] : 0;
+      const on = modeVal > 0 || quadVal > 0 || (glass && glassProgress > 0.001);
       pass.enabled = on;
       if (!on) return;
       pass.uniforms.time.value = time % 1000;
@@ -515,6 +660,9 @@ export function createArtPass(): ArtPassHandle {
       pass.uniforms.glass.value = glass ? 1 : 0;
       pass.uniforms.glassProgress.value = THREE.MathUtils.clamp(glassProgress, 0, 1);
       pass.uniforms.night.value = night ? 1 : 0;
+      pass.uniforms.quadMode.value = quadVal;
+      pass.uniforms.quadFocus.value = quadFocus;
+      pass.uniforms.quadExpand.value = THREE.MathUtils.clamp(quadExpand, 0, 1);
     },
     dispose() {
       atlas.dispose();

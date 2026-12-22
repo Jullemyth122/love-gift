@@ -1458,3 +1458,29 @@ test('Volumetric Aurora & Fluorescent flowers work across meadows, ponds, single
  assert.ok(dandGroupAurora.weather.includes('snow'));
  assert.ok(dandGroupAurora.effects.includes('aurora'));
 });
+
+test('quadrants: 4-cut multi-layer modes (grid, slant, vertical, horizontal) parse cleanly without hijacking stem counts',()=>{
+ const grid=flowerSpec('Red roses and peonies in 4 quadrants — I love you');
+ assert.equal(grid.quadrants,'grid');
+ assert.notEqual(grid.count,4);
+
+ const slant=flowerSpec('A cluster of dandelions under the aurora borealis with slanted 4 cuts');
+ assert.equal(slant.quadrants,'slant');
+ assert.equal(slant.setting,'spray');
+ assert.ok(slant.effects.includes('aurora'));
+
+ const vert=flowerSpec('Wall-E and Eve dancing by moonlight with straight y cuts');
+ assert.equal(vert.quadrants,'vertical');
+ assert.ok(vert.creatures.some(c=>c.kind==='robot'));
+
+ const horiz=flowerSpec('A blocky couple hugging with red roses in a glass vase with horizontal 4 cuts');
+ assert.equal(horiz.quadrants,'horizontal');
+ assert.equal(horiz.setting,'vase');
+
+ const slantRefined=flowerSpec('Pink peonies in quadrants with slant');
+ assert.equal(slantRefined.quadrants,'slant');
+
+ for(const p of guideGroups.find(g=>g.title==='Quadrants & 4-cut layers').prompts){
+  assert.ok(flowerSpec(p).quadrants,p);
+ }
+});
