@@ -117,8 +117,8 @@ const SpectrumShader = {
     }
 
     // Flower-aware contrast energy curve:
-    // Keeps empty night/studio backgrounds deep & dramatic (like SceneGraph2_1–2_5's dark void or Washi/Manga paper)
-    // while making every 3D flower petal, dandelion filament, leaf, and character glow across the full spectrum ramp!
+    // Against deep obsidian void (dark-void spectrums), empty space sits cleanly at 0.0..0.04 so ONLY 3D flowers,
+    // petals, stems, dandelions, ribbons & stars light up — ZERO blinding neon background walls!
     float evalGraded(vec2 suv, out float edgeAmt, out vec3 rawCol) {
       vec2 stepUv = (1.35 * max(pixelRatio, 1.0)) / max(resolution, vec2(1.0));
       rawCol = sampleScene(suv);
@@ -127,74 +127,71 @@ const SpectrumShader = {
       vec3 cU = sampleScene(suv - vec2(0.0, stepUv.y));
       vec3 cD = sampleScene(suv + vec2(0.0, stepUv.y));
 
-      edgeAmt = clamp((length(cR - cL) + length(cU - cD)) * 0.82, 0.0, 1.0);
+      edgeAmt = clamp((length(cR - cL) + length(cU - cD)) * 0.78, 0.0, 1.0);
       float lum = lumaOf(rawCol);
       float chroma = max(rawCol.r, max(rawCol.g, rawCol.b)) - min(rawCol.r, min(rawCol.g, rawCol.b));
 
-      // Detect smooth empty background/sky vs detailed 3D flower petals/leaves/characters:
-      // Smooth sky gradients & studio walls have low edge detail + low chroma; flowers have crisp edges, high chroma, or bright speculars!
-      float skyQuiet = (1.0 - smoothstep(0.025, 0.14, edgeAmt)) * (1.0 - smoothstep(0.10, 0.30, chroma));
+      // Night/obsidian spectrum scenes: suppress low-energy background floor cleanly below 0.08 so void stays velvet-dark!
+      float skyQuiet = (1.0 - smoothstep(0.02, 0.12, edgeAmt)) * (1.0 - smoothstep(0.08, 0.24, chroma));
+      float nightRaw = smoothstep(0.055, 0.92, lum) * 1.12 + chroma * 0.65 + edgeAmt * 0.52;
+      float nightEnergy = mix(nightRaw, nightRaw * 0.18, skyQuiet * (1.0 - smoothstep(0.55, 0.85, lum)));
 
-      // Night/aurora/dark scenes: crush hazy mid-bright night sky into deep void so flowers & moon/aurora highlights pop!
-      float nightCore = pow(smoothstep(0.22, 0.96, lum), 1.35) * 1.15 + chroma * 0.72 + edgeAmt * 0.68;
-      float nightEnergy = mix(nightCore, nightCore * 0.24, skyQuiet * (1.0 - smoothstep(0.72, 0.94, lum)));
-
-      // Daylight/studio scenes: keep flat bright studio wall / sky clean near 0 so Sumi-e/Manga paper stays pure and flowers pop!
+      // Daylight/studio scenes (Sumi-e / Shōnen Manga): pure warm paper background, bold crisp flower ink!
       float flatBrightBg = smoothstep(0.52, 0.82, lum) * skyQuiet;
       float dayCore = (1.0 - lum) * 0.45 + pow(smoothstep(0.28, 0.95, lum), 1.4) * 0.48 + chroma * 1.05 + edgeAmt * 0.74;
-      float dayEnergy = mix(dayCore, 0.02, flatBrightBg * 0.96);
+      float dayEnergy = mix(dayCore, 0.015, flatBrightBg * 0.98);
 
       float baseE = mix(dayEnergy, nightEnergy, step(0.5, night));
-      float lift = (baseE / (baseE + 0.46)) * 1.62;
-      return pow(clamp(smoothstep(0.015, 1.24, lift), 0.0001, 1.8), 0.95);
+      float lift = (baseE / (baseE + 0.52)) * 1.52;
+      return pow(clamp(smoothstep(0.03, 1.24, lift), 0.0001, 1.55), 0.98);
     }
 
     // =========================================================================
-    // SUITE 1 (SceneGraph2_1): FUTURISTIC MULTI-SPECTRUM (Looks 0..3)
+    // SUITE 1 (SceneGraph2_1): FUTURISTIC MULTI-SPECTRUM (Looks 0..3) — Velvet Void, Jewel Highlights!
     // =========================================================================
     vec3 lookHoloPrism(vec2 suv, float graded, vec2 px) {
       float holoPhase = graded * 4.2 + suv.x * 2.5 - time * 0.8;
       float prismR = sin(holoPhase) * 0.5 + 0.5;
       float prismG = sin(holoPhase + 2.094) * 0.5 + 0.5;
       float prismB = sin(holoPhase + 4.188) * 0.5 + 0.5;
-      float holoScan = sin(px.y * 0.65 - time * 8.0) * 0.1 + 0.95;
-      vec3 prismColor = vec3(prismR * 0.95 + 0.15, prismG * 0.75 + 0.15, prismB * 1.1 + 0.25);
-      return (mix(vec3(0.027, 0.008, 0.078), prismColor * (graded * 1.45), smoothstep(0.02, 0.85, graded))
-        + vec3(pow(graded, 2.4) * 0.75)) * holoScan;
+      float holoScan = sin(px.y * 0.65 - time * 8.0) * 0.07 + 0.95;
+      vec3 prismColor = vec3(prismR * 0.85 + 0.14, prismG * 0.70 + 0.14, prismB * 0.96 + 0.20);
+      return (mix(vec3(0.027, 0.010, 0.068), prismColor * (graded * 1.25), smoothstep(0.05, 0.85, graded))
+        + vec3(pow(graded, 2.6) * 0.55)) * holoScan;
     }
 
     vec3 lookQuantumPlasma(vec2 suv, float graded) {
       float sweepWave = pow(sin(suv.x * 14.0 - time * 3.2) * 0.5 + 0.5, 3.0);
-      float qVal = clamp(graded * (sweepWave * 0.35 + 0.95), 0.0, 1.6);
-      vec3 qMix1 = mix(vec3(0.004, 0.024, 0.071), vec3(0.0, 0.22, 1.0), smoothstep(0.02, 0.28, qVal));
-      vec3 qMix2 = mix(qMix1, vec3(0.0, 0.941, 1.0), smoothstep(0.28, 0.72, qVal));
-      return mix(qMix2, vec3(0.91, 1.0, 1.0), smoothstep(0.72, 1.25, qVal));
+      float qVal = clamp(graded * (sweepWave * 0.28 + 0.92), 0.0, 1.45);
+      vec3 qMix1 = mix(vec3(0.006, 0.018, 0.055), vec3(0.02, 0.22, 0.78), smoothstep(0.06, 0.34, qVal));
+      vec3 qMix2 = mix(qMix1, vec3(0.04, 0.78, 0.92), smoothstep(0.34, 0.78, qVal));
+      return mix(qMix2, vec3(0.88, 0.98, 1.0), smoothstep(0.78, 1.28, qVal));
     }
 
     vec3 lookSolarGold(vec2 suv, float graded) {
       vec2 fromCenter = suv - vec2(0.5, 0.5);
       float radialDist = max(length(fromCenter), 0.001);
-      vec2 caShift = (fromCenter / radialDist) * (radialDist * 0.0085);
+      vec2 caShift = (fromCenter / radialDist) * (radialDist * 0.0075);
       float rCA = lumaOf(sampleScene(suv + caShift));
       float bCA = lumaOf(sampleScene(suv - caShift));
-      float solarTone = clamp(graded * 1.05 + abs(rCA - bCA) * 0.35, 0.0, 1.6);
-      vec3 sMix1 = mix(vec3(0.051, 0.008, 0.0), vec3(0.722, 0.114, 0.075), smoothstep(0.02, 0.3, solarTone));
-      vec3 sMix2 = mix(sMix1, vec3(1.0, 0.667, 0.0), smoothstep(0.3, 0.75, solarTone));
-      vec3 solarBase = mix(sMix2, vec3(1.0, 0.965, 0.839), smoothstep(0.75, 1.25, solarTone));
-      return solarBase + vec3(abs(rCA - bCA) * 0.55, 0.0, abs(bCA - rCA) * 0.42);
+      float solarTone = clamp(graded * 1.02 + abs(rCA - bCA) * 0.32, 0.0, 1.45);
+      vec3 sMix1 = mix(vec3(0.042, 0.010, 0.004), vec3(0.62, 0.12, 0.07), smoothstep(0.06, 0.34, solarTone));
+      vec3 sMix2 = mix(sMix1, vec3(0.94, 0.62, 0.08), smoothstep(0.34, 0.78, solarTone));
+      vec3 solarBase = mix(sMix2, vec3(1.0, 0.95, 0.82), smoothstep(0.78, 1.26, solarTone));
+      return solarBase + vec3(abs(rCA - bCA) * 0.42, 0.0, abs(bCA - rCA) * 0.30);
     }
 
     vec3 lookCyberGlitch(vec2 suv, float graded, vec2 px) {
       float glitchBand = floor(suv.y * 45.0 + time * 3.5);
       float glitchJitter = noise3(vec3(glitchBand, time * 6.0, 1.0));
-      float glitchOffset = step(0.68, abs(glitchJitter)) * glitchJitter * 0.025;
+      float glitchOffset = step(0.70, abs(glitchJitter)) * glitchJitter * 0.022;
       vec2 glitchUV = vec2(clamp(suv.x + glitchOffset, 0.001, 0.999), suv.y);
       float gLuma = lumaOf(sampleScene(glitchUV));
-      float gTone = clamp(mix(graded, (gLuma / (gLuma + 0.45)) * 1.6, step(0.68, abs(glitchJitter)) * 0.65), 0.0, 1.5);
-      vec3 gMix1 = mix(vec3(0.035, 0.0, 0.071), vec3(1.0, 0.0, 0.498), smoothstep(0.02, 0.35, gTone));
-      vec3 gMix2 = mix(gMix1, vec3(0.0, 1.0, 0.667), smoothstep(0.35, 0.78, gTone));
-      float fineGrain = noise3(vec3(px * 0.35, time * 12.0)) * 0.045;
-      return mix(gMix2, vec3(0.941, 1.0, 0.973), smoothstep(0.78, 1.25, gTone)) + fineGrain * smoothstep(0.05, 0.4, gTone);
+      float gTone = clamp(mix(graded, smoothstep(0.05, 0.85, gLuma) * 1.35, step(0.70, abs(glitchJitter)) * 0.55), 0.0, 1.4);
+      vec3 gMix1 = mix(vec3(0.032, 0.006, 0.058), vec3(0.84, 0.08, 0.44), smoothstep(0.06, 0.38, gTone));
+      vec3 gMix2 = mix(gMix1, vec3(0.06, 0.82, 0.58), smoothstep(0.38, 0.80, gTone));
+      float fineGrain = noise3(vec3(px * 0.35, time * 12.0)) * 0.035;
+      return mix(gMix2, vec3(0.92, 0.99, 0.96), smoothstep(0.80, 1.25, gTone)) + fineGrain * smoothstep(0.08, 0.4, gTone);
     }
 
     // =========================================================================
@@ -211,11 +208,11 @@ const SpectrumShader = {
     }
 
     vec3 lookKintsugi(float graded, float edgeAmt, vec2 px) {
-      float goldShimmer = sin(px.x * 0.08 + px.y * 0.05 - time * 2.5) * 0.14 + 0.94;
-      float kVal = clamp((graded + edgeAmt * 0.25) * goldShimmer, 0.0, 1.6);
-      vec3 kMix1 = mix(vec3(0.027, 0.024, 0.024), vec3(0.431, 0.278, 0.063), smoothstep(0.02, 0.28, kVal));
-      vec3 kMix2 = mix(kMix1, vec3(0.949, 0.718, 0.22), smoothstep(0.28, 0.72, kVal));
-      return mix(kMix2, vec3(1.0, 0.965, 0.82), smoothstep(0.72, 1.25, kVal));
+      float goldShimmer = sin(px.x * 0.08 + px.y * 0.05 - time * 2.5) * 0.05 + 0.98;
+      float kVal = clamp((graded + edgeAmt * 0.22) * goldShimmer, 0.0, 1.5);
+      vec3 kMix1 = mix(vec3(0.027, 0.024, 0.024), vec3(0.42, 0.27, 0.065), smoothstep(0.06, 0.32, kVal));
+      vec3 kMix2 = mix(kMix1, vec3(0.92, 0.69, 0.21), smoothstep(0.32, 0.74, kVal));
+      return mix(kMix2, vec3(1.0, 0.96, 0.82), smoothstep(0.74, 1.24, kVal));
     }
 
     vec3 lookVermilion(float graded, vec2 px) {
@@ -313,56 +310,56 @@ const SpectrumShader = {
     }
 
     // =========================================================================
-    // SUITE 4 (SceneGraph2_4): DIAGONAL X-SLICE GIRLY AESTHETIC (Looks 12..15)
+    // SUITE 4 (SceneGraph2_4): DIAGONAL X-SLICE GIRLY AESTHETIC (Looks 12..15) — Soft Velvet Luxury!
     // =========================================================================
     vec3 lookRoseQuartz(float graded, vec2 px) {
       vec2 glitterGrid = floor(px / (3.0 * max(pixelRatio, 1.0)));
       float glitterNoise = noise3(vec3(glitterGrid * 0.85, floor(time * 6.0) * 0.4));
-      float sparkle = smoothstep(0.58, 0.88, glitterNoise) * smoothstep(0.08, 0.55, graded);
-      vec3 rq1 = mix(vec3(0.086, 0.027, 0.067), vec3(0.71, 0.325, 0.486), smoothstep(0.02, 0.3, graded));
-      vec3 rq2 = mix(rq1, vec3(1.0, 0.651, 0.788), smoothstep(0.3, 0.72, graded));
-      return mix(rq2, vec3(1.0, 0.949, 0.973), smoothstep(0.72, 1.22, graded)) + vec3(sparkle * 1.35);
+      float sparkle = smoothstep(0.62, 0.90, glitterNoise) * smoothstep(0.12, 0.58, graded);
+      vec3 rq1 = mix(vec3(0.075, 0.024, 0.058), vec3(0.62, 0.28, 0.44), smoothstep(0.07, 0.36, graded));
+      vec3 rq2 = mix(rq1, vec3(0.96, 0.64, 0.78), smoothstep(0.36, 0.76, graded));
+      return mix(rq2, vec3(1.0, 0.95, 0.97), smoothstep(0.76, 1.24, graded)) + vec3(sparkle * 1.15);
     }
 
     vec3 lookBarbiecore(vec2 suv, float graded) {
-      float glossWave = sin(suv.x * 12.0 + suv.y * 8.0 - time * 2.8) * 0.14 + 0.95;
-      float y2kVal = clamp(graded * glossWave, 0.0, 1.6);
-      vec3 b1 = mix(vec3(0.09, 0.008, 0.078), vec3(1.0, 0.0, 0.498), smoothstep(0.02, 0.28, y2kVal));
-      vec3 b2 = mix(b1, vec3(1.0, 0.467, 0.784), smoothstep(0.28, 0.68, y2kVal));
-      return mix(b2, vec3(1.0, 0.941, 0.98), smoothstep(0.68, 1.18, y2kVal));
+      float glossWave = sin(suv.x * 12.0 + suv.y * 8.0 - time * 2.8) * 0.08 + 0.96;
+      float y2kVal = clamp(graded * glossWave, 0.0, 1.45);
+      vec3 b1 = mix(vec3(0.075, 0.012, 0.065), vec3(0.78, 0.08, 0.46), smoothstep(0.07, 0.36, y2kVal));
+      vec3 b2 = mix(b1, vec3(0.96, 0.48, 0.76), smoothstep(0.36, 0.76, y2kVal));
+      return mix(b2, vec3(1.0, 0.94, 0.98), smoothstep(0.76, 1.22, y2kVal));
     }
 
     vec3 lookFairycore(vec2 suv, float graded) {
       float fairyShift = sin(graded * 3.5 + suv.x * 4.0 - time * 1.2) * 0.5 + 0.5;
-      vec3 fMidTint = mix(vec3(0.847, 0.659, 1.0), vec3(0.608, 0.965, 1.0), fairyShift * 0.65);
-      vec3 f1 = mix(vec3(0.051, 0.031, 0.11), vec3(0.486, 0.424, 1.0), smoothstep(0.02, 0.3, graded));
-      vec3 f2 = mix(f1, fMidTint, smoothstep(0.3, 0.75, graded));
-      return mix(f2, vec3(0.973, 0.961, 1.0), smoothstep(0.75, 1.25, graded));
+      vec3 fMidTint = mix(vec3(0.76, 0.58, 0.94), vec3(0.52, 0.86, 0.92), fairyShift * 0.6);
+      vec3 f1 = mix(vec3(0.042, 0.026, 0.092), vec3(0.38, 0.34, 0.82), smoothstep(0.07, 0.36, graded));
+      vec3 f2 = mix(f1, fMidTint, smoothstep(0.36, 0.78, graded));
+      return mix(f2, vec3(0.96, 0.95, 1.0), smoothstep(0.78, 1.26, graded));
     }
 
     vec3 lookCoquette(float graded, vec2 px) {
-      float satinShimmer = noise3(vec3(px * 0.04, time * 0.8)) * 0.1 + 0.95;
-      float cVal = clamp(graded * satinShimmer, 0.0, 1.6);
-      vec3 c1 = mix(vec3(0.102, 0.039, 0.047), vec3(0.831, 0.463, 0.416), smoothstep(0.02, 0.3, cVal));
-      vec3 c2 = mix(c1, vec3(1.0, 0.749, 0.639), smoothstep(0.3, 0.72, cVal));
-      return mix(c2, vec3(1.0, 0.961, 0.922), smoothstep(0.72, 1.22, cVal));
+      float satinShimmer = noise3(vec3(px * 0.04, time * 0.8)) * 0.06 + 0.97;
+      float cVal = clamp(graded * satinShimmer, 0.0, 1.45);
+      vec3 c1 = mix(vec3(0.085, 0.032, 0.040), vec3(0.72, 0.39, 0.35), smoothstep(0.07, 0.36, cVal));
+      vec3 c2 = mix(c1, vec3(0.96, 0.72, 0.62), smoothstep(0.36, 0.76, cVal));
+      return mix(c2, vec3(1.0, 0.96, 0.92), smoothstep(0.76, 1.24, cVal));
     }
 
     // =========================================================================
-    // SUITE 5 (SceneGraph2_5): CHAOTIC AURORA 4-SLICE (Looks 16..19)
+    // SUITE 5 (SceneGraph2_5): CHAOTIC AURORA 4-SLICE (Looks 16..19) — Deep Moody Nocturne!
     // =========================================================================
     vec3 lookLiquidAurora(vec2 suv, float graded) {
       vec3 meltCoord = vec3(suv.x * 10.0, suv.y * 4.5 - time * 0.6, time * 0.25);
-      float meltX = fbm3(meltCoord) * 0.035;
-      float meltY = fbm3(meltCoord + vec3(11.3, 4.7, 2.1)) * 0.055;
+      float meltX = fbm3(meltCoord) * 0.026;
+      float meltY = fbm3(meltCoord + vec3(11.3, 4.7, 2.1)) * 0.042;
       float s1Luma = lumaOf(sampleScene(suv + vec2(meltX, meltY)));
-      float s1Energy = mix(graded, (s1Luma / (s1Luma + 0.45)) * 1.6, 0.65);
+      float s1Energy = mix(graded, smoothstep(0.06, 0.88, s1Luma) * 1.28, 0.55);
 
       float curtainWave = sin(suv.x * 36.0 + meltX * 45.0 + time * 1.8) * 0.5 + 0.5;
       float curtainRibbons = abs(fbm3(vec3(suv.x * 18.0 + meltX * 12.0, suv.y * 2.2 - time * 0.45, time * 0.2))) * 2.2;
-      float ribbonMask = pow(clamp(1.0 - curtainRibbons, 0.0001, 1.0), 2.6) * (curtainWave * 0.6 + 0.4);
-      vec3 curtainCol = mix(vec3(0.0, 1.0, 0.667), mix(vec3(0.0, 0.784, 1.0), vec3(0.541, 0.169, 0.886), suv.y), smoothstep(0.15, 0.85, suv.y));
-      return curtainCol * (ribbonMask * 0.55 + s1Energy * 1.18) + vec3(pow(s1Energy, 2.2) * 0.72);
+      float ribbonMask = pow(clamp(1.0 - curtainRibbons, 0.0001, 1.0), 3.0) * (curtainWave * 0.6 + 0.4);
+      vec3 curtainCol = mix(vec3(0.04, 0.82, 0.58), mix(vec3(0.06, 0.58, 0.86), vec3(0.46, 0.16, 0.76), suv.y), smoothstep(0.15, 0.85, suv.y));
+      return vec3(0.012, 0.020, 0.045) + curtainCol * (ribbonMask * 0.26 + s1Energy * 0.98) + vec3(pow(s1Energy, 2.4) * 0.52);
     }
 
     vec3 lookPrismShards(vec2 suv, float graded) {
@@ -370,32 +367,32 @@ const SpectrumShader = {
       vec2 shardId = floor(shardUV);
       vec2 shardLocal = fract(shardUV);
       float st = floor(time * 2.0) * 0.15;
-      float rx = noise3(vec3(shardId, st)) * 0.045;
-      float ry = noise3(vec3(shardId + vec2(19.1, 7.3), st)) * 0.045;
+      float rx = noise3(vec3(shardId, st)) * 0.035;
+      float ry = noise3(vec3(shardId + vec2(19.1, 7.3), st)) * 0.035;
       vec2 shardOffset = vec2(rx, ry);
 
-      float rVal = lumaOf(sampleScene(suv + shardOffset * 1.35));
-      float gVal = lumaOf(sampleScene(suv + shardOffset));
-      float bVal = lumaOf(sampleScene(suv + shardOffset * 0.65));
+      float rVal = smoothstep(0.06, 0.86, lumaOf(sampleScene(suv + shardOffset * 1.35)));
+      float gVal = smoothstep(0.06, 0.86, lumaOf(sampleScene(suv + shardOffset)));
+      float bVal = smoothstep(0.06, 0.86, lumaOf(sampleScene(suv + shardOffset * 0.65)));
 
       float edgeX = min(shardLocal.x, 1.0 - shardLocal.x);
       float edgeY = min(shardLocal.y, 1.0 - shardLocal.y);
-      float fracture = 1.0 - smoothstep(0.0, 0.045, min(edgeX, edgeY));
+      float fracture = 1.0 - smoothstep(0.0, 0.038, min(edgeX, edgeY));
 
       vec3 prismCol = vec3(
-        mix(graded, (rVal / (rVal + 0.4)) * 1.75, 0.72),
-        mix(graded, (gVal / (gVal + 0.4)) * 1.65, 0.72),
-        mix(graded, (bVal / (bVal + 0.4)) * 1.95, 0.72)
+        mix(graded * 0.92, rVal * 1.15, 0.65),
+        mix(graded * 0.88, gVal * 1.08, 0.65),
+        mix(graded * 1.02, bVal * 1.25, 0.65)
       );
-      vec3 shardGlow = mix(vec3(0.0, 0.961, 1.0), vec3(1.0, 0.165, 0.522), fract(rx * 18.0 + time * 0.5));
-      return prismCol + shardGlow * (fracture * 0.45);
+      vec3 shardGlow = mix(vec3(0.05, 0.78, 0.90), vec3(0.86, 0.18, 0.48), fract(rx * 18.0 + time * 0.5));
+      return vec3(0.015, 0.014, 0.032) + prismCol + shardGlow * (fracture * 0.24);
     }
 
     vec3 lookLightPillar(vec2 suv, float graded) {
       float tearRow = floor(suv.y * 32.0 + time * 4.0);
       float tearNoise = noise3(vec3(tearRow, time * 5.0, 3.1));
-      float tearShift = step(0.62, abs(tearNoise)) * tearNoise * 0.045;
-      float streakAmp = abs(noise3(vec3(suv.x * 28.0, time * 0.6, 7.7))) * 0.08 + 0.02;
+      float tearShift = step(0.66, abs(tearNoise)) * tearNoise * 0.035;
+      float streakAmp = abs(noise3(vec3(suv.x * 28.0, time * 0.6, 7.7))) * 0.06 + 0.015;
       vec2 baseUV = vec2(clamp(suv.x + tearShift, 0.001, 0.999), suv.y);
 
       vec3 t0 = sampleScene(baseUV);
@@ -404,27 +401,27 @@ const SpectrumShader = {
       vec3 t3 = sampleScene(baseUV - vec2(0.0, streakAmp * 0.4));
       vec3 t4 = sampleScene(baseUV - vec2(0.0, streakAmp * 0.9));
       vec3 smeared = max(t0, max(max(t1 * 0.85, t2 * 0.65), max(t3 * 0.85, t4 * 0.65)));
-      float s3Luma = lumaOf(smeared);
-      float s3Tone = clamp(mix(graded, (s3Luma / (s3Luma + 0.42)) * 1.65, 0.72), 0.0, 1.6);
+      float s3Luma = smoothstep(0.06, 0.88, lumaOf(smeared));
+      float s3Tone = clamp(mix(graded, s3Luma * 1.32, 0.62), 0.0, 1.45);
 
-      vec3 pMix1 = mix(vec3(0.016, 0.008, 0.071), vec3(0.0, 1.0, 0.733), smoothstep(0.04, 0.42, s3Tone));
-      vec3 pMix2 = mix(pMix1, vec3(1.0, 0.816, 0.0), smoothstep(0.42, 0.85, s3Tone));
-      return mix(pMix2, vec3(1.0), smoothstep(0.85, 1.35, s3Tone));
+      vec3 pMix1 = mix(vec3(0.016, 0.012, 0.055), vec3(0.04, 0.74, 0.62), smoothstep(0.08, 0.44, s3Tone));
+      vec3 pMix2 = mix(pMix1, vec3(0.92, 0.72, 0.14), smoothstep(0.44, 0.86, s3Tone));
+      return mix(pMix2, vec3(1.0, 0.98, 0.92), smoothstep(0.86, 1.32, s3Tone));
     }
 
     vec3 lookPlasmaShock(vec2 suv, float graded, vec2 center) {
       vec2 toCenter = suv - center;
       float distC = max(length(toCenter), 0.001);
       vec2 dirC = toCenter / distC;
-      float shockWave = sin(distC * 48.0 - time * 6.5) * noise3(vec3(suv * 10.0, time * 1.5)) * 0.026;
-      float s4Luma = lumaOf(sampleScene(suv + dirC * shockWave));
-      float s4Tone = mix(graded, (s4Luma / (s4Luma + 0.45)) * 1.65, 0.65);
+      float shockWave = sin(distC * 48.0 - time * 6.5) * noise3(vec3(suv * 10.0, time * 1.5)) * 0.022;
+      float s4Luma = smoothstep(0.06, 0.88, lumaOf(sampleScene(suv + dirC * shockWave)));
+      float s4Tone = mix(graded, s4Luma * 1.32, 0.58);
 
       float interference = sin(s4Tone * 22.0 - time * 4.5 + distC * 18.0) * 0.5 + 0.5;
-      float sharpContour = smoothstep(0.68, 0.96, interference) * smoothstep(0.05, 0.35, s4Tone);
-      vec3 mBase = mix(vec3(0.039, 0.004, 0.094), vec3(1.0, 0.0, 0.6), smoothstep(0.03, 0.45, s4Tone));
-      vec3 mGlow = mix(mBase, vec3(0.0, 0.898, 1.0), sharpContour);
-      return mix(mGlow, vec3(1.0, 0.961, 1.0), smoothstep(0.9, 1.4, s4Tone));
+      float sharpContour = smoothstep(0.70, 0.96, interference) * smoothstep(0.08, 0.38, s4Tone);
+      vec3 mBase = mix(vec3(0.032, 0.008, 0.072), vec3(0.76, 0.08, 0.48), smoothstep(0.08, 0.48, s4Tone));
+      vec3 mGlow = mix(mBase, vec3(0.06, 0.78, 0.90), sharpContour * 0.85);
+      return mix(mGlow, vec3(0.98, 0.94, 1.0), smoothstep(0.92, 1.36, s4Tone));
     }
 
     // Dispatch one of the 20 individual aesthetic looks (0..19) cleanly per pixel

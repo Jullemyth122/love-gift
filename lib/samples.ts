@@ -75,12 +75,12 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its seven video highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “futuristic quadrants”, “Japanese byobu quadrants”, “slanted comic quadrants”, “girly x-slice quadrants”, “chaotic aurora quadrants”, or solo looks like “kintsugi”, “sumi-e”, “spider-verse”, “shōnen manga”, “rose quartz glitter”, “fairycore”, “holographic prism”, or “under the red/green/pink aurora borealis”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “futuristic quadrants”, “Japanese byobu quadrants”, “slanted comic quadrants”, “girly x-slice quadrants”, “chaotic aurora quadrants”, “sumi-e”, “ukiyo-e”, “spider-verse”, “shōnen manga”, or “under the red/green/pink aurora borealis”.",
     prompts: [
-      "Red roses and peonies with futuristic quadrants — I love you",
       "White lilies and cherry blossoms in Japanese byobu quadrants — thinking of you",
       "A cluster of dandelions in slanted comic quadrants — wish you were here",
       "Pink peonies and roses in girly x-slice quadrants — my heart is yours",
+      "Red roses and peonies with futuristic quadrants — I love you",
       "A single dandelion under the stars in chaotic aurora quadrants",
       "A single dandelion under the aurora borealis — wish you were here",
       "A cluster of dandelions under the aurora borealis — thinking of you",
@@ -617,20 +617,14 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Spectrum & Quadrants",
-    tip: "Apply any of the 5 camera-locked 4-slice quadrant pipelines — “futuristic quadrants” (4 horizontal laser slices), “Japanese byobu quadrants” (4 vertical gold-trimmed panels), “slanted comic quadrants” (4 slanted comic/anime panels), “girly x-slice quadrants” (4 diagonal champagne-pearl wedges), or “chaotic aurora quadrants” (4 vertical aurora warp slices) — OR use any of their 20 artistic looks solo full-screen: “holographic prism”, “quantum plasma”, “solar singularity”, “cyber glitch”, “sumi-e”, “kintsugi”, “torii vermilion”, “ukiyo-e”, “spider-verse”, “shōnen manga”, “sakuga”, “kirby krackle”, “rose quartz glitter”, “barbiecore”, “fairycore”, “coquette”, “liquid aurora”, “shattered prism”, “light pillar”, or “plasma shockwave”. Press keys 1–4 in quadrant mode to solo any slice!",
+    tip: "Split any 3D flower scene into 4 curated artistic panels — “Japanese byobu quadrants” (Sumi-e / Kintsugi / Torii Vermilion / Ukiyo-e), “slanted comic quadrants” (Spider-Verse / Shōnen Manga / Sakuga Cel / Kirby Krackle), “girly x-slice quadrants” (Rose Quartz Glitter / Barbiecore / Fairycore / Coquette), “futuristic quadrants” (4 horizontal laser slices), or “chaotic aurora quadrants” (4 vertical aurora warp slices) — or use “sumi-e”, “ukiyo-e”, “spider-verse”, or “shōnen manga” full-screen! Press keys 1–4 in quadrant mode to solo any panel.",
     prompts: [
-      "Kintsugi black and gold lacquer roses and peonies",
+      "Two red roses bending into a heart in Japanese byobu quadrants",
+      "Wall-E and Eve dancing by moonlight in slanted comic quadrants",
       "Sumi-e Japanese ink wash white lilies on washi paper",
       "Ukiyo-e indigo and sakura lotuses on a still pond with koi",
       "Spider-Verse CMYK halftone red roses in a meadow",
       "Shōnen manga ink sunflowers with speedlines",
-      "Rose quartz diamond glitter pink peonies",
-      "Fairycore pastel lilac hydrangeas and white roses",
-      "Holographic prism glowing white peony",
-      "Quantum plasma electric cyan dandelion blowing in the wind",
-      "Liquid aurora melt wildflowers in a meadow",
-      "Wall-E and Eve dancing by moonlight in slanted comic quadrants",
-      "Two red roses bending into a heart in Japanese byobu quadrants",
     ],
   },
   {

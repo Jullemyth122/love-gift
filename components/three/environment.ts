@@ -87,6 +87,10 @@ const christmasNight: SkyLook = { ...timeSkies.night, top: "#0c1736", horizon: "
 /** Fine-art dark velvet midnight / obsidian studio backdrop for luminous crystal, prism & bioluminescent portraits. */
 const portraitObsidian: SkyLook = { top: "#010103", horizon: "#030306", bottom: "#010102", glow: "#0d1322", glowDir: [-0.35, 0.72, -0.58], glowSize: 0.12, stars: 0, haze: 0.12 };
 const portraitMidnight: SkyLook = { top: "#040814", horizon: "#0b1428", bottom: "#030610", glow: "#24487e", glowDir: [-0.38, 0.65, -0.64], glowSize: 0.24, stars: 0, haze: 0.20 };
+/** Deep velvet obsidian backdrop for dark-void SceneGraph2_1–2_5 spectrum & quadrant suites so ONLY flowers & stars glow (zero blinding flat neon sky!). */
+const spectrumObsidian: SkyLook = { top: "#010104", horizon: "#020307", bottom: "#010103", glow: "#101628", glowDir: [0.28, 0.45, -0.84], glowSize: 0.08, stars: 0.62, haze: 0.06 };
+const isDarkVoidSpectrum = (spec: FlowerSpec) =>
+  Boolean(spec.spectrum && spec.spectrum !== "sumie" && spec.spectrum !== "manga" && spec.spectrum !== "ukiyoe" && !spec.effects.includes("aurora"));
 /** Blue-hour twilight sky with procedural moody clouds & peach-gold sunset ribbon behind distant mountains (Reference Image 4!). */
 const lanternHillSky: SkyLook = { top: "#243448", horizon: "#788aa0", bottom: "#0c1728", glow: "#ffd6a2", glowDir: [-0.46, 0.085, -0.88], glowSize: 0.72, stars: 0.06, haze: 0.36, clouds: 1 };
 
@@ -97,6 +101,7 @@ const lanternHillSky: SkyLook = { top: "#243448", horizon: "#788aa0", bottom: "#
 export const robotsOutdoors = (spec: FlowerSpec) => !!spec.bare && (spec.sky !== "day" || spec.weather.length > 0 || spec.effects.includes("seeds") || spec.effects.includes("aurora"));
 
 export function skyFor(spec: FlowerSpec): SkyLook {
+  if (isDarkVoidSpectrum(spec) && spec.setting !== "underwater") return spectrumObsidian;
   if (spec.setting === "portrait") {
     return spec.effects.includes("crystaldew") && !spec.effects.includes("prism") ? portraitMidnight : portraitObsidian;
   }
@@ -151,6 +156,7 @@ const natural: Setting[] = ["pond", "meadow", "waterfall", "moonpond", "diorama"
 
 /** The ground: a seamless studio floor for bouquets and vases, grass or snow that fades into haze for outdoor scenes. */
 export function groundFor(spec: FlowerSpec, sky: SkyLook) {
+  if (isDarkVoidSpectrum(spec) && spec.setting !== "underwater") return new THREE.Color("#010205");
   // Robots alone stand on a plain warm stone floor (a lotus they hold doesn't make a pond).
   if (spec.bare && !robotsOutdoors(spec)) return new THREE.Color(spec.sky === "night" ? "#3d4260" : "#b3a596").lerp(new THREE.Color(sky.horizon), 0.15);
   if (spec.setting === "portrait") return new THREE.Color("#020308");
@@ -810,7 +816,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         night: look.night,
       });
       artPass.update({ time, mode: look.art?.mode ?? "none", glass: Boolean(look.art?.glass), glassProgress: look.art?.glassProgress ?? 1, night: look.night });
-      spectrumPass.update({ time, mode: look.spectrum?.mode, soloSlice: look.spectrum?.soloSlice ?? -1, night: look.night });
+      const specMode = look.spectrum?.mode;
+      const specNight = look.night || Boolean(specMode && specMode !== "sumie" && specMode !== "manga" && specMode !== "ukiyoe");
+      spectrumPass.update({ time, mode: specMode, soloSlice: look.spectrum?.soloSlice ?? -1, night: specNight });
       composer.render();
     },
     /** Turns off only heavy GTAO shading if a device genuinely struggles — keeps bokeh, bloom, glints & cinema looks alive! */

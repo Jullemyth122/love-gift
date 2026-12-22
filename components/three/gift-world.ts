@@ -1705,8 +1705,15 @@ export function createGiftWorld(host: HTMLElement, options: {
     const flowersCopy = parts.some(part => part.kind === "flowers") ? current.group.clone() : null;
     options.onPages?.(null);
     holder.position.y = holderY = floor - current.base + (current.floats ? 0.35 : 0);
-    pedestal.visible = hero && current.pedestal;
-    contact.visible = current.floats;
+    const isDarkVoidSpec = Boolean(
+      spec.spectrum &&
+      spec.spectrum !== "sumie" &&
+      spec.spectrum !== "manga" &&
+      spec.spectrum !== "ukiyoe" &&
+      !spec.effects.includes("aurora")
+    );
+    pedestal.visible = hero && current.pedestal && !spec.spectrum;
+    contact.visible = current.floats && !spec.spectrum;
     Object.assign(viewTarget, current.view, { shift: 0 });
     // How tall it stands, measured at full size before anything perches on it.
     const shrunk = holder.scale.x;
@@ -1802,7 +1809,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     keyBase.set(sun.x * 8, Math.max(sun.y, 0.42) * 8, Math.max(sun.z, -0.2) * 8 + 4);
     // In the studio: its own wall and floor color, the haze the same, and a soft key from the upper left.
     const inStudio = !!current.studio;
-    studioSet.visible = fill.visible = inStudio; ground.visible = !inStudio && spec.setting !== "portrait";
+    studioSet.visible = fill.visible = inStudio; ground.visible = !inStudio && spec.setting !== "portrait" && !(spec.spectrum && current.floats);
     fill.color.set("#fff8f2"); fill.intensity = 0.95;
     // The painted field: the sun or moon is behind them, so a soft light from the viewer's side keeps their faces (and
     // the meadow at their feet) lit, gentle by day and moonlit blue by night, never dark silhouettes.
