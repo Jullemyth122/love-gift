@@ -75,8 +75,13 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its seven video highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “under the aurora”, “fluorescent green flowers”, “on the beach with ocean waves and coastal rocks”, “crystal dew”, “two [flowers] bending into a heart”, “a single [flower] blowing in the wind”, “dark moody editorial”, or “mesh toon”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “under the red/green/pink aurora borealis”, “a single dandelion or cluster of dandelions with snowflakes”, “fluorescent green flowers”, “on the beach with ocean waves and coastal rocks”, “crystal dew”, “two [flowers] bending into a heart”, “a single [flower] blowing in the wind”, “dark moody editorial”, or “mesh toon”.",
     prompts: [
+      "A single dandelion under the aurora borealis — wish you were here",
+      "A cluster of dandelions under the aurora borealis — thinking of you",
+      "A group of dandelions with snowflakes under the red aurora borealis",
+      "A single dandelion blowing in the wind with snowflakes under the green aurora borealis",
+      "A field of dandelions with snowflakes under the aurora borealis",
       "Fluorescent green roses and wildflowers in a meadow under the aurora borealis — thinking of you",
       "Red roses and peonies in a meadow under the northern lights with snow-dusted mountains — I love you",
       "Red roses and peonies on the beach at sunset with ocean waves and coastal rocks — I love you",
@@ -165,8 +170,13 @@ export const sampleGroups: SampleGroup[] = [
   },
   {
     title: "Aurora & Northern Lights",
-    tip: "Add “under the aurora”, “aurora borealis”, or “northern lights” to any flower field, single stem, heart-bending flowers, pond, beach, bouquet, or WALL-E & EVE! Volumetric dancing sky curtains, snow-dusted arctic peaks, and mirrored aurora lake adapt their palette to match your flowers — try “fluorescent green” for electric emerald blooms.",
+    tip: "Add “under the aurora”, “aurora borealis”, or “northern lights” — in any color (“red aurora borealis”, “green aurora borealis”, “pink aurora”, “blue aurora”) — to any single dandelion, cluster or group of dandelions, flower field, heart-bending flowers, pond, beach, bouquet, or WALL-E & EVE! Add “with snowflakes” for falling winter snow, or “fluorescent green” for glowing emerald blooms.",
     prompts: [
+      "A single dandelion under the aurora borealis with flying dandelion feathers",
+      "A cluster of dandelions with snowflakes under the green aurora borealis",
+      "A group of dandelions under the red aurora borealis",
+      "A single dandelion under the pink aurora borealis with fireflies",
+      "A field of dandelions blowing in the wind with snowflakes under the red aurora borealis",
       "A field of fluorescent green wildflowers under the aurora borealis",
       "Red roses in a meadow under the northern lights",
       "Bioluminescent blue lotuses on a still pond under the aurora",
@@ -369,8 +379,13 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Dandelions & wishes",
-    tip: "Ask for dandelions as a single stem, a bouquet, in a vase, or an endless field of all dandelions only. Add “with flying dandelions” or “with dandelion feathers” to send glowing feather-by-feather parachutes drifting across dawn, sunset, moonlit nights, bouquets, meadows, or around WALL-E and EVE.",
+    tip: "Ask for a single dandelion, a cluster or group of dandelions (white blowballs, golden blooms, buds & jagged leaves), a bouquet, a glass vase, or an endless field of dandelions. Combine freely with “blowing in the wind”, “with snowflakes”, or “under the green/red/pink/blue aurora borealis” to send glowing seed parachutes drifting across dawn, sunset, moonlit nights, or arctic snow.",
     prompts: [
+      "A single dandelion with snowflakes under the aurora borealis",
+      "A cluster of dandelions in a sunny meadow with butterflies",
+      "A group of dandelions blowing in the wind at sunset",
+      "A cluster of dandelions by moonlight with fireflies",
+      "A group of dandelions with snowflakes under the blue aurora borealis",
       "A single dandelion at sunset",
       "A single dandelion blowing in the wind",
       "A single dandelion by moonlight under the stars",

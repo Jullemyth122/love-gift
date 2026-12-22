@@ -2488,47 +2488,29 @@ function singleDandelion(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangemen
   const snowy = spec.weather.includes("snow");
   const blowing = night || spec.effects.includes("seeds");
 
-  // Smooth seamless meadow bed (skipped in snow so the dandelion stands directly in crisp winter snowdrifts!)
-  const R = 1.9;
-  const knollX = night && !snowy ? 0.36 : 0;
-  const knollRise = night && !snowy ? 0.22 : 0;
-  const heightAt = (x: number, z: number) => {
-    if (!knollRise) return 0;
-    const dx = x - knollX, dz = z - -0.06;
-    const r2 = (dx * dx + dz * dz) / (R * R);
-    return knollRise * Math.pow(Math.max(0, 1 - r2), 1.85);
-  };
+  // Seamless ground integration: openField already covers the rolling meadow (clear: 0) with 46,000 grass blades,
+  // so avoid adding a circular ground disc or wide grass ring that creates an artificial circular seam!
+  // Only tuck a delicate irregular tuft of short grass right around the root collar in non-snow meadows.
+  const heightAt = (_x: number, _z: number) => 0;
   if (!snowy) {
-    const groundGeo = new THREE.CircleGeometry(R, 48, 0, Math.PI * 2).rotateX(-Math.PI / 2);
-    const gp = groundGeo.attributes.position;
-    for (let i = 0; i < gp.count; i++) gp.setY(i, heightAt(gp.getX(i), gp.getZ(i)));
-    groundGeo.computeVertexNormals();
-    const ground = new THREE.Mesh(groundGeo, kit.ground);
-    if (!knollRise) ground.position.y = -0.045;
-    ground.receiveShadow = true;
-    ground.userData.noFrame = true;
-    group.add(ground);
-
-    // Softly feathered foreground hero grass blending seamlessly into openField's 46,000 rolling blades (zero circular island!)
     const blade = kit.geometry("meadow:blade", meadowBlade);
-    const bladeCount = dense ? 1500 : 750;
+    const bladeCount = dense ? 140 : 80;
     const grass = new THREE.InstancedMesh(blade, kit.blade, bladeCount);
     grass.userData.noFrame = true;
     grass.userData.noAO = true;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
     const gTint = new THREE.Color();
     for (let i = 0; i < bladeCount; i++) {
-      const a = rnd() * Math.PI * 2, frac = Math.pow(rnd(), 0.72), d = frac * 2.4;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      at.set(x, heightAt(x, z) - 0.012, z);
+      const a = rnd() * Math.PI * 2, frac = Math.pow(rnd(), 0.58), d = 0.06 + frac * 0.62;
+      const x = (night ? 0.36 : 0) + Math.cos(a) * d, z = Math.sin(a) * d;
+      at.set(x, -0.014, z);
       const leanWind = blowing ? -0.1 : 0;
       q.setFromEuler(e.set((rnd() - 0.5) * 0.34, rnd() * Math.PI * 2, leanWind + (rnd() - 0.5) * 0.32));
-      const frontBoost = z > 0.25 ? 1.16 : 1.0;
-      const h = (0.68 + rnd() * 0.88) * frontBoost * (1 - 0.24 * frac);
-      sc.set(0.84 + rnd() * 0.26, h, 0.84 + rnd() * 0.26);
+      const h = (0.48 + rnd() * 0.58) * (1 - 0.42 * frac);
+      sc.set(0.76 + rnd() * 0.22, h, 0.76 + rnd() * 0.22);
       grass.setMatrixAt(i, m.compose(at, q, sc));
-      const shade = 0.78 + rnd() * 0.34;
-      grass.setColorAt(i, gTint.setRGB(shade * 0.96, shade, shade * 0.9));
+      const shade = 0.74 + rnd() * 0.26;
+      grass.setColorAt(i, gTint.setRGB(shade * 0.94, shade, shade * 0.88));
     }
     group.add(grass);
   }
