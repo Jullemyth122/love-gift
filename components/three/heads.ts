@@ -1,8 +1,9 @@
 // Flower heads for every kind the prompt reader knows, plus the textures their settings need.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { FlowerForm, FlowerKind } from "@/lib/flower-spec";
-import { leafletGeometry, paint, PEONY_HEART, peonyHeadGeometry, petalGeometry, random, roseHeadGeometry } from "./flora";
+import type { FlowerForm, FlowerKind, Sky, Tone } from "@/lib/flower-spec";
+import { leafletGeometry, paint, PEONY_HEART, peonyHeadGeometry, petalGeometry, random, roseHeadGeometry, softDisc } from "./flora";
+import { dandelionHead } from "./dandelion";
 
 /* ---------- Textures ---------- */
 
@@ -98,7 +99,8 @@ export function heartSprite(color: string) {
 
 /* ---------- Heads ---------- */
 
-export type HeadPart = "petal" | "green" | "stem" | "bark" | "pod" | "stamen" | "anther" | "disc" | "center";
+export type HeadPart = "petal" | "green" | "stem" | "bark" | "pod" | "stamen" | "anther" | "disc" | "center"
+  | "dandelionCore" | "achene" | "beak" | "pappusRays" | "pappus";
 export type FlowerHead = { part: HeadPart; geometry: THREE.BufferGeometry }[];
 
 /** Brings parts to one attribute layout so they can be merged into a single draw call. */
@@ -224,13 +226,13 @@ function filaments(count: number, from: number, length: number, spread: number, 
  */
 export function stemWeight(kind: FlowerKind, form?: FlowerForm) {
   if (form) return ({ blossom: 0.45, twig: 0.5, spike: 0.6, orchid: 0.5, poppy: 0.55, carnation: 0.6, daffodil: 0.65, hibiscus: 0.75, dahlia: 0.85, hydrangea: 0.9,
-    phalaenopsis: 0.5, protea: 0.95, wisteria: 0.5, gypsophila: 0.35, iris: 0.65 } as Record<FlowerForm, number>)[form];
+    phalaenopsis: 0.5, protea: 0.95, wisteria: 0.5, gypsophila: 0.35, iris: 0.65, dandelion: 0.44, spiderlily: 0.54 } as Record<FlowerForm, number>)[form];
   return ({ rose: 0.85, peony: 0.95, tulip: 0.8, lotus: 1, sunflower: 1.15, daisy: 0.6, lily: 0.8 } as Record<FlowerKind, number>)[kind];
 }
 
 /** How big each form sits beside the kind whose stem it borrows. */
 export const formScale: Record<FlowerForm, number> = { hydrangea: 1.2, carnation: 0.95, dahlia: 1.05, orchid: 1, blossom: 0.95, poppy: 1, hibiscus: 1.05, daffodil: 0.9, spike: 1, twig: 1,
-  phalaenopsis: 0.82, protea: 1.15, wisteria: 1, gypsophila: 1, iris: 1 };
+  phalaenopsis: 0.82, protea: 1.15, wisteria: 1, gypsophila: 1, iris: 1, dandelion: 0.95, spiderlily: 1.22 };
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -564,6 +566,96 @@ function formHead(form: FlowerForm, variant: number, seed: number): FlowerHead {
         trumpet,
       ]) }];
     }
+    case "dandelion":
+      return dandelionHead(variant, seed);
+    case "spiderlily": {
+      // Iconic Lycoris radiata (Spider Lily / Higanbana): an umbel crown of 6 radiating florets, each with 6 long,
+      // slender, dramatically recurved & ruffled ribbon tepals plus a sweeping ethereal halo of 36 upward-curling
+      // filamentous stamens tipped with tiny glowing anthers!
+      const petals: THREE.BufferGeometry[] = [];
+      const stamens: THREE.BufferGeometry[] = [];
+      const anthers: THREE.BufferGeometry[] = [];
+      const florets = 6;
+      const q = new THREE.Quaternion();
+      const dir = new THREE.Vector3();
+      // 6 radial florets splayed in a lush rosette crown so the signature 6-petal curved ribbon pinwheels read crisply!
+      for (let f = 0; f < florets; f++) {
+        const az = (f / florets) * Math.PI * 2 + (rnd() - 0.5) * 0.12;
+        const elev = 0.56 + (f % 2) * 0.20 + (rnd() - 0.5) * 0.06;
+        dir.set(Math.sin(elev) * Math.sin(az), Math.cos(elev), Math.sin(elev) * Math.cos(az)).normalize();
+        q.setFromUnitVectors(UP, dir);
+        const origin = dir.clone().multiplyScalar(0.062);
+        origin.y += 0.02;
+
+        // 6 bold, undulating, dramatically recurved ribbon tepals (crisp Lycoris silhouette matching Reference Image 3!)
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + (k % 2) * 0.10 + (rnd() - 0.5) * 0.09;
+          const p = petalGeometry({
+            width: 0.092 + (k % 2) * 0.016,
+            length: 0.37 + (rnd() - 0.5) * 0.05,
+            cup: 0.14,
+            curl: -0.05,
+            reflex: 0.84 + (rnd() - 0.5) * 0.12,
+            roll: 0.28,
+            seed: rnd() * 20,
+            shade: k % 2 ? 0.88 : 1.0,
+            tip: 0.86,
+            baseWidth: 0.24,
+            ripple: 0.115,
+            twist: (rnd() - 0.5) * 0.48,
+            frill: 0.042,
+          }, 8, 16);
+          p.rotateX(1.16 + (k % 2) * 0.14 + (rnd() - 0.5) * 0.08);
+          p.translate(0, 0.01, 0.02);
+          p.rotateY(a);
+          p.applyQuaternion(q);
+          p.translate(origin.x, origin.y, origin.z);
+          petals.push(p);
+        }
+
+        // 6 graceful crescent-arched stamens flaring WIDE outward first, then curling elegantly up into luminous tips!
+        for (let s = 0; s < 6; s++) {
+          const sa = (s / 6) * Math.PI * 2 + 0.26 + (rnd() - 0.5) * 0.18;
+          const reach = 0.36 + rnd() * 0.12;
+          const len = 0.32 + rnd() * 0.10;
+          const c0 = new THREE.Vector3(Math.sin(sa) * 0.016, 0.01, Math.cos(sa) * 0.016);
+          const c1 = new THREE.Vector3(Math.sin(sa) * (reach * 0.55), len * 0.24, Math.cos(sa) * (reach * 0.55));
+          const c2 = new THREE.Vector3(Math.sin(sa) * (reach * 1.10), len * 0.58, Math.cos(sa) * (reach * 1.10));
+          const c3 = new THREE.Vector3(Math.sin(sa) * (reach * 1.04), len * 1.02, Math.cos(sa) * (reach * 1.04));
+          for (const pt of [c0, c1, c2, c3]) {
+            pt.applyQuaternion(q).add(origin);
+          }
+          // Gentle synchronized crescent upturn (keeps tips gracefully inside frame like Reference Image 3!)
+          c2.y += 0.05;
+          c3.y += 0.14 + rnd() * 0.05;
+          const curve = new THREE.CubicBezierCurve3(c0, c1, c2, c3);
+          stamens.push(new THREE.TubeGeometry(curve, 14, 0.0046, 4, false));
+          const anth = new THREE.CapsuleGeometry(0.0085, 0.018, 3, 5);
+          anth.rotateZ(Math.PI * 0.38);
+          anth.rotateY(sa);
+          anth.translate(c3.x, c3.y, c3.z);
+          anthers.push(anth);
+        }
+      }
+      // Hero center facing starburst floret so the front rosette reads immediately like Reference Image 3!
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + 0.24;
+        const p = petalGeometry({
+          width: 0.098, length: 0.39, cup: 0.16, curl: -0.04, reflex: 0.72, roll: 0.26,
+          seed: rnd() * 20, shade: 1.0, tip: 0.86, baseWidth: 0.24, ripple: 0.105, twist: (rnd() - 0.5) * 0.38, frill: 0.038,
+        }, 8, 16);
+        p.rotateX(1.06 + (k % 2) * 0.12);
+        p.translate(0, 0.06, 0.018);
+        p.rotateY(a);
+        petals.push(p);
+      }
+      return [
+        { part: "petal", geometry: unify(petals) },
+        { part: "stamen", geometry: unify(stamens) },
+        { part: "anther", geometry: unify(anthers) },
+        { part: "green", geometry: unify([new THREE.SphereGeometry(0.046, 12, 8).scale(1, 0.8, 1).translate(0, 0.01, 0), sepals(4, 0.14, 0.025)]) },
+      ];
+    }
   }
 }
 
@@ -572,6 +664,9 @@ function formHead(form: FlowerForm, variant: number, seed: number): FlowerHead {
  * hanging. It sits outside the usual variants, which stay as they are for bouquets (seen from above, they look right).
  */
 export const HERO_ROSE = 9; // a peony's single stem shows its open bloom by the same number
+
+/** Plump, rounded goblet tulip bowl for the lantern-lit twilight hillside (Reference Image 4!). */
+export const LANTERN_TULIP = 7;
 
 /** A flowering branch's blossoms as they float on a pond: fallen, face-up, with no twig (plumeria, sakura, kalachuchi). */
 export const FLOATING_BLOSSOMS = 8;
@@ -605,6 +700,32 @@ export function flowerHead(kind: FlowerKind, variant: number, seed: number, form
       }
       return [{ part: "petal", geometry: peonyHeadGeometry(0.4 + variant * 0.5, seed) }, { part: "green", geometry: sepals(5, 0.22, 0.04) }];
     case "tulip": {
+      if (variant === LANTERN_TULIP) {
+        // Plump, rounded, slightly-open goblet tulip cup (Reference Image 4!) so warm fairy-bulb glow shines out of the bowl!
+        return [
+          { part: "petal", geometry: unify(ring(6, k => {
+            const inner = k % 2 === 0;
+            const p = petalGeometry({
+              width: inner ? 0.46 : 0.49,
+              length: inner ? 0.42 : 0.44,
+              cup: 0.145,
+              curl: 0.22,
+              reflex: 0.04,
+              roll: 0.03,
+              seed: rnd() * 10,
+              shade: inner ? 0.88 : 1.0,
+              tip: 0.14,
+              baseWidth: 0.42,
+              ripple: 0.012,
+            }, 12, 14);
+            p.rotateX(inner ? 0.34 : 0.46);
+            p.translate(0, -0.01, inner ? 0.042 : 0.072);
+            p.rotateY((k * Math.PI) / 3 + (inner ? 0 : 0.05));
+            return p;
+          })) },
+          { part: "green", geometry: new THREE.SphereGeometry(0.052, 10, 8).scale(1, 0.72, 1) },
+        ];
+      }
       const open = variant * 0.5;
       return [
         { part: "petal", geometry: unify(ring(6, k => {
@@ -669,21 +790,46 @@ export function flowerHead(kind: FlowerKind, variant: number, seed: number, form
         { part: "center", geometry: domedDisc(0.075, 0.04) },
         { part: "green", geometry: new THREE.CylinderGeometry(0.07, 0.03, 0.05, 16).translate(0, -0.02, 0) },
       ];
-    case "lily":
+    case "lily": {
+      const heroLily = variant === HERO_ROSE;
       return [
         { part: "petal", geometry: unify(ring(6, k => {
-          const p = petalGeometry({ width: 0.26, length: 0.66, cup: 0.3, curl: 0, reflex: 0.5 + 0.1 * variant, roll: 0.12, seed: rnd() * 10, shade: k % 2 ? 0.92 : 1, tip: 1, baseWidth: 0.2, ripple: 0.02 });
-          p.rotateX(0.5 + (k % 2) * 0.08); p.translate(0, 0, 0.03); p.rotateY((k * Math.PI) / 3 + (k % 2) * 0.1);
+          const inner = k % 2 === 1;
+          const p = petalGeometry({
+            width: heroLily ? (inner ? 0.48 : 0.41) : 0.26,
+            length: heroLily ? (inner ? 0.90 : 0.86) : 0.66,
+            cup: heroLily ? 0.28 : 0.3,
+            curl: 0,
+            reflex: heroLily ? (inner ? 0.56 : 0.72) : 0.5 + 0.1 * variant,
+            roll: heroLily ? 0.20 : 0.12,
+            seed: rnd() * 10,
+            shade: inner ? 0.96 : 1,
+            tip: 0.92,
+            baseWidth: heroLily ? 0.24 : 0.18,
+            ripple: heroLily ? 0.055 : 0.024,
+            twist: heroLily ? (k % 2 ? 0.16 : -0.14) : 0,
+            frill: heroLily ? 0.022 : 0,
+          }, heroLily ? 18 : 12, heroLily ? 22 : 16);
+          p.rotateX((heroLily ? 0.78 : 0.5) + (k % 2) * 0.12);
+          p.translate(0, 0, 0.024);
+          p.rotateY((k * Math.PI) / 3 + (k % 2) * 0.06);
           return p;
         })) },
-        { part: "stamen", geometry: unify([filaments(6, 0.02, 0.42, 0.16, 0.006, seed), new THREE.CylinderGeometry(0.008, 0.01, 0.46, 6).translate(0, 0.23, 0)]) },
+        { part: "stamen", geometry: unify([
+          filaments(6, 0.022, heroLily ? 0.52 : 0.42, heroLily ? 0.22 : 0.16, 0.0065, seed, 8, 5),
+          new THREE.CylinderGeometry(0.0085, 0.012, heroLily ? 0.62 : 0.46, 7).translate(0, heroLily ? 0.31 : 0.23, 0),
+          new THREE.SphereGeometry(0.022, 10, 8).scale(1.05, 1.55, 1.05).translate(0, heroLily ? 0.64 : 0.47, 0),
+        ]) },
         { part: "anther", geometry: unify(ring(6, k => {
           const a = (k / 6) * Math.PI * 2;
-          return new THREE.CapsuleGeometry(0.014, 0.05, 4, 8).rotateZ(Math.PI / 2).rotateY(a).translate(Math.sin(a) * 0.18, 0.43, Math.cos(a) * 0.18);
+          const r = heroLily ? 0.23 : 0.18;
+          const h = heroLily ? 0.53 : 0.43;
+          return new THREE.CapsuleGeometry(0.016, 0.062, 4, 8).rotateZ(Math.PI / 2).rotateY(a).translate(Math.sin(a) * r, h, Math.cos(a) * r);
         })) },
       ];
+    }
     default:
-      if (variant === HERO_ROSE) return [{ part: "petal", geometry: roseHeadGeometry(0.62, seed, false, 0.92) }, { part: "green", geometry: sepals(5, 0.2, 0.03) }];
+      if (variant === HERO_ROSE) return [{ part: "petal", geometry: roseHeadGeometry(0.72, seed, false, 0.96, 42) }, { part: "green", geometry: sepals(5, 0.2, 0.03) }];
       return [{ part: "petal", geometry: roseHeadGeometry([0.45, 0.72, 0.95][variant] ?? 0.72, seed) }, { part: "green", geometry: sepals(5, 0.2, 0.03) }];
   }
 }
@@ -691,4 +837,385 @@ export function flowerHead(kind: FlowerKind, variant: number, seed: number, form
 /** Long, arching strap leaf (tulips, lilies) or a broad leaf (sunflowers). */
 export function strapLeafGeometry(broad = false) {
   return broad ? leafletGeometry(0.62, 0.42, 0.2, 0.25) : leafletGeometry(0.95, 0.16, 0.5, 0.45);
+}
+
+type ExtractedPetal = {
+  geometry: THREE.BufferGeometry;
+  anchor: THREE.Vector3;
+  centroid: THREE.Vector3;
+  outDir: THREE.Vector3;
+  radialDist: number;
+};
+
+/**
+ * Splits a flower head's merged `"petal"` BufferGeometry back into every individual real 3D petal mesh
+ * (100% original curvature, UVs, normals, and vertex shading), recentered around each petal's true botanical claw!
+ */
+function splitRealPetals(geo: THREE.BufferGeometry): ExtractedPetal[] {
+  const posAttr = geo.attributes.position;
+  const nrmAttr = geo.attributes.normal;
+  const uvAttr = geo.attributes.uv;
+  const colAttr = geo.attributes.color;
+  if (!posAttr) return [];
+
+  const idxAttr = geo.index;
+  const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+  if (triCount <= 0) return [];
+
+  // Build union-find over triangles: topological index connectivity when indexed (roses, peonies),
+  // exact (position + UV) vertex hashing when non-indexed (hibiscus/gumamela, tulips, sunflowers, lilies, daisies…).
+  const parent = new Int32Array(triCount);
+  for (let i = 0; i < triCount; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  };
+  const unite = (a: number, b: number) => {
+    const ra = find(a), rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+
+  if (idxAttr) {
+    const vertOwner = new Int32Array(posAttr.count).fill(-1);
+    for (let t = 0; t < triCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const vi = idxAttr.getX(t * 3 + k);
+        if (vertOwner[vi] === -1) vertOwner[vi] = t;
+        else unite(t, vertOwner[vi]);
+      }
+    }
+  } else {
+    const keyOwner = new Map<string, number>();
+    for (let t = 0; t < triCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const vi = t * 3 + k;
+        const qx = Math.round(posAttr.getX(vi) * 10000);
+        const qy = Math.round(posAttr.getY(vi) * 10000);
+        const qz = Math.round(posAttr.getZ(vi) * 10000);
+        const qu = uvAttr ? Math.round(uvAttr.getX(vi) * 1000) : 0;
+        const qv = uvAttr ? Math.round(uvAttr.getY(vi) * 1000) : 0;
+        const key = `${qx},${qy},${qz}|${qu},${qv}`;
+        const prev = keyOwner.get(key);
+        if (prev === undefined) keyOwner.set(key, t);
+        else unite(t, prev);
+      }
+    }
+  }
+
+  const groups = new Map<number, number[]>();
+  for (let t = 0; t < triCount; t++) {
+    const r = find(t);
+    let list = groups.get(r);
+    if (!list) { list = []; groups.set(r, list); }
+    list.push(t);
+  }
+
+  const centerRef = new THREE.Vector3(0, 0.04, 0);
+  const vTmp = new THREE.Vector3();
+  const petals: ExtractedPetal[] = [];
+
+  for (const tris of groups.values()) {
+    const vertCount = tris.length * 3;
+    const pos = new Float32Array(vertCount * 3);
+    const nrm = nrmAttr ? new Float32Array(vertCount * 3) : null;
+    const uv = uvAttr ? new Float32Array(vertCount * 2) : null;
+    const col = colAttr ? new Float32Array(vertCount * 3) : null;
+
+    const centroid = new THREE.Vector3();
+    const anchor = new THREE.Vector3();
+    let bestAnchorDist = Infinity;
+
+    let outI = 0;
+    for (const t of tris) {
+      for (let k = 0; k < 3; k++) {
+        const vi = idxAttr ? idxAttr.getX(t * 3 + k) : t * 3 + k;
+        const x = posAttr.getX(vi), y = posAttr.getY(vi), z = posAttr.getZ(vi);
+        pos[outI * 3] = x; pos[outI * 3 + 1] = y; pos[outI * 3 + 2] = z;
+        centroid.x += x; centroid.y += y; centroid.z += z;
+        const d2 = (x - centerRef.x) ** 2 + (y - centerRef.y) ** 2 + (z - centerRef.z) ** 2;
+        if (d2 < bestAnchorDist) { bestAnchorDist = d2; anchor.set(x, y, z); }
+        if (nrm && nrmAttr) { nrm[outI * 3] = nrmAttr.getX(vi); nrm[outI * 3 + 1] = nrmAttr.getY(vi); nrm[outI * 3 + 2] = nrmAttr.getZ(vi); }
+        if (uv && uvAttr) { uv[outI * 2] = uvAttr.getX(vi); uv[outI * 2 + 1] = uvAttr.getY(vi); }
+        if (col && colAttr) { col[outI * 3] = colAttr.getX(vi); col[outI * 3 + 1] = colAttr.getY(vi); col[outI * 3 + 2] = colAttr.getZ(vi); }
+        outI++;
+      }
+    }
+
+    centroid.multiplyScalar(1 / Math.max(1, vertCount));
+    // Recenter vertices around the petal's exact botanical attachment claw so position=anchor restores the exact original bloom!
+    for (let i = 0; i < vertCount; i++) {
+      pos[i * 3] -= anchor.x;
+      pos[i * 3 + 1] -= anchor.y;
+      pos[i * 3 + 2] -= anchor.z;
+    }
+
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    if (nrm) pg.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    else pg.computeVertexNormals();
+    if (uv) pg.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    if (col) pg.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+
+    const outDir = vTmp.copy(centroid).sub(centerRef);
+    const radialDist = Math.hypot(centroid.x, centroid.z);
+    if (outDir.lengthSq() < 1e-6) outDir.set(0, 1, 0);
+    else outDir.normalize();
+
+    petals.push({ geometry: pg, anchor, centroid, outDir: outDir.clone(), radialDist });
+  }
+
+  return petals;
+}
+
+/**
+ * Builds a LIVE, physically shedding 3D flower head for ANY species (rose, gumamela/hibiscus, tulip, peony,
+ * sunflower, lily, daisy, poppy, lotus, iris, orchid, etc.):
+ * - Extracts the flower's OWN real full-sized 3D petals directly from `flowerHead()` (ZERO fake separate small petals!).
+ * - Real outer windward petals visibly tremble on the bloom, hinge open from their real claw, physically DETACH off
+ *   the flower (leaving real visible empty gaps & exposing the inner petals / golden stamens / seed disc!), sail away
+ *   at exact 1:1 full size in continuous overlapping wind waves, and smoothly unfurl back once off-screen!
+ */
+export function makeLiveSheddingFlowerHead(options: {
+  kind: FlowerKind;
+  form?: FlowerForm;
+  variant: number;
+  seed: number;
+  tone: Tone;
+  sky: Sky;
+  petalMaterial: THREE.Material;
+  partMaterial: (part: Exclude<HeadPart, "petal" | "pappusRays" | "pappus">) => THREE.Material;
+  direction?: 1 | -1;
+}) {
+  const { kind, form, variant, seed, tone, sky, petalMaterial, partMaterial, direction = -1 } = options;
+  const rnd = random(seed + 701);
+  const group = new THREE.Group();
+  group.userData.kind = kind;
+
+  const headParts = flowerHead(kind, variant, seed, form);
+  const extracted: ExtractedPetal[] = [];
+  for (const { part, geometry } of headParts) {
+    if (part === "petal") {
+      extracted.push(...splitRealPetals(geometry));
+      geometry.dispose();
+    } else if (part !== "pappusRays" && part !== "pappus") {
+      const mesh = new THREE.Mesh(geometry, partMaterial(part));
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  }
+
+  // Coherent 3D wind vector sweeping diagonally upward & across into the golden-hour sunbeams.
+  const windDir = new THREE.Vector3(direction * 0.85, 0.42, 0.14).normalize();
+
+  type LivePetalMesh = {
+    mesh: THREE.Mesh;
+    anchor: THREE.Vector3;
+    peelDir: THREE.Vector3;
+    hingeAxis: THREE.Vector3;
+    sheds: boolean;
+    tDetach: number;
+    speed: number;
+    buoyancy: number;
+    ribbonY: number;
+    ribbonZ: number;
+    flutterFreq: number;
+    spinRate: number;
+    ph: number;
+  };
+
+  const N = extracted.length;
+  // Choose outer windward REAL petals to peel (keeping inner heart/bud petals anchored so the bloom never looks stripped bare!).
+  const byOuter = extracted.map((_, i) => i).sort((a, b) => extracted[b].radialDist - extracted[a].radialDist);
+  const outerPoolSize = N >= 14 ? Math.ceil(N * 0.56) : N;
+  const outerPool = byOuter.slice(0, outerPoolSize);
+  // Sort the outer pool by physical wind exposure so the windward flank peels first!
+  outerPool.sort((a, b) => {
+    const ea = extracted[a].outDir.dot(windDir) + extracted[a].outDir.y * 0.25;
+    const eb = extracted[b].outDir.dot(windDir) + extracted[b].outDir.y * 0.25;
+    return eb - ea;
+  });
+
+  // Multi-whorl blooms shed ~46% of their real outer petals in continuous waves; 4-6 petal flowers (gumamela, tulip, lily)
+  // shed 2-3 real full-sized petals in gentle staggered turns so 1-2 fly at a time while the rest stay lushly attached!
+  const shedCount = N >= 14 ? Math.min(outerPool.length, Math.max(6, Math.round(N * 0.44))) : Math.min(N, Math.max(2, Math.round(N * 0.55)));
+  const shedRank = new Map<number, number>();
+  for (let r = 0; r < shedCount; r++) shedRank.set(outerPool[r], r);
+
+  const CYCLE_DUR = N < 10 ? 12.6 : 11.4;
+  const WAVE_COUNT = N < 10 ? Math.max(2, shedCount) : 3;
+  const WAVE_GAP = CYCLE_DUR / WAVE_COUNT;
+  const FLY_DUR = 5.4;
+  const PRE_WINDOW = 0.62;
+  const REGROW_START = FLY_DUR + 0.4;
+  const REGROW_DUR = 1.65;
+  const DRAG_TAU = 0.72;
+
+  const livePetals: LivePetalMesh[] = [];
+  for (let i = 0; i < N; i++) {
+    const p = extracted[i];
+    const mesh = new THREE.Mesh(p.geometry, petalMaterial);
+    mesh.position.copy(p.anchor);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.noFrame = true;
+    group.add(mesh);
+
+    const rank = shedRank.get(i);
+    const sheds = rank !== undefined;
+    const wave = sheds ? rank % WAVE_COUNT : 0;
+    const perWave = Math.max(1, Math.ceil(shedCount / WAVE_COUNT));
+    const posInWave = sheds ? Math.floor(rank / WAVE_COUNT) / Math.max(1, perWave - 1) : 0;
+    const micro = (rnd() - 0.5) * 0.18;
+    const tDetach = sheds
+      ? ((wave * WAVE_GAP + posInWave * Math.min(2.6, WAVE_GAP * 0.72) + micro) % CYCLE_DUR + CYCLE_DUR) % CYCLE_DUR
+      : 99;
+
+    const peelDir = p.outDir.clone().lerp(windDir, 0.58).normalize();
+    // Hinge axis perpendicular to petal outward direction & UP so pre-release curls the petal cleanly outward from its claw!
+    const hingeAxis = new THREE.Vector3().crossVectors(UP, p.outDir);
+    if (hingeAxis.lengthSq() < 1e-4) hingeAxis.set(1, 0, 0);
+    else hingeAxis.normalize();
+
+    livePetals.push({
+      mesh,
+      anchor: p.anchor,
+      peelDir,
+      hingeAxis,
+      sheds,
+      tDetach,
+      speed: 0.86 + rnd() * 0.26,
+      buoyancy: 0.14 + rnd() * 0.34,
+      ribbonY: (rnd() - 0.42) * 0.48,
+      ribbonZ: (rnd() - 0.5) * 0.85,
+      flutterFreq: 1.85 + rnd() * 0.95,
+      spinRate: (rnd() > 0.5 ? 1 : -1) * (0.48 + rnd() * 0.72),
+      ph: rnd() * Math.PI * 2,
+    });
+  }
+
+  // Subtle backlit pollen/nectar dust shimmer drifting strictly along the same coherent wind stream.
+  const night = sky === "night", sunset = sky === "sunset";
+  const moteCount = 24;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteSeeds = Array.from({ length: moteCount }, () => [rnd(), rnd() - 0.5, rnd() - 0.5, rnd() * Math.PI * 2, 0.55 + rnd() * 0.45]);
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
+  const moteSprite = softDisc("rgba(255,255,255,1)", "rgba(255,255,255,0)");
+  const rimCol = new THREE.Color(tone.edge).lerp(new THREE.Color(night ? "#d4c4ff" : sunset ? "#ffd99c" : "#fff9e6"), 0.52);
+  const moteMat = new THREE.PointsMaterial({
+    map: moteSprite,
+    size: night ? 0.085 : sunset ? 0.072 : 0.058,
+    transparent: true,
+    opacity: night ? 0.68 : sunset ? 0.42 : 0.28,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    color: rimCol.multiplyScalar(night ? 1.45 : 1.15),
+  });
+  const motes = new THREE.Points(moteGeo, moteMat);
+  motes.frustumCulled = false;
+  motes.userData.noAO = true;
+  motes.userData.noFrame = true;
+  group.add(motes);
+
+  const gustStrengthAt = (t: number) => 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * ((Math.PI * 2) / WAVE_GAP) - 0.45));
+  const qHinge = new THREE.Quaternion(), qFly = new THREE.Quaternion(), eTmp = new THREE.Euler(), detachPos = new THREE.Vector3();
+
+  const update = (t: number) => {
+    const cycleT = ((t + 2.2) % CYCLE_DUR + CYCLE_DUR) % CYCLE_DUR;
+    const gust = gustStrengthAt(t);
+
+    for (let i = 0; i < livePetals.length; i++) {
+      const s = livePetals[i];
+      if (!s.sheds) {
+        // Anchored inner petals breathe and quiver subtly in the wind.
+        const trem = (0.014 + 0.024 * gust) * Math.sin(t * 2.3 + s.ph);
+        s.mesh.visible = true;
+        s.mesh.position.copy(s.anchor);
+        s.mesh.quaternion.setFromAxisAngle(s.hingeAxis, trem);
+        s.mesh.scale.setScalar(1);
+        continue;
+      }
+
+      const localAge = ((cycleT - s.tDetach) % CYCLE_DUR + CYCLE_DUR) % CYCLE_DUR;
+
+      if (localAge < FLY_DUR) {
+        // Detached REAL full-sized petal soaring smoothly off its exact botanical socket!
+        const age = localAge;
+        const sDrag = age - DRAG_TAU * (1 - Math.exp(-age / DRAG_TAU));
+        const along = sDrag * s.speed;
+        const spreadRamp = THREE.MathUtils.smoothstep(age, 0, 1.7);
+
+        const wave1 = Math.sin(t * 1.02 - along * 1.0) * 0.24 * spreadRamp;
+        const wave2 = Math.cos(t * 0.62 - along * 0.58 + 1.1) * 0.14 * spreadRamp;
+        const flutterY = Math.sin(t * s.flutterFreq + s.ph) * 0.06 * spreadRamp;
+        const thermalRise = sDrag * s.buoyancy * 0.22;
+
+        detachPos.copy(s.anchor).addScaledVector(s.peelDir, 0.036);
+        s.mesh.visible = true;
+        s.mesh.position.set(
+          detachPos.x + windDir.x * along,
+          detachPos.y + windDir.y * along + thermalRise + s.ribbonY * spreadRamp + wave1 + flutterY,
+          detachPos.z + windDir.z * along + s.ribbonZ * spreadRamp + wave2 * 1.12,
+        );
+
+        // Smooth C1 hand-off from hinged release pose -> graceful aerodynamic leaf-flutter tumble!
+        qHinge.setFromAxisAngle(s.hingeAxis, 0.34);
+        const rollZ = direction * (-0.38 - 0.28 * Math.sin(t * s.flutterFreq + s.ph) - 0.14 * gust);
+        const pitchX = 0.45 + Math.cos(t * s.flutterFreq * 0.85 + s.ph) * 0.36;
+        const yaw = age * s.spinRate;
+        eTmp.set(pitchX, yaw, rollZ, "YXZ");
+        qFly.setFromEuler(eTmp).multiply(qHinge);
+        const orientT = THREE.MathUtils.smoothstep(age, 0, 0.9);
+        s.mesh.quaternion.copy(qHinge).slerp(qFly, orientT);
+
+        // Keep exact 1:1 REAL petal size across the entire visible screen; dissolve smoothly ONLY far off-screen!
+        const fadeOut = 1 - THREE.MathUtils.smoothstep(age, FLY_DUR - 1.25, FLY_DUR);
+        s.mesh.scale.setScalar(Math.max(0.0001, fadeOut));
+      } else if (localAge < REGROW_START) {
+        // Off-screen clear before unfurling silently back from the calyx.
+        s.mesh.visible = false;
+      } else if (localAge < REGROW_START + REGROW_DUR) {
+        // Silky botanical unfurl right from its exact attachment claw (scale 0 -> 1, gently opening outward!).
+        const grow = THREE.MathUtils.smoothstep(localAge, REGROW_START, REGROW_START + REGROW_DUR);
+        s.mesh.visible = grow > 0.002;
+        s.mesh.position.copy(s.anchor);
+        // Starts slightly curled inward toward bud center (-0.28 rad), smoothly opening to natural 0.0 pose
+        s.mesh.quaternion.setFromAxisAngle(s.hingeAxis, -0.28 * (1 - grow));
+        s.mesh.scale.setScalar(Math.max(0.0001, grow));
+      } else {
+        // Rooted on the flower; right before peeling, visibly trembles, hinges outward, and lifts cleanly off the receptacle!
+        const pre = THREE.MathUtils.smoothstep(localAge, CYCLE_DUR - PRE_WINDOW, CYCLE_DUR);
+        const quiver = Math.sin(t * 14.5 + s.ph) * 0.055 * pre + Math.sin(t * 2.4 + s.ph) * 0.018 * gust;
+        s.mesh.visible = true;
+        s.mesh.position.copy(s.anchor).addScaledVector(s.peelDir, pre * pre * 0.036);
+        s.mesh.quaternion.setFromAxisAngle(s.hingeAxis, pre * 0.34 + quiver);
+        s.mesh.scale.setScalar(1);
+      }
+    }
+
+    for (let i = 0; i < moteCount; i++) {
+      const [u0, laneY, laneZ, ph, sp] = moteSeeds[i];
+      const k = (u0 + t * (0.052 * sp)) % 1;
+      const along = 0.16 + k * 4.2;
+      const ramp = THREE.MathUtils.smoothstep(k, 0, 0.35);
+      const wave = Math.sin(t * 1.02 - along * 1.0) * 0.2 * ramp;
+      motePos[i * 3] = windDir.x * along;
+      motePos[i * 3 + 1] = 0.14 + windDir.y * along + laneY * 0.65 * ramp + wave;
+      motePos[i * 3 + 2] = windDir.z * along + laneZ * 0.9 * ramp + Math.cos(t * 0.6 + ph) * 0.1 * ramp;
+    }
+    moteGeo.attributes.position.needsUpdate = true;
+  };
+
+  update(0);
+
+  return {
+    object: group,
+    update,
+    gustAt: (t: number) => gustStrengthAt(t),
+    dispose() {
+      for (const s of livePetals) s.mesh.geometry.dispose();
+      moteGeo.dispose();
+      moteMat.dispose();
+      moteSprite.dispose();
+    },
+  };
 }

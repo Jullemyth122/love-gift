@@ -8,7 +8,7 @@ register("./support/resolve.mjs", import.meta.url);
 const { STRINGS } = await import("../lib/i18n/strings.ts");
 const { LANGUAGES } = await import("../lib/i18n.ts");
 
-const KEEP = ["PayPal", "PayMongo", "GCash", "Maya", "QR Ph", "WALL-E", "EVE", "₱115", "₱345", "₱749", "$1.99", "$5.99", "$12.99"];
+const KEEP = ["PayPal", "PayMongo", "GCash", "Maya", "QR Ph", "WALL-E", "EVE", "₱192", "₱448", "₱960", "$2.99", "$6.99", "$14.99"];
 /** A whole word ("EVE" isn't in "EVERY"), or an exact price. */
 const has = (s, w) => /^[A-Z]/.test(w) ? new RegExp(`(^|[^A-Za-z])${w.replace(/[.*+?^${}()|[]\]/g, "\const holes = s =>")}([^A-Za-z]|$)`).test(s) : s.includes(w);
 const holes = s => (s.match(/\{\d+\}/g) ?? []).sort().join(",");

@@ -247,7 +247,7 @@ test('a PayMongo pass checkout charges the plan’s price and remembers who and 
   const res = await (await call(POST, { body: { action: 'paymongo-checkout', plan: 'year', origin: 'https://aphrodite-gift.vercel.app' } })).json();
   assert.equal(res.checkoutUrl, 'https://pay.example/cs_new');
   const created = writes.find(w => w.url?.includes('checkout_sessions')).body.data.attributes;
-  assert.equal(created.line_items[0].amount, 74900);
+  assert.equal(created.line_items[0].amount, 96000);
   assert.deepEqual(created.metadata, { kind: 'pass', uid: 'user-1', plan: 'year' });
   assert.equal(created.success_url, 'https://aphrodite-gift.vercel.app/?paymongo_pass=year');
 });
@@ -331,8 +331,8 @@ test('each pass: its price, how long it lasts, how many gifts it sends and how o
   configure(t);
   const { statusOf } = await import('../lib/server/accounts.ts');
   const expected = {
-    month: ['1.99', 11500, 30, 3, 14, 14], quarter: ['5.99', 34500, 90, 6, 30, 30],
-    year: ['12.99', 74900, 365, 12, 60, 60], lifetime: ['35.00', 199900, 36500, 20, 90, 90],
+    month: ['2.99', 19200, 30, 3, 14, 14], quarter: ['6.99', 44800, 90, 6, 30, 30],
+    year: ['14.99', 96000, 365, 12, 60, 60], lifetime: ['34.99', 224200, 36500, 20, 90, 90],
   };
   const now = Date.now();
   for (const [id, [usd, centavos, days, sends, perDays, giftDays]] of Object.entries(expected)) {
@@ -344,7 +344,7 @@ test('each pass: its price, how long it lasts, how many gifts it sends and how o
   }
   const { writes } = mockServices(t);
   await call(POST, { body: { action: 'paymongo-checkout', plan: 'month' } });
-  assert.equal(writes.find(w => w.url?.includes('checkout_sessions')).body.data.attributes.line_items[0].amount, 11500);
+  assert.equal(writes.find(w => w.url?.includes('checkout_sessions')).body.data.attributes.line_items[0].amount, 19200);
 });
 
 test('the free gift opens for exactly three days and never refills', whileFreeGiftOn, async t => {
@@ -469,8 +469,8 @@ const paypalEvent = body => paypalWebhook(new Request('https://gift.example/api/
 test('the PayPal webhook adds a paid pass even if the buyer closed the page, once', async t => {
   configure(t);
   const quote = await passQuote('lifetime', 'user-1', 'PH');
-  const { store } = mockServices(t, { orders: { 'O-L': paypalOrder(quote.customId, PLANS.lifetime.usd), 'O-OLD': paypalOrder(passOrderId('lifetime', 'user-1'), PLANS.lifetime.usd) } });
-  // (An order from before signed quotes carries no price: with no buyer to ask, the webhook holds it to the high-income price.)
+  const { store } = mockServices(t, { orders: { 'O-L': paypalOrder(quote.customId, PLANS.lifetime.usd), 'O-OLD': paypalOrder(passOrderId('lifetime', 'user-1'), '19.99') } });
+  // (An unquoted order paying less than the uniform price is rejected by the webhook.)
   const old = { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP0', supplementary_data: { related_ids: { order_id: 'O-OLD' } } } };
   assert.deepEqual(await (await paypalEvent(old)).json(), { received: true, granted: false });
   const event = { event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'CAP', supplementary_data: { related_ids: { order_id: 'O-L' } } } };
@@ -497,7 +497,7 @@ test('paying the lifetime price is a lifetime pass, whichever plan it was paid f
   assert.equal(paymongo.account.tier, 'lifetime');
 });
 
-test('a pass costs more in high-income countries: the price is the server\'s, signed into the order, and paying under it adds nothing', async t => {
+test('a pass costs the same uniform price worldwide: the price is the server\'s, signed into the order, and paying under it adds nothing', async t => {
   configure(t);
   const quote = await passQuote('month', 'user-1', 'US');
   assert.equal(quote.value, '2.99');
@@ -507,15 +507,48 @@ test('a pass costs more in high-income countries: the price is the server\'s, si
     'O-OLD': paypalOrder(passOrderId('month', 'user-1'), '1.99'), 'O-OK': paypalOrder(quote.customId, '2.99'),
   } });
   const us = { 'x-vercel-ip-country': 'US' }, ph = { 'x-vercel-ip-country': 'PH' };
-  // The quote comes from the buyer's country, never from the page.
+  // The quote comes from the server uniformly across every country.
   assert.deepEqual(await (await call(POST, { body: { action: 'paypal-quote', plan: 'month' }, headers: us })).json(), quote);
   assert.equal((await (await call(POST, { body: { action: 'paypal-quote', plan: 'month' }, headers: ph })).json()).value, PLANS.month.usd);
   // Under the quote (from anywhere), or a quote changed by hand: nothing.
   assert.equal((await call(POST, { body: { action: 'paypal', plan: 'month', orderId: 'O-LOW' }, headers: ph })).status, 402);
   assert.equal((await call(POST, { body: { action: 'paypal', plan: 'month', orderId: 'O-FORGED' }, headers: ph })).status, 402);
-  // An order from before quotes: the price where the buyer is.
+  // An order from before quotes paid below the uniform price: rejected.
   assert.equal((await call(POST, { body: { action: 'paypal', plan: 'month', orderId: 'O-OLD' }, headers: us })).status, 402);
   assert.equal(store['accounts/user-1']?.passes, undefined);
   const paid = await (await call(POST, { body: { action: 'paypal', plan: 'month', orderId: 'O-OK' }, headers: us })).json();
   assert.equal(paid.account.tier, 'month');
+  assert.equal(paid.account.priceNotice, false); // new buyers at the updated prices never see the legacy notice
+});
+
+test('existing paid users see the price-update thank-you notice once, keep their pass untouched, and never see it again after dismissing', async t => {
+  configure(t);
+  const now = Date.now();
+  const { store } = mockServices(t, { store: {
+    ...monthPass(),
+    'accounts/lifetime-1': { email: 'vip@example.com', createdAt: 1, trialEndsAt: 2, passUntil: now + 36500 * DAY, passes: [{ plan: 'lifetime', until: now + 36500 * DAY }] },
+    'accounts/free-1': { email: 'new@example.com', createdAt: now, trialEndsAt: now + 14 * DAY, passUntil: 0 },
+  } });
+  // Existing timed-pass member sees the notice on first open, with their active pass untouched.
+  const first = await (await call(GET, { method: 'GET' })).json();
+  assert.equal(first.active, true);
+  assert.equal(first.tier, 'month');
+  assert.equal(first.priceNotice, true);
+
+  // Dismissing records it permanently on the account.
+  const dismissed = await (await call(POST, { body: { action: 'dismiss-price-notice' } })).json();
+  assert.equal(dismissed.status, 'dismissed');
+  assert.equal(dismissed.account.priceNotice, false);
+  assert.ok(store['accounts/user-1'].priceNoticeSeenAt > 0);
+
+  // Next open: notice stays off forever, pass still active.
+  const second = await (await call(GET, { method: 'GET' })).json();
+  assert.equal(second.active, true);
+  assert.equal(second.priceNotice, false);
+
+  // Lifetime supporters and unpaid accounts never see the notice.
+  const life = await (await call(GET, { token: idToken({ uid: 'lifetime-1' }), method: 'GET' })).json();
+  assert.equal(life.priceNotice, false);
+  const unpaid = await (await call(GET, { token: idToken({ uid: 'free-1' }), method: 'GET' })).json();
+  assert.equal(unpaid.priceNotice, false);
 });

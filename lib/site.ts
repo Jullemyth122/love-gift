@@ -42,8 +42,11 @@ const list = (items: string[]) => `${items.slice(0, -1).join(", ")} and ${items.
 
 /** The FAQ's question about cost, answered with the prices a visitor pays (by default, the usual ones with pesos). */
 export const COST_QUESTION = "How much does it cost to send digital flowers?";
-export const costAnswer = (prices: { usd: Record<PlanId, string>; peso: boolean } = { usd: { month: month.usd, quarter: quarter.usd, year: year.usd, lifetime: lifetime.usd }, peso: true }) =>
-  `Designing is always free. Sending takes a pass: ${list(timedPlanIds.map(id => `${PLANS[id].label} for $${prices.usd[id]}${prices.peso ? ` (${PLANS[id].php})` : ""}`))}. A pass is paid once and never renews by itself.`;
+export const costAnswer = (prices: { usd: Record<PlanId, string>; peso: boolean; local?: { currency: string; prices: Record<PlanId, string> } | null } = { usd: { month: month.usd, quarter: quarter.usd, year: year.usd, lifetime: lifetime.usd }, peso: true }) =>
+  `Designing is always free. Sending takes a pass: ${list(timedPlanIds.map(id => {
+    const loc = prices.local?.prices[id] ?? (prices.peso ? PLANS[id].php : null);
+    return `${PLANS[id].label} for $${prices.usd[id]}${loc ? ` (${loc})` : ""}`;
+  }))}. A pass is paid once and never renews by itself.`;
 
 export const faqs = [
   {
@@ -64,7 +67,7 @@ export const faqs = [
   },
   {
     question: "How can I pay?",
-    answer: "You can pay with PayPal, GCash, Maya or QR Ph.",
+    answer: "You can pay across Asia and worldwide with Visa, Mastercard, Apple Pay, Google Pay, Alipay, WeChat Pay, KakaoPay, or UPI (via Polar.sh), as well as PayPal, and GCash, Maya or QR Ph in the Philippines.",
   },
   {
     question: "How long can my love note be?",
@@ -88,7 +91,7 @@ export const faqs = [
   },
   {
     question: "Can I send flowers online to someone in the Philippines or abroad?",
-    answer: "Yes. A digital bouquet is a link, so it reaches anyone with a phone or computer, in the Philippines or anywhere else. You can pay with GCash, Maya, QR Ph or PayPal.",
+    answer: "Yes. A digital bouquet is a link, so it reaches anyone with a phone or computer, in the Philippines, across Asia, or anywhere else. You can pay with Card, Apple Pay, Google Pay, Asian wallets (Alipay, WeChat Pay, KakaoPay, UPI via Polar.sh), PayPal, GCash, Maya, or QR Ph.",
   },
 ];
 

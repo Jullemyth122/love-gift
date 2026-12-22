@@ -20,7 +20,8 @@ interface PaypalSdk {
     style: Record<string, string | number | boolean>;
     createOrder: (_data: unknown, actions: { order: { create: (order: unknown) => Promise<string> } }) => Promise<string>;
     onApprove: (_data: unknown, actions: { order: { capture: () => Promise<PaypalCapture> }; restart: () => Promise<void> }) => Promise<void>;
-    onError: () => void;
+    onCancel?: () => void;
+    onError: (err?: unknown) => void;
   }) => PaypalButtons;
 }
 
@@ -34,7 +35,7 @@ function loadPaypalSdk(): Promise<PaypalSdk> {
     if (!PAYPAL_CLIENT_ID) { reject(new Error("PayPal is unavailable.")); return; }
     const script = document.createElement("script");
     script.id = "aphrodite-paypal-sdk";
-    script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(PAYPAL_CLIENT_ID)}&currency=USD&components=buttons`;
+    script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(PAYPAL_CLIENT_ID)}&currency=USD&intent=capture&components=buttons`;
     script.async = true;
     const timer = window.setTimeout(() => fail(), 20000);
     function fail() {
@@ -93,7 +94,8 @@ export default function PaypalCheckout({ txId, order, onCaptured, onBusy, onErro
       buttons = sdk.Buttons({
         style: { layout: "vertical", color: "gold", shape: "pill", label: "pay", height: 44, tagline: false },
         createOrder: (_data, actions) => actions.order.create({
-          purchase_units: [{ amount: { value }, description, custom_id: customId }],
+          intent: "CAPTURE",
+          purchase_units: [{ amount: { currency_code: "USD", value }, description, custom_id: customId }],
         }),
         onApprove: async (_data, actions) => {
           busy(true);
@@ -111,8 +113,14 @@ export default function PaypalCheckout({ txId, order, onCaptured, onBusy, onErro
             busy(false);
           }
         },
+        onCancel: () => {
+          if (!disposed) busy(false);
+        },
         onError: () => {
-          if (!disposed) failed("PayPal encountered a problem. Please try again or choose another payment method.");
+          if (!disposed) {
+            busy(false);
+            failed("PayPal encountered a problem. Please try again or choose another payment method.");
+          }
         },
       });
       await buttons.render(host);

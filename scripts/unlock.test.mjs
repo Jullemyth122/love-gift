@@ -41,7 +41,7 @@ const giftPatch = writes => writes.find(w => w.url === 'https://gifts.example/gi
 const paidOrder = (overrides = {}) => ({
   status: 'COMPLETED',
   payer: { email_address: 'payer@example.com' },
-  purchase_units: [{ custom_id: 'APH-TEST', payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '1.99' } }] } }],
+  purchase_units: [{ custom_id: 'APH-TEST', payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '3.42' } }] } }],
   ...overrides,
 });
 
@@ -91,9 +91,9 @@ test('PayPal unlocks only a completed, full-price payment for this exact gift', 
   configure(t);
   for (const order of [
     paidOrder({ status: 'APPROVED' }),
-    paidOrder({ purchase_units: [{ custom_id: 'APH-OTHER', payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '1.99' } }] } }] }),
+    paidOrder({ purchase_units: [{ custom_id: 'APH-OTHER', payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '3.42' } }] } }] }),
     paidOrder({ purchase_units: [{ custom_id: 'APH-TEST', payments: { captures: [{ id: 'CAP-1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '0.01' } }] } }] }),
-    paidOrder({ purchase_units: [{ custom_id: 'APH-TEST', payments: { captures: [{ id: 'CAP-1', status: 'PENDING', amount: { currency_code: 'USD', value: '1.99' } }] } }] }),
+    paidOrder({ purchase_units: [{ custom_id: 'APH-TEST', payments: { captures: [{ id: 'CAP-1', status: 'PENDING', amount: { currency_code: 'USD', value: '3.42' } }] } }] }),
   ]) {
     const writes = mockServices(t, { order });
     const res = await unlock({ action: 'paypal', txId: 'APH-TEST', orderId: 'ORDER-1' });

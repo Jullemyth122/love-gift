@@ -28,20 +28,21 @@ const WaterShader = {
     uniform float time, radius, rippleStrength;
     varying vec4 vUv; varying vec3 vWorld; varying vec2 vLocal;
     void main() {
-      vec2 p = vWorld.xz;
+      // Sample ripples in pond-local coordinates so waves stay 100% anchored to the water instead of sliding with camera orbit.
+      vec2 p = vLocal;
       vec3 n1 = texture2D(tNormal, p * 0.45 + vec2(time * 0.021, time * 0.014)).xyz * 2.0 - 1.0;
       vec3 n2 = texture2D(tNormal, p * 1.1 - vec2(time * 0.017, -time * 0.023)).xyz * 2.0 - 1.0;
       vec2 ripple = (n1.xy + n2.xy * 0.6) * rippleStrength;
       vec3 N = normalize(vec3(ripple.x * 0.12, 1.0, ripple.y * 0.12));
       vec3 V = normalize(cameraPosition - vWorld);
-      float fresnel = 0.03 + 0.97 * pow(1.0 - max(dot(V, N), 0.0), 5.0);
-      vec4 uv = vUv; uv.xy += ripple * 0.035 * uv.w;
-      vec3 reflection = texture2DProj(tDiffuse, uv).rgb;
+      float fresnel = 0.03 + 0.97 * pow(clamp(1.0 - max(dot(V, N), 0.0), 1e-4, 1.0), 5.0);
+      vec2 reflUv = clamp((vUv.xy / max(vUv.w, 1e-4)) + ripple * 0.032, 0.002, 0.998);
+      vec3 reflection = texture2D(tDiffuse, reflUv).rgb;
       float shore = smoothstep(radius * 0.55, radius, length(vLocal));
       vec3 body = mix(deep, shallow, shore * 0.8);
       vec3 col = mix(body, reflection, clamp(fresnel * 0.9 + 0.32, 0.0, 0.92));
       vec3 H = normalize(V + normalize(sunDir));
-      col += sunColor * pow(max(dot(N, H), 0.0), 380.0) * 2.4;
+      col += sunColor * pow(clamp(dot(N, H), 1e-4, 1.0), 380.0) * 2.4;
       // A thin bright line where water meets stone.
       col += vec3(0.85, 0.92, 1.0) * smoothstep(radius * 0.94, radius * 0.995, length(vLocal)) * 0.12;
       gl_FragColor = vec4(col, 1.0);

@@ -141,16 +141,18 @@ float gLen, gWid, gRadius, gHeight, gTilt, gBend, gCup, gCurl, gPhi, gSeed;
 // (u from -1 to 1 across, v from 0 to 1 along) → flower space
 vec3 surface(float pu, float pv) {
   // A pointed blade (lotus, lily) or a rounded one (rose, daisy), with a broad claw so the base closes into a cup.
-  float pointed = pow(max(sin(pow(pv, 0.8) * PI), 0.0), 0.85);
+  float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.8) * PI), 1e-4), 0.85);
   float x2 = abs(2.0 * pv - 1.0);
   float rounded = sqrt(max(1.0 - x2 * x2 * x2, 0.0));
-  float outline = mix(rounded, pointed, uPoint) + pow(1.0 - pv, 3.0) * 0.16;
+  float oneMinusPv = max(1.0 - pv, 0.0);
+  float outline = mix(rounded, pointed, uPoint) + (oneMinusPv * oneMinusPv * oneMinusPv) * 0.16;
   float x = pu * gWid * outline;
   float bend = abs(gBend) < 0.002 ? 0.002 : gBend;
   float a = pv * bend;
   float cupLift = pu * pu * gCup * outline * gWid;
   float y = sin(a) / bend * gLen - sin(a) * cupLift;
-  float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - pow(pv, 4.0) * gCurl * gLen
+  float pv2 = pv * pv;
+  float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - (pv2 * pv2) * gCurl * gLen
     + uRuffle * sin(pu * 7.0 + gSeed * 9.0) * pv * pv * abs(pu) * gLen;
   float z0 = -inward;
   float y1 = y * cos(gTilt) - z0 * sin(gTilt) + gHeight;
@@ -167,12 +169,12 @@ void main() {
   // Outer petals part first; the innermost wait their turn.
   float delay = (1.0 - layer) * uStagger;
   float open = smoothstep(delay, delay + 1.0 - uStagger, uBloom);
-  gLen = mix(uLen.x, uLen.y, pow(layer, 0.75)) * (r1 * 0.12 + 0.94);
+  gLen = mix(uLen.x, uLen.y, pow(max(layer, 1e-4), 0.75)) * (r1 * 0.12 + 0.94);
   gWid = gLen * mix(uWid.x, uWid.y, layer) * mix(uWidBud, 1.0, open);
   gRadius = mix(uRad.x, uRad.y, layer);
   gHeight = mix(uHeight.x, uHeight.y, layer);
   float sway = sin(uTime * 0.55 + phi) * 0.014 * open;
-  gTilt = mix((r1 - 0.5) * 0.05 + uTiltBud, mix(uTiltOpen.x, uTiltOpen.y, pow(layer, 0.85)) + (r2 - 0.5) * 0.14, open) + sway;
+  gTilt = mix((r1 - 0.5) * 0.05 + uTiltBud, mix(uTiltOpen.x, uTiltOpen.y, pow(max(layer, 1e-4), 0.85)) + (r2 - 0.5) * 0.14, open) + sway;
   gBend = mix(uBendBud, mix(uBendOpen.x, uBendOpen.y, layer), open);
   gCup = mix(uCupBud, mix(uCupOpen.x, uCupOpen.y, layer), open);
   gCurl = open * layer * uTipCurl;
@@ -213,7 +215,8 @@ void main() {
   float veinLine = 1.0 - smoothstep(0.0, 0.3, abs(sin(fu * 21.0 + vSeed * 6.0)));
   float veinMask = smoothstep(0.05, 0.3, fv) * (1.0 - smoothstep(0.7, 1.0, fv));
   pigment *= 1.0 - veinLine * veinMask * 0.18;
-  pigment = mix(pigment, pigment * 1.3 + 0.02, pow(abs(fu), 4.0));
+  float fu2 = fu * fu;
+  pigment = mix(pigment, pigment * 1.3 + 0.02, fu2 * fu2);
   // Moonlight on the face we see, and a little soaking through from behind: petals are thin.
   float seen = dot(N, V) >= 0.0 ? 1.0 : -1.0;
   float depth = mix(0.25, 1.0, smoothstep(0.0, 0.6, fv)) * mix(0.55, 1.0, vLayer);
@@ -371,7 +374,7 @@ function stalkMaterial(u: Bloom) {
       varying vec3 vWorld, vNormalW;
       void main() {
         vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
-        float rim = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.5);
+        float rim = pow(clamp(1.0 - abs(dot(N, V)), 1e-4, 1.0), 2.5);
         vec3 lit = MOON_COL * (max(dot(N, MOON_DIR), 0.0) * 0.5 + 0.12) + HEART_COL * uHeart * 0.08;
         gl_FragColor = vec4(vec3(0.028, 0.1, 0.022) * lit + MOON_COL * rim * 0.06, 1.0);
         ${OUT}
@@ -657,9 +660,9 @@ function padMaterial(shared: Shared) {
         // A softly scalloped rim, and the wedge every lily pad has.
         if (r > sin(ang * 9.0) * 0.025 + 0.96 || abs(ang) < smoothstep(0.04, 0.5, r) * 0.2) discard;
         vec3 V = normalize(cameraPosition - vWorld);
-        float vein = pow(abs(cos(ang * 8.0)), 40.0) * smoothstep(0.1, 0.5, r);
+        float vein = pow(max(abs(cos(ang * 8.0)), 1e-4), 40.0) * smoothstep(0.1, 0.5, r);
         vec3 leaf = mix(vec3(0.003, 0.018, 0.009), vec3(0.008, 0.056, 0.023), r * 0.6 + vein * 0.5);
-        float sheen = pow(max(dot(normalize(MOON_DIR + V), vec3(0.0, 1.0, 0.0)), 0.0), 90.0);
+        float sheen = pow(clamp(dot(normalize(MOON_DIR + V), vec3(0.0, 1.0, 0.0)), 1e-4, 1.0), 90.0);
         vec3 toHeart = uHeartWorld - vWorld;
         vec3 heart = HEART_COL * uHeart * 0.7 / (dot(toHeart, toHeart) * uFlyScale * 0.5 + 1.0);
         vec3 light = vec3(0.02, 0.03, 0.05) + MOON_COL * MOON_DIR.y * 0.2 + heart + fireflyLight(vWorld, vec3(0.0, 1.0, 0.0));
@@ -696,7 +699,7 @@ const WaterShader = {
       float rings = sin(r * 7.0 - time) * (0.012 / (r * 0.5 + 1.0));
       vec2 drift = vec2(sin(p.x * 2.3 + time * 0.35 + sin(p.y * 1.7)), cos(p.y * 2.1 - time * 0.3 + sin(p.x * 1.3))) * 0.004;
       vec2 ripple = vec2(sin(p.y * 11.0 + time * 0.9 + p.x * 3.0), sin(p.x * 13.0 - time * 0.7 + p.y * 4.0)) * 0.0014;
-      vec2 uv = vUv.xy / vUv.w + away * rings + drift + ripple;
+      vec2 uv = clamp(vUv.xy / max(vUv.w, 1e-4) + away * rings + drift + ripple, 0.004, 0.996);
       // Water softens what it reflects: read the mirror a little out of focus.
       vec3 reflection = texture2D(tDiffuse, uv).rgb * 0.28;
       for (int i = 0; i < 6; i++) {

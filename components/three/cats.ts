@@ -450,9 +450,17 @@ function fripouille() {
       scene.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.castShadow = true; mesh.frustumCulled = false;
+        mesh.frustumCulled = false;
         const material = mesh.material as THREE.MeshStandardMaterial;
-        if (material.map) { material.map = texture; material.needsUpdate = true; }
+        if (/^eye/i.test(mesh.name) || /^eye/i.test(material.name)) {
+          // Glossy wet feline eyes with lively catchlights and zero hollow dark AO.
+          material.roughness = 0.05; material.metalness = 0.0; material.envMapIntensity = 1.8;
+          mesh.castShadow = false; mesh.receiveShadow = false; mesh.userData.noAO = true;
+        } else {
+          mesh.castShadow = true;
+          material.roughness = 0.78;
+          if (material.map) { material.map = texture; material.needsUpdate = true; }
+        }
       });
       share(scene);
       return scene;
@@ -494,7 +502,7 @@ const RUB_HALF = 0.1, RUB_LOOP = 0.3;
 const STROLL = { wait: 2.4, pause: 1.6, sniff: 2.4, chase: 5.6, look: 4.4 };
 const AHEAD_Z = new THREE.Vector3(0, 0, 1);
 /** How wide its turn round is, at the far end of a stroll. */
-const TURN_WIDTH = 0.3;
+const TURN_WIDTH = 0.22;
 /** The handles that make a cubic curve a round half circle `width` across (a U-turn as round as a cat walks it). */
 const uTurn = (width: number) => (4 / 3) * (width / 2);
 /**
@@ -566,8 +574,8 @@ function pace(u: number, ramp = PACE_RAMP): [number, number] {
 }
 /** The difference between two headings, the short way round. */
 const turnBetween = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
-/** How far it strolls out (scene units, at its own size). */
-export const STROLL_REACH = 0.55;
+/** How far it strolls out (scene units, at its own size) — stays gracefully framed beside the flowers. */
+export const STROLL_REACH = 0.34;
 
 /** The walking cat beside the flowers. It strolls along `wander` (a direction in the scene) and back; without one it stays put. */
 function walkingCat(cast: CatCompany & { coat?: WalkerCoat }, onReady?: () => void, motion = true): Critter {
@@ -860,85 +868,86 @@ function walkingCat(cast: CatCompany & { coat?: WalkerCoat }, onReady?: () => vo
         flick = span(v, 0, 0.28, 0.5, 0.88);
       }
       swing *= walking; fold *= walking; flick *= walking;
+      // Subtle relaxed feline standing flex so the cat never looks rigid like broomsticks when paused.
+      const standFlex = (1 - walking) * 0.035;
       // Its paws go down nearly in one line under it, as a cat's do (each leg leans in a little; the paw stays flat).
-      const inward = (legSide.get(bones[0]) ?? 0) * (0.03 + 0.04 * walking);
+      const inward = (legSide.get(bones[0]) ?? 0) * (0.025 + 0.035 * walking);
       p.turn(bones[0], ahead, inward); p.turn(bones[3], ahead, -inward);
       // (About its right: a positive turn swings a hanging leg forward and lifts the nose.)
       if (front) {
-        // Fore: the forearm comes forward and up, the wrist flicks the paw back, then the leg reaches out ahead.
-        p.turn(bones[0], R, swing + 0.08 * fold);
-        p.turn(bones[1], R, 0.1 * fold);
-        p.turn(bones[2], R, 0.5 * fold);
-        p.turn(bones[3], R, -1.2 * flick);
+        // Fore: graceful soft wrist curl (never snapping toes backwards) and natural reach.
+        p.turn(bones[0], R, swing + 0.08 * fold + standFlex);
+        p.turn(bones[1], R, 0.08 * fold - standFlex * 1.4);
+        p.turn(bones[2], R, 0.36 * fold + standFlex * 0.4);
+        p.turn(bones[3], R, -0.55 * flick);
       } else {
-        // Hind: the knee folds the shin back, the hock lifts the paw; the toes trail, then swing through.
-        p.turn(bones[0], R, swing + 0.14 * fold);
-        p.turn(bones[1], R, -0.55 * fold);
-        p.turn(bones[2], R, 0.32 * fold);
-        p.turn(bones[3], R, -0.5 * flick);
+        // Hind: natural hock bend when standing and smooth follow-through during stride.
+        p.turn(bones[0], R, swing + 0.12 * fold + standFlex * 1.1);
+        p.turn(bones[1], R, -0.46 * fold - standFlex * 1.6);
+        p.turn(bones[2], R, 0.28 * fold + standFlex * 0.6);
+        p.turn(bones[3], R, -0.38 * flick);
       }
     };
     step(FRIP.lh, 0, false); step(FRIP.lf, 0.25, true); step(FRIP.rh, 0.5, false); step(FRIP.rf, 0.75, true);
-    // The body rolls a little with its steps and breathes; the tail goes up as it walks and sways, and swishes slowly
-    // as it stands.
-    // Its shoulders and hips roll a little as the weight goes from side to side, and its back sways gently side to side
-    // with its steps; into a turn its whole body curves along the way it goes, the head leading.
-    const roll = Math.sin(cycle * Math.PI * 2) * 0.02 * walking, sway = Math.sin(cycle * Math.PI * 2 + 0.8) * 0.035 * walking;
+    // Subtle organic stride-bob glide & breathing along spine/chest so walking feels alive and grounded.
+    const walkBob = Math.sin(cycle * Math.PI * 4) * 0.014 * walking;
+    const roll = Math.sin(cycle * Math.PI * 2) * 0.022 * walking, sway = Math.sin(cycle * Math.PI * 2 + 0.8) * 0.032 * walking;
     p.turn(FRIP.spine, ahead, roll); p.turn(FRIP.chest, ahead, -roll);
-    p.turn(FRIP.spine, up, sway); p.turn(FRIP.chest, up, -sway * 0.6); p.turn(FRIP.neck, up, -sway * 0.5);
+    p.turn(FRIP.spine, up, sway); p.turn(FRIP.chest, up, -sway * 0.6); p.turn(FRIP.neck, up, -sway * 0.4);
     if (bend) {
-      // (Its hips swing out of the turn a little, its back, shoulders, neck and head round into it: a C along the way.)
-      p.turn(FRIP.pelvis, up, -0.14 * bend); p.turn(FRIP.spine, up, 0.3 * bend); p.turn(FRIP.chest, up, 0.26 * bend);
-      p.turn(FRIP.neck, up, 0.24 * bend); p.turn(FRIP.head, up, 0.14 * bend);
+      // Smooth C-curve into turns, gently capped so the neck never over-twists.
+      p.turn(FRIP.pelvis, up, -0.12 * bend); p.turn(FRIP.spine, up, 0.24 * bend); p.turn(FRIP.chest, up, 0.20 * bend);
+      p.turn(FRIP.neck, up, 0.16 * bend); p.turn(FRIP.head, up, 0.10 * bend);
     }
-    // A walking cat carries its head a little low, level with its back.
-    p.turn(FRIP.neck, R, -0.12 * walking * (1 - rub)); p.turn(FRIP.head, R, 0.08 * walking * (1 - rub));
+    // Proud, alert feline head carriage while strolling (no diving chin-into-chest!).
+    p.turn(FRIP.neck, R, -0.06 * walking * (1 - rub) + walkBob); p.turn(FRIP.head, R, 0.05 * walking * (1 - rub) - walkBob * 0.6);
     // Rubbing: its body curves round their legs, its cheek pressed to them, its back arching a little up under their hand.
     if (rub) {
       const press = rub * (0.7 + 0.3 * Math.sin(t * 5.2));
       p.turn(FRIP.spine, up, -personSide * 0.1 * rub); p.turn(FRIP.chest, up, -personSide * 0.1 * rub);
-      p.turn(FRIP.neck, up, -personSide * 0.22 * press); p.turn(FRIP.head, up, -personSide * 0.18 * press);
-      p.turn(FRIP.head, ahead, personSide * 0.3 * press);
+      p.turn(FRIP.neck, up, -personSide * 0.18 * press); p.turn(FRIP.head, up, -personSide * 0.14 * press);
+      p.turn(FRIP.head, ahead, personSide * 0.22 * press);
       p.turn(FRIP.spine, R, 0.05 * rub);
     }
-    p.turn(FRIP.spine, R, Math.sin(t * 2.1) * 0.01);
+    const breath = Math.sin(t * 2.2) * 0.014;
+    p.turn(FRIP.spine, R, breath);
+    p.turn(FRIP.chest, R, -breath * 0.55);
     // Tapped: for a few seconds it purrs (its breath quick and deep), lifts its tail and looks round at you.
     const pokeW = motion ? span((time - pokedAt) / 3.2, 0, 0.12, 0.75, 1) : 0;
     if (pokeW) p.turn(FRIP.spine, R, Math.sin(t * 11) * 0.012 * pokeW);
-    const raise = 0.15 + 0.85 * Math.max(walking, rub, pokeW);
-    tailPace += ((walking > 0.3 ? 3.2 : 1.3) - tailPace) * (motion ? 1 - Math.exp(-dt * 2) : 1);
+    const raise = 0.22 + 0.72 * Math.max(walking, rub, pokeW);
+    tailPace += ((walking > 0.3 ? 3.0 : 1.35) - tailPace) * (motion ? 1 - Math.exp(-dt * 2) : 1);
     tailPhase += tailPace * dt;
     FRIP.tail.forEach((name, i) => {
-      // (Its tail points back: a negative turn about its right lifts it.)
-      p.turn(name, R, i === 0 ? -raise : i < 3 ? -0.18 * walking : 0.12 * walking);
-      p.turn(name, up, Math.sin(tailPhase - i * 0.6) * (0.06 + 0.03 * i) + personSide * 0.14 * rub * (i > 1 ? 1 : 0.3) - (i < 3 ? 0.18 : 0.08) * bend);
-      // (Happy to see them: the tip of its tail quivers.)
-      if (Math.max(rub, pokeW) && i > 2) p.turn(name, up, Math.sin(t * 19 + i) * 0.05 * Math.max(rub, pokeW));
+      // Graceful feline S-curve tail carriage (uplifted base, soft relaxed tip curl) with smooth traveling wave sway.
+      const curvePitch = i === 0 ? -raise * 0.82 : i < 3 ? -0.14 * raise : 0.15 * raise;
+      p.turn(name, R, curvePitch);
+      p.turn(name, up, Math.sin(tailPhase - i * 0.55) * (0.055 + 0.028 * i) + personSide * 0.12 * rub * (i > 1 ? 1 : 0.3) - (i < 3 ? 0.14 : 0.06) * bend);
+      if (Math.max(rub, pokeW) && i > 2) p.turn(name, up, Math.sin(t * 18 + i) * 0.045 * Math.max(rub, pokeW));
     });
 
-    // The head: ahead as it walks, down to the ground to sniff, otherwise toward what interests it (a butterfly above
-    // all, its friend now and then, or you).
-    const flutter = person ? null : cast.watch?.(), friend = Math.floor(t / 24) % 2 ? cast.friend?.() : null; // (every other little while)
+    // The head: ahead as it walks, gently down to sniff, otherwise toward what interests it (a butterfly above
+    // all, its friend now and then, or you). Fix poke order: lerp toward VIEWER BEFORE transforming to local space!
+    const flutter = person ? null : cast.watch?.(), friend = Math.floor(t / 24) % 2 ? cast.friend?.() : null;
     if (person) { target.copy(personAt); target.y += (person.userData.isCat ? 0.3 : 0.95) * person.getWorldScale(tmpV).x; }
     else if (flutter) flutter.getWorldPosition(target);
     else if (friend) { friend.getWorldPosition(target); target.y += 0.3; }
     else target.copy(VIEWER);
-    group.updateMatrixWorld(true);
-    facing.worldToLocal(d.copy(target)).sub(headAt);
-    // Tapped: for a few seconds it turns to look at you, whatever it's doing.
     const pr = pokeW;
     if (pr) target.lerp(VIEWER, pr);
-    const look = Math.max(pr, rub ? 1 : 1 - Math.max(walking, sniff, chase)); // (chasing its tail, it has eyes only for that)
-    const yawTo = THREE.MathUtils.clamp(Math.atan2(-d.dot(R), d.dot(ahead)), -1.1, 1.1);
-    const pitchTo = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.dot(R), d.dot(ahead))), -0.35, person ? 0.45 : 0.3);
-    const ease = gaze.set && motion ? 1 - Math.exp(-dt * 3) : 1;
+    group.updateMatrixWorld(true);
+    facing.worldToLocal(d.copy(target)).sub(headAt);
+    const look = Math.max(pr, rub ? 1 : 1 - Math.max(walking * 0.85, sniff, chase));
+    const yawTo = THREE.MathUtils.clamp(Math.atan2(-d.dot(R), d.dot(ahead)), -0.78, 0.78);
+    const pitchTo = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.dot(R), d.dot(ahead))), -0.24, person ? 0.38 : 0.26);
+    const ease = gaze.set && motion ? 1 - Math.exp(-dt * 3.2) : 1;
     gaze.yaw += (yawTo * look - gaze.yaw) * ease; gaze.pitch += (pitchTo * look - gaze.pitch) * ease; gaze.set = true;
-    p.turn(FRIP.neck, up, gaze.yaw * 0.45); p.turn(FRIP.head, up, gaze.yaw * 0.55);
-    if (pr) p.turn(FRIP.head, ahead, 0.22 * pr); // (a curious head tilt)
+    const totalNeckYaw = THREE.MathUtils.clamp(gaze.yaw * 0.45 + 0.22 * chase, -0.55, 0.55);
+    const totalHeadYaw = THREE.MathUtils.clamp(gaze.yaw * 0.55 + 0.22 * chase, -0.55, 0.55);
+    p.turn(FRIP.neck, up, totalNeckYaw); p.turn(FRIP.head, up, totalHeadYaw);
+    if (pr) p.turn(FRIP.head, ahead, 0.18 * pr); // cute curious head tilt when tapped
     if (chase) {
-      // (A turn about up swings the head toward the way it spins; the tail, pointing back, curls the other way round to meet it.)
-      p.turn(FRIP.neck, up, 0.3 * chase); p.turn(FRIP.head, up, 0.3 * chase);
-      FRIP.tail.forEach((name, i) => p.turn(name, up, -(0.12 + 0.05 * i) * chase));
+      FRIP.tail.forEach((name, i) => p.turn(name, up, -(0.11 + 0.045 * i) * chase));
     }
     // A butterfly fluttering low and near while it stands: a playful swat at it now and then, with the nearer paw.
     const near = Math.hypot(d.dot(R), d.dot(ahead)), standing = 1 - Math.max(walking, sniff);
@@ -950,16 +959,17 @@ function walkingCat(cast: CatCompany & { coat?: WalkerCoat }, onReady?: () => vo
       const side = swatSide;
       if (u < 1) {
         const leg = side > 0 ? FRIP.rf : FRIP.lf, lift = span(u, 0, 0.32, 0.78, 1) * standing * swatting, strike = span(u, 0.34, 0.46, 0.52, 0.72) * standing * swatting;
-        p.turn(leg[0], R, 0.95 * lift + 0.35 * strike);
-        p.turn(leg[0], up, THREE.MathUtils.clamp(gaze.yaw, -0.6, 0.6) * 0.4 * lift);
-        p.turn(leg[1], R, -1.2 * lift + 0.9 * strike);
-        p.turn(leg[2], R, 0.8 * lift - 0.6 * strike);
-        // (The weight shifts onto the other three legs.)
+        p.turn(leg[0], R, 0.85 * lift + 0.30 * strike);
+        p.turn(leg[0], up, THREE.MathUtils.clamp(gaze.yaw, -0.55, 0.55) * 0.38 * lift);
+        p.turn(leg[1], R, -1.05 * lift + 0.80 * strike);
+        p.turn(leg[2], R, 0.65 * lift - 0.50 * strike);
         p.turn(FRIP.chest, ahead, -side * 0.05 * lift);
       }
     }
-    p.turn(FRIP.neck, R, gaze.pitch * 0.5 - 0.6 * sniff + 0.03 * Math.sin(cycle * Math.PI * 4) * walking);
-    p.turn(FRIP.head, R, gaze.pitch * 0.5 - 0.35 * sniff);
+    // Gentle anatomically natural ground sniff (no folding chin into chest!) with soft nose-sniff bob.
+    const sniffBob = sniff ? Math.sin(t * 14) * 0.022 * sniff : 0;
+    p.turn(FRIP.neck, R, gaze.pitch * 0.48 - 0.34 * sniff + 0.02 * Math.sin(cycle * Math.PI * 4) * walking);
+    p.turn(FRIP.head, R, gaze.pitch * 0.52 - 0.22 * sniff + sniffBob);
     p.commit();
   };
   return { object: group, update(t) { frame(motion ? t : 0); }, poke() { pokedAt = last; return 0.35; } };

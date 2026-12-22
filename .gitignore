@@ -36,6 +36,7 @@ yarn-error.log*
 
 # typescript
 next-env.d.ts
+tsconfig.tsbuildinfo
 /dist/
 /.wrangler/
 # Checkout-local execution profile and tool state; never publish them.
@@ -44,5 +45,12 @@ next-env.d.ts
 /.codex/
 /outputs/
 /work/
+
+# Python bytecode & local large renders/videos (kept locally, not pushed)
+__pycache__/
+*.pyc
+marketing/videos/
+blender/out/
+blender/cats/source/*.glb
 
 .vercel

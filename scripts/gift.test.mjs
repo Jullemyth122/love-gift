@@ -112,11 +112,11 @@ test('every sample prompt grows a real scene with a named flower, named robots, 
  for(const prompt of allSamples){
   const flowers=readConcepts(prompt).filter(m=>m.concept.group==='flower');
   const robots=flowerSpec(prompt).creatures.filter(c=>c.kind==='robot');
-  // (A Christmas gift is a scene of its own: the present on its snow, flowers only if named.)
-  const present=readConcepts(prompt).some(m=>m.concept.group==='present');
+  // (A Christmas gift or low-poly Christmas diorama is a scene of its own: flowers only if named.)
+  const present=readConcepts(prompt).some(m=>m.concept.group==='present'||m.concept.group==='diorama');
   // (So is the sea: with no flower named, its fish are the gift.)
   const sea=flowerSpec(prompt).setting==='underwater';
-  assert.ok(flowers.length>0||robots.length>0||present||sea,`no flower, robot, Christmas gift or sea understood in: ${prompt}`);
+  assert.ok(flowers.length>0||robots.length>0||present||sea,`no flower, robot, Christmas gift/diorama or sea understood in: ${prompt}`);
  }
  assert.ok(allSamples.length>=80);
  assert.equal(new Set(allSamples).size,allSamples.length); // no prompt listed twice
@@ -163,6 +163,65 @@ test('christmas gifts: twelve designs on snow, the boxes full of flowers, ordina
  for(const plain of ['Merry christmas red roses','Pink roses in plaid wrapping','Roses in kraft wrapping','A tall vase of tulips','Red velvet roses','Starry night roses','A dozen roses in a hat box','Roses wrapped in brown paper','Sunflowers in a rustic bouquet'])
   assert.notEqual(flowerSpec(plain).setting,'christmas',plain);
  for(const spec of guideGroups.find(g=>g.title==='Christmas gifts').prompts.map(p=>flowerSpec(p)))assert.equal(spec.setting,'christmas');
+});
+test('christmas dioramas: all twelve low-poly scenes parse cleanly and combine with flowers, characters, skies and styles',()=>{
+ const scenes={
+  cabin:'Cozy snowy cabin',
+  plaza:'Festive village plaza',
+  sleigh:"Santa's sleigh",
+  fireplace:'Holiday fireplace',
+  train:'Winter steam train',
+  gingerbreadCottage:'Gingerbread cottage',
+  market:'Christmas market',
+  skatingPond:'Ice skating pond',
+  workshop:"Santa's workshop",
+  windmillBakery:'Windmill and bakery',
+  nutcracker:'Nutcracker guard',
+  iglooCamp:'Winter camp and igloo',
+ };
+ for(const [id,prompt] of Object.entries(scenes)){
+  const spec=flowerSpec(prompt);
+  assert.equal(spec.setting,'diorama',prompt);
+  assert.equal(spec.diorama,id,prompt);
+  assert.equal(spec.sky,'night',prompt);
+  assert.equal(spec.count,0,prompt);
+  assert.ok(spec.weather.includes('snow'),prompt);
+  assert.ok(describeSpec(spec).tags.includes('Christmas diorama'),prompt);
+ }
+ // Procedural Pop-Up Papercraft Christmas × Floral Worlds (all 5 variations + dynamic flower/sky combos!)
+ assert.equal(flowerSpec('Papercraft flying reindeer with Santa and red roses').diorama,'papercraftSantaSleigh');
+ assert.equal(flowerSpec('Papercraft flying reindeer with Santa and red roses').flowers[0].kind,'rose');
+ assert.equal(flowerSpec('Papercraft Santa flowers with pink peonies').diorama,'papercraftSantaFlowers');
+ assert.equal(flowerSpec('Papercraft Christmas village at night with blue roses').diorama,'papercraftSnowVillage');
+ assert.equal(flowerSpec('Papercraft floral Christmas tree with golden stars').diorama,'papercraftFlowerTree');
+ assert.equal(flowerSpec('Papercraft flower garden with cherry blossoms and tulips').diorama,'papercraftFloralBouquet');
+ // Gingerbread baking table inside the procedural Christmas house (vibrant warm daytime by default; supports night/styles/flowers).
+ assert.equal(flowerSpec('Gingerbread cookie table').setting,'diorama');
+ assert.equal(flowerSpec('Gingerbread cookie table').diorama,'gingerbreadBaker');
+ assert.equal(flowerSpec('Gingerbread man').diorama,'gingerbreadBaker');
+ assert.equal(flowerSpec('Gingerbread man with hot cocoa and cookies at night').sky,'night');
+ // Existing Christmas gift "gingerbread house" and pop-up "paper diorama" remain untouched.
+ assert.equal(flowerSpec('A gingerbread house').setting,'christmas');
+ assert.equal(flowerSpec('A gingerbread house').present,'gingerbread');
+ assert.equal(flowerSpec('A paper diorama of daisies in a mason jar').popup,true);
+ assert.notEqual(flowerSpec('A paper diorama of daisies in a mason jar').setting,'diorama');
+ // Combines cleanly with flowers, skies, WALL-E & EVE in Santa hats, Snowman, and art styles.
+ const cabinRoses=flowerSpec('Cozy snowy cabin with red roses at sunset');
+ assert.equal(cabinRoses.setting,'diorama'); assert.equal(cabinRoses.diorama,'cabin');
+ assert.equal(cabinRoses.sky,'sunset'); assert.ok(cabinRoses.count>0); assert.deepEqual(cabinRoses.colors,['red']);
+ const sleighRobots=flowerSpec("Santa's sleigh with Wall-E and Eve in Santa hats");
+ assert.equal(sleighRobots.setting,'diorama'); assert.equal(sleighRobots.diorama,'sleigh');
+ assert.equal(sleighRobots.creatures.filter(c=>c.kind==='robot').length,2);
+ assert.equal(sleighRobots.robotFestive?.hat,true);
+ assert.equal(sleighRobots.robotFestive?.display,false); // no duplicate tree/stockings rack inside a diorama
+ assert.equal(sleighRobots.bare,undefined);
+ const toonGingerbread=flowerSpec('Mesh toon gingerbread cottage with falling snow');
+ assert.equal(toonGingerbread.setting,'diorama'); assert.equal(toonGingerbread.diorama,'gingerbreadCottage');
+ assert.equal(toonGingerbread.style,'toon');
+ for(const spec of guideGroups.find(g=>g.title==='Christmas dioramas').prompts.map(p=>flowerSpec(p))){
+  assert.equal(spec.setting,'diorama');
+  assert.ok(spec.diorama);
+ }
 });
 test('every guide prompt shows what its theme is about',()=>{
  const group=title=>guideGroups.find(g=>g.title===title).prompts.map(p=>flowerSpec(p));
@@ -870,4 +929,532 @@ test('under the sea: its words take the scene below the water; only fish (and an
  assert.equal(pink.fish,'pink'); assert.equal(pink.count,0);
  // A plain fish still means koi in a pond.
  assert.equal(flowerSpec('fish in a pond').setting,'pond');
+});
+test('ASCII art, pixel art, ASCII+pixel fusion, and broken glass work on any scene without clashing with blocky people or glass vases',()=>{
+ assert.equal(flowerSpec('ASCII art bouquet of ocean blue roses').style,'ascii');
+ assert.equal(flowerSpec('red roses in ascii').style,'ascii');
+ assert.equal(flowerSpec('pixel art pink peonies with a pink bear').style,'pixel');
+ assert.equal(flowerSpec('8-bit sunflowers in a meadow').style,'pixel');
+ assert.equal(flowerSpec('pixelated lavender tulips').style,'pixel');
+ // Combined ASCII + Pixel works via compound phrase OR both words anywhere in any order.
+ assert.equal(flowerSpec('ASCII pixel art deep red roses').style,'asciiPixel');
+ assert.equal(flowerSpec('pixelated ascii heart box of roses').style,'asciiPixel');
+ assert.equal(flowerSpec('pixelated sunflowers in ascii art').style,'asciiPixel');
+ assert.equal(flowerSpec('ascii art red roses pixelated').style,'asciiPixel');
+ // Broken glass attaches as an independent effect (never misparsed as a glass vase) and combines with any style.
+ const glassRoses=flowerSpec('deep red roses in broken glass');
+ assert.ok(glassRoses.effects.includes('glass'));
+ assert.equal(glassRoses.setting,'bouquet');
+ assert.ok(describeSpec(glassRoses).tags.includes('Broken glass'));
+ const combo=flowerSpec('ASCII art red roses with broken glass');
+ assert.equal(combo.style,'ascii');
+ assert.ok(combo.effects.includes('glass'));
+ const comboPix=flowerSpec('pixel art lavender tulips with broken glass shards');
+ assert.equal(comboPix.style,'pixel');
+ assert.ok(comboPix.effects.includes('glass'));
+ // Blocky people ("pixel boy", "pixel couple") and glass vases stay untouched.
+ const boy=flowerSpec('a pixel boy with red roses');
+ assert.ok(boy.creatures.some(c=>c.kind==='blocky'));
+ assert.equal(boy.style,undefined);
+ const vase=flowerSpec('lavender tulips in a glass vase');
+ assert.equal(vase.setting,'vase');
+ assert.ok(!vase.effects.includes('glass'));
+ // Every prompt in the new guide group triggers at least one of the new modes.
+ for(const p of guideGroups.find(g=>g.title==='ASCII, pixel & broken glass').prompts){
+  const s=flowerSpec(p);
+  assert.ok(['ascii','pixel','asciiPixel'].includes(s.style)||s.effects.includes('glass'),p);
+ }
+});
+test('dandelions and flying dandelion feathers work across fields, bouquets, nights, mornings, and WALL-E & EVE while staying out of incompatible scenes',()=>{
+ const single=flowerSpec('A single dandelion at sunset');
+ assert.equal(single.setting,'single');
+ assert.equal(single.flowers[0].form,'dandelion');
+ assert.deepEqual(single.flowers[0].name,['dandelion','dandelions']);
+ const blowingSingle=flowerSpec('A single dandelion blowing in the wind');
+ assert.equal(blowingSingle.setting,'single');
+ assert.equal(blowingSingle.flowers[0].form,'dandelion');
+ assert.ok(blowingSingle.effects.includes('seeds'));
+ const nightSingle=flowerSpec('A single dandelion by moonlight under the stars');
+ assert.equal(nightSingle.setting,'single');
+ assert.equal(nightSingle.sky,'night');
+ assert.equal(nightSingle.flowers[0].form,'dandelion');
+ const field=flowerSpec('A field of all dandelions only at sunrise');
+ assert.equal(field.setting,'meadow');
+ assert.equal(field.sky,'dawn');
+ assert.equal(field.flowers.length,1);
+ assert.equal(field.flowers[0].form,'dandelion');
+ const violet=flowerSpec('Violet dandelions in a meadow by moonlight with flying feathers');
+ assert.equal(violet.setting,'meadow');
+ assert.equal(violet.sky,'night');
+ assert.equal(violet.flowers[0].form,'dandelion');
+ assert.deepEqual(violet.flowers[0].colors,['lavender']);
+ assert.ok(violet.effects.includes('seeds'));
+ // Flying dandelions as an effect on other flowers keeps the named flowers intact.
+ const roses=flowerSpec('Deep red roses with flying dandelions at golden hour');
+ assert.equal(roses.flowers[0].kind,'rose');
+ assert.equal(roses.flowers.every(f=>f.form!=='dandelion'),true);
+ assert.ok(roses.effects.includes('seeds'));
+ assert.ok(describeSpec(roses).tags.includes('Flying dandelion seeds'));
+ // WALL-E and EVE with flying dandelions does NOT falsely trigger EVE's "fly" action.
+ const robots=flowerSpec('Wall-E and Eve with flying dandelions by moonlight');
+ assert.equal(robots.bare,true);
+ assert.equal(robots.sky,'night');
+ assert.ok(robots.effects.includes('seeds'));
+ assert.equal(robots.moves?.some(m=>m.actor==='EVE'&&m.action==='fly')??false,false);
+ // Incompatible scenes strip the flying seeds effect cleanly.
+ for(const blocked of [
+  'Ocean blue lotuses under the sea with flying dandelions',
+  'A snowflake Christmas gift with red roses and flying dandelion feathers',
+  'A heart box of red roses with flying dandelion seeds',
+  'Red roses in a black hat box with flying dandelions',
+  'A cup of paper cones of pink roses with flying dandelion feathers',
+  'Red roses in a pop-up book with flying dandelions',
+  'Pink roses on the bed with flying dandelion feathers',
+  'Red roses on a wooden table with flying dandelion seeds',
+ ]){
+  assert.ok(!flowerSpec(blocked).effects.includes('seeds'),blocked);
+ }
+ // Every prompt in the Dandelions & wishes guide group grows dandelions or flying seeds.
+ for(const p of guideGroups.find(g=>g.title==='Dandelions & wishes').prompts){
+  const s=flowerSpec(p);
+  assert.ok(s.flowers.some(f=>f.form==='dandelion')||s.effects.includes('seeds'),p);
+ }
+});
+test('cinematic views (golden sunflare bokeh, 35mm analog film grain, dark moody editorial) parse cleanly without clashing with wrapping film or plain shade words',()=>{
+ const g=flowerSpec('Cinematic pink cosmos in a meadow at sunset with golden sunflare');
+ assert.equal(g.cinema,'golden');
+ assert.ok(describeSpec(g).tags.includes('Cinematic bokeh'));
+ const f=flowerSpec('35mm analog film single white plumeria with film grain');
+ assert.equal(f.cinema,'film');
+ assert.ok(describeSpec(f).tags.includes('35mm film'));
+ const m=flowerSpec('Dark moody editorial burnt orange dahlias in a meadow');
+ assert.equal(m.cinema,'moody');
+ assert.ok(describeSpec(m).tags.includes('Moody editorial'));
+ // Specific film/moody look refines generic "cinematic" when combined.
+ assert.equal(flowerSpec('Cinematic dark moody red roses').cinema,'moody');
+ assert.equal(flowerSpec('Cinematic 35mm film lavender tulips').cinema,'film');
+ // Wrapping film ("frosted film", "clear film") and plain shade ("deep red") stay untouched.
+ const wrapFilm=flowerSpec('White lilies in frosted film with a silver ribbon');
+ assert.equal(wrapFilm.pattern,'frosted');
+ assert.equal(wrapFilm.cinema,undefined);
+ assert.equal(flowerSpec('Deep red roses in a glass vase').cinema,undefined);
+ // Every prompt in the Cinematic & 35mm film guide group sets a cinema look or optical optics effect.
+ for(const p of guideGroups.find(g=>g.title==='Cinematic & 35mm film').prompts){
+  const s=flowerSpec(p);
+  assert.ok(['golden','film','moody'].includes(s.cinema)||s.effects.includes('lensflare')||s.effects.includes('fresnel')||s.effects.includes('photosynthesis'),p);
+ }
+});
+test('vocabulary combination matrix: sensible multi-effect scenes stack cleanly while nonsensical combinations yield safely',()=>{
+ // Sensible maximal combos stack cleanly!
+ const maxOutdoor=flowerSpec('Cinematic dandelions in a meadow at sunset with optical lens flare, Fresnel rim glow, photosynthesis, and flying feathers');
+ assert.equal(maxOutdoor.cinema,'golden');
+ assert.equal(maxOutdoor.setting,'meadow');
+ assert.ok(maxOutdoor.effects.includes('lensflare'));
+ assert.ok(maxOutdoor.effects.includes('fresnel'));
+ assert.ok(maxOutdoor.effects.includes('photosynthesis'));
+ assert.ok(maxOutdoor.effects.includes('seeds'));
+ // Window sill keeps sunlit lens flare & photosynthesis!
+ const win=flowerSpec('White lilies in a glass vase by the window at dawn with lens flare and sunlit leaves');
+ assert.equal(win.surface,'window');
+ assert.ok(win.effects.includes('lensflare'));
+ assert.ok(win.effects.includes('photosynthesis'));
+ // Moody editorial + broken glass + pixel art combine smoothly!
+ const moodyGlass=flowerSpec('Dark moody editorial red roses with broken glass and Fresnel glow');
+ assert.equal(moodyGlass.cinema,'moody');
+ assert.ok(moodyGlass.effects.includes('glass'));
+ assert.ok(moodyGlass.effects.includes('fresnel'));
+ // WALL-E & EVE outdoors at sunset keeps cinematic + lensflare + seeds + photosynthesis (meadow grass), while indoor bare WALL-E & EVE drops photosynthesis!
+ const robots=flowerSpec('Cinematic Wall-E and Eve with flying dandelions and lens flare and photosynthesis at sunset');
+ assert.equal(robots.bare,true);
+ assert.equal(robots.cinema,'golden');
+ assert.ok(robots.effects.includes('lensflare'));
+ assert.ok(robots.effects.includes('seeds'));
+ assert.ok(robots.effects.includes('photosynthesis'));
+ assert.ok(!flowerSpec('Wall-E and Eve with photosynthesis').effects.includes('photosynthesis'));
+ // Nonsensical combinations are cleanly stripped!
+ const sea=flowerSpec('Blue lotuses under the sea with flying dandelions, lens flare, and photosynthesis');
+ assert.equal(sea.setting,'underwater');
+ assert.ok(!sea.effects.includes('seeds'));
+ assert.ok(!sea.effects.includes('lensflare'));
+ assert.ok(!sea.effects.includes('photosynthesis'));
+ const book=flowerSpec('Cinematic dark moody red roses in a pop-up book with lens flare, broken glass, and flying dandelions');
+ assert.equal(book.popup,true);
+ assert.equal(book.cinema,undefined);
+ assert.ok(!book.effects.includes('lensflare'));
+ assert.ok(!book.effects.includes('glass'));
+ assert.ok(!book.effects.includes('seeds'));
+ const toon=flowerSpec('Mesh toon red roses with 35mm film grain');
+ assert.equal(toon.style,'toon');
+ assert.equal(toon.cinema,undefined);
+ const bed=flowerSpec('Pink roses on the bed with lens flare and flying dandelions');
+ assert.equal(bed.surface,'bed');
+ assert.ok(!bed.effects.includes('lensflare'));
+ assert.ok(!bed.effects.includes('seeds'));
+ const xmas=flowerSpec('A snowflake Christmas gift with red roses and lens flare and flying dandelions');
+ assert.equal(xmas.setting,'christmas');
+ assert.ok(!xmas.effects.includes('lensflare'));
+ assert.ok(!xmas.effects.includes('seeds'));
+});
+test('single flower in a meadow and two flowers bending into a heart parse cleanly without clashing with heart boxes or floating hearts',()=>{
+ const singleM=flowerSpec('Single red flower in a meadow');
+ assert.equal(singleM.setting,'meadow');
+ assert.equal(singleM.count,1);
+ assert.deepEqual(singleM.colors,['red']);
+ assert.equal(describeSpec(singleM).title,'A single red rose in a meadow');
+ const singleSun=flowerSpec('A single sunflower in a meadow at sunset');
+ assert.equal(singleSun.setting,'meadow');
+ assert.equal(singleSun.count,1);
+ assert.deepEqual(singleSun.kinds,['sunflower']);
+ // Two flowers bending into a heart (natural phrasings!)
+ for(const prompt of [
+  'Two red flowers that bend to look like a heart',
+  'Two red roses bending into a heart in a meadow at sunset',
+  'Two pink tulips forming a heart',
+  'Two sunflowers bending into a heart',
+  'Two lavender sprigs bending into a heart',
+  'Two cherry blossoms bending into a heart',
+  'Two dandelions bending into a heart',
+  'Heart-shaped orchids',
+  'A red rose and a white lily bending into a heart',
+  'Red roses with heart-shaped stems',
+ ]){
+  const s=flowerSpec(prompt);
+  assert.equal(s.heartStems,true,prompt);
+  assert.equal(s.setting,'meadow',prompt);
+  assert.equal(s.count,2,prompt);
+  assert.ok(!s.effects.includes('hearts'),prompt);
+ }
+ // Never clashes with heart box, floating hearts, or heart of photos!
+ assert.equal(flowerSpec('A heart box of red roses').heartStems,undefined);
+ assert.equal(flowerSpec('A heart box of red roses').setting,'heartbox');
+ assert.equal(flowerSpec('Red roses with floating hearts').heartStems,undefined);
+ assert.ok(flowerSpec('Red roses with floating hearts').effects.includes('hearts'));
+ assert.equal(flowerSpec('Red roses with a heart of our photos').heartStems,undefined);
+ assert.equal(flowerSpec('Red roses with a heart of our photos').collage?.layout,'heart');
+ // Non-dandelion flowers "blowing in the wind" or with "flying petals" blow their own petals (not dandelion seeds).
+ const gumamela=flowerSpec('A single red gumamela blowing in the wind');
+ assert.equal(gumamela.flowers[0].form,'hibiscus');
+ assert.ok(gumamela.effects.includes('petals'));
+ assert.ok(!gumamela.effects.includes('seeds'));
+ const roseWind=flowerSpec('Single red rose in a meadow blowing in the wind');
+ assert.equal(roseWind.setting,'meadow');
+ assert.equal(roseWind.count,1);
+ assert.ok(roseWind.effects.includes('petals'));
+ assert.ok(!roseWind.effects.includes('seeds'));
+ const hibiscusFlying=flowerSpec('A single pink hibiscus with flying petals at sunset');
+ assert.equal(hibiscusFlying.flowers[0].form,'hibiscus');
+ assert.ok(hibiscusFlying.effects.includes('petals'));
+});
+test('papercraft Christmas & floral worlds combine cleanly with sensible prompts and exclude aquatic/clashing scenes',()=>{
+ const sleigh=flowerSpec('Papercraft flying reindeer with Santa and red roses');
+ assert.equal(sleigh.setting,'diorama');
+ assert.equal(sleigh.diorama,'papercraftSantaSleigh');
+ assert.equal(sleigh.sky,'night');
+ assert.ok(sleigh.weather.includes('snow'));
+ assert.deepEqual(sleigh.colors,['red']);
+
+ const santaFlowers=flowerSpec('Papercraft Santa flowers with pink peonies and WALL-E');
+ assert.equal(santaFlowers.setting,'diorama');
+ assert.equal(santaFlowers.diorama,'papercraftSantaFlowers');
+ assert.ok(santaFlowers.creatures.some(c=>c.species==='WALL-E'));
+
+ const village=flowerSpec('Papercraft Christmas village with campfire and blue roses at night');
+ assert.equal(village.setting,'diorama');
+ assert.equal(village.diorama,'papercraftSnowVillage');
+ assert.equal(village.sky,'night');
+
+ const tree=flowerSpec('Papercraft floral Christmas tree with golden sunflowers');
+ assert.equal(tree.setting,'diorama');
+ assert.equal(tree.diorama,'papercraftFlowerTree');
+
+ const garden=flowerSpec('Papercraft flower garden with cherry blossoms and tulips');
+ assert.equal(garden.setting,'diorama');
+ assert.equal(garden.diorama,'papercraftFloralBouquet');
+
+ // Never puts cardstock underwater, in a pond, moonpond, or waterfall!
+ for(const aquatic of ['Papercraft under the sea with red roses','Papercraft lotus pond','Papercraft waterfall with lilies','Papercraft moonlit pond']){
+  const s=flowerSpec(aquatic);
+  assert.notEqual(s.setting,'diorama',aquatic);
+  assert.equal(s.diorama,undefined,aquatic);
+ }
+ // Strips rain, shattered glass, koi fish & floating unbox around dry paper worlds
+ const rainyPaper=flowerSpec('Papercraft Christmas village in the rain with shattered glass and koi fish in a surprise box');
+ assert.equal(rainyPaper.diorama,'papercraftSnowVillage');
+ assert.ok(!rainyPaper.weather.includes('rain'));
+ assert.ok(!rainyPaper.effects.includes('glass'));
+ assert.ok(!rainyPaper.creatures.some(c=>c.kind==='koi'));
+ assert.equal(rainyPaper.unbox,undefined);
+
+ // Supports Christmas gift designs, ALL flower families, dandelions, and heart stems inside papercraft!
+ const xmasGift=flowerSpec('Papercraft tartan Christmas gift with sunflowers, lavender sprigs, and blue roses');
+ assert.equal(xmasGift.diorama,'papercraftSantaFlowers');
+ assert.equal(xmasGift.present,'tartan');
+ assert.ok(xmasGift.flowers.some(f=>f.kind==='sunflower'));
+ assert.ok(xmasGift.flowers.some(f=>f.form==='spike'));
+ assert.ok(xmasGift.flowers.some(f=>f.kind==='rose'));
+
+ const candyGift=flowerSpec('Papercraft candy stripe Christmas box with pink orchids and gumamela');
+ assert.equal(candyGift.present,'candystripe');
+ assert.ok(candyGift.flowers.some(f=>f.form==='orchid'||f.form==='phalaenopsis'));
+ assert.ok(candyGift.flowers.some(f=>f.form==='hibiscus'));
+
+ const paperDand=flowerSpec('Papercraft dandelions blowing in the wind');
+ assert.equal(paperDand.diorama,'papercraftFloralBouquet');
+ assert.ok(paperDand.flowers.some(f=>f.form==='dandelion'));
+ assert.ok(paperDand.effects.includes('seeds'));
+
+ const paperHeart=flowerSpec('Papercraft two red roses bending into a heart');
+ assert.equal(paperHeart.diorama,'papercraftFloralBouquet');
+ assert.equal(paperHeart.heartStems,true);
+
+ // Cozy inside-the-house Papercraft Christmas living room with person/couple, cat, dog, fireplace & lit tree
+ const home=flowerSpec('Papercraft cozy Christmas house inside with a person, pet cat, dog, glowing tree and red roses');
+ assert.equal(home.setting,'diorama');
+ assert.equal(home.diorama,'papercraftCozyHome');
+ assert.equal(home.popup,undefined);
+ assert.ok(!home.creatures.some(c=>c.kind==='cat'||c.kind==='blocky'));
+ assert.ok(home.flowers.some(f=>f.kind==='rose'));
+
+ const coupleHome=flowerSpec('Inside a paper house with a couple, pet cat, dog, lit Christmas tree and pink peonies');
+ assert.equal(coupleHome.diorama,'papercraftCozyHome');
+ assert.equal(coupleHome.pair,'hands');
+ assert.ok(coupleHome.flowers.some(f=>f.kind==='peony'));
+
+ // Sunny day / light mode inside the cozy paper house (never stuck in night mode!)
+ const sunnyHome=flowerSpec('Sunny day papercraft cozy Christmas house with a couple, pet cat, dog, glowing tree and red roses');
+ assert.equal(sunnyHome.diorama,'papercraftCozyHome');
+ assert.equal(sunnyHome.sky,'day');
+ assert.equal(sunnyHome.pair,'hands');
+ assert.ok(!sunnyHome.weather.includes('snow'));
+
+ const girlHome=flowerSpec('Inside a paper house with a girl, cat and red roses in daylight');
+ assert.equal(girlHome.diorama,'papercraftCozyHome');
+ assert.equal(girlHome.homeGender,'girl');
+ assert.equal(girlHome.sky,'day');
+
+ // Sensible cross-scene combination: WALL-E & EVE (or snowy flower meadow) + flying papercraft Santa sleigh!
+ const robotSleigh=flowerSpec('Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh');
+ assert.equal(robotSleigh.santaSleigh,true);
+ assert.equal(robotSleigh.diorama,undefined);
+ assert.ok(robotSleigh.creatures.some(c=>c.species==='WALL-E'));
+ assert.ok(robotSleigh.creatures.some(c=>c.species==='EVE'));
+ assert.ok(robotSleigh.robotFestive?.hat && robotSleigh.robotFestive?.cape);
+ assert.ok(describeSpec(robotSleigh).tags.includes('Papercraft Santa sleigh'));
+
+ // Santa sleigh overlay stays out of incompatible indoor/underwater scenes!
+ assert.equal(flowerSpec('Red roses under the sea with papercraft Santa sleigh').santaSleigh,undefined);
+ assert.equal(flowerSpec('Inside a paper house with papercraft Santa sleigh').santaSleigh,undefined);
+
+ // Explicit pop-up book prompts stay pop-up books (never hijacked by papercraftCozyHome)
+ assert.equal(flowerSpec('Red roses in a pop-up book').popup,true);
+ assert.equal(flowerSpec('Pink roses in a toon room').popup,true);
+});
+
+test('luminous botanical aesthetics (crystal dew, prism aura, bioluminescent spider lilies, twilight lantern hillside) work across all flowers and counts',()=>{
+ const crystalPeony=flowerSpec('A single white peony with crystal dew glowing from within and sapphire rim light');
+ assert.equal(crystalPeony.setting,'portrait');
+ assert.equal(crystalPeony.count,1);
+ assert.equal(crystalPeony.flowers[0].kind,'peony');
+ assert.ok(crystalPeony.effects.includes('crystaldew'));
+ assert.equal(crystalPeony.sky,'night');
+
+ const prismLily=flowerSpec('A prismatic white lily with rainbow aura dispersion and ethereal light wisps');
+ assert.equal(prismLily.setting,'portrait');
+ assert.equal(prismLily.count,1);
+ assert.equal(prismLily.flowers[0].kind,'lily');
+ assert.ok(prismLily.effects.includes('prism'));
+ assert.equal(prismLily.colorful,false);
+
+ const spiderCluster=flowerSpec('Bioluminescent purple spider lilies glowing in dark midnight space');
+ assert.equal(spiderCluster.setting,'portrait');
+ assert.equal(spiderCluster.count,5);
+ assert.equal(spiderCluster.flowers[0].form,'spiderlily');
+ assert.ok(spiderCluster.effects.includes('biolum'));
+
+ const doubleCrystal=flowerSpec('Two crystal dew pink peonies glowing from within');
+ assert.equal(doubleCrystal.setting,'portrait');
+ assert.equal(doubleCrystal.count,2);
+ assert.ok(doubleCrystal.effects.includes('crystaldew'));
+
+ const triplePrism=flowerSpec('Three prismatic red roses with rainbow dispersion aura');
+ assert.equal(triplePrism.setting,'portrait');
+ assert.equal(triplePrism.count,3);
+ assert.equal(triplePrism.flowers[0].kind,'rose');
+ assert.ok(triplePrism.effects.includes('prism'));
+
+ const lanternTulips=flowerSpec('Lantern-lit white tulips on a twilight hillside overlooking city lights');
+ assert.equal(lanternTulips.setting,'lanternhill');
+ assert.equal(lanternTulips.flowers[0].kind,'tulip');
+ assert.equal(lanternTulips.sky,'sunset');
+
+ const lanternRoses=flowerSpec('Lantern-lit red roses on a twilight hillside overlooking city lights');
+ assert.equal(lanternRoses.setting,'lanternhill');
+ assert.equal(lanternRoses.flowers[0].kind,'rose');
+
+ const bioBouquet=flowerSpec('A bouquet of bioluminescent blue roses and white lilies');
+ assert.equal(bioBouquet.setting,'bouquet');
+ assert.ok(bioBouquet.effects.includes('biolum'));
+
+ const crystalVase=flowerSpec('Crystal dew white lotus and glowing orchids in a glass vase');
+ assert.equal(crystalVase.setting,'vase');
+ assert.ok(crystalVase.effects.includes('crystaldew'));
+ assert.ok(crystalVase.effects.includes('biolum'));
+});
+
+test('Swash coastal beach works across flowers, vases, single stems, luminous blooms, robots & all skies, and stays excluded from papercraft',()=>{
+ const dayBouquet=flowerSpec('Red roses and white lilies on the beach with ocean waves and coastal rocks');
+ assert.equal(dayBouquet.surface,'beach');
+ assert.equal(dayBouquet.setting,'bouquet');
+ assert.equal(dayBouquet.sky,'day');
+
+ const sunsetSingle=flowerSpec('A single red rose on the beach at golden hour with breaking ocean waves');
+ assert.equal(sunsetSingle.surface,'beach');
+ assert.equal(sunsetSingle.setting,'single');
+ assert.equal(sunsetSingle.sky,'sunset');
+
+ const sunsetVase=flowerSpec('Pink peonies and white roses in a glass vase on the beach at sunset');
+ assert.equal(sunsetVase.surface,'beach');
+ assert.equal(sunsetVase.setting,'vase');
+ assert.equal(sunsetVase.sky,'sunset');
+
+ const nightLilies=flowerSpec('White lilies on the beach by moonlight under the stars with shimmering waves');
+ assert.equal(nightLilies.surface,'beach');
+ assert.equal(nightLilies.sky,'night');
+
+ const bioSurf=flowerSpec('Bioluminescent purple spider lilies on the beach at night with glowing seafoam');
+ assert.equal(bioSurf.surface,'beach');
+ assert.equal(bioSurf.sky,'night');
+ assert.ok(bioSurf.effects.includes('biolum'));
+ assert.equal(bioSurf.flowers[0].form,'spiderlily');
+
+ const crystalBeach=flowerSpec('A single white peony with crystal dew on the beach by moonlight');
+ assert.equal(crystalBeach.surface,'beach');
+ assert.equal(crystalBeach.setting,'single');
+ assert.equal(crystalBeach.sky,'night');
+ assert.ok(crystalBeach.effects.includes('crystaldew'));
+
+ const robotsBeach=flowerSpec('Wall-E and Eve on the beach at sunset watching the ocean waves');
+ assert.equal(robotsBeach.surface,'beach');
+ assert.equal(robotsBeach.bare,true);
+ assert.equal(robotsBeach.sky,'sunset');
+ assert.ok(robotsBeach.creatures.some(c=>c.species==='WALL-E'));
+ assert.ok(robotsBeach.creatures.some(c=>c.species==='EVE'));
+
+ // Papercraft strictly excludes the coastal beach surface!
+ const paperBeach=flowerSpec('Papercraft Santa and flowers on the beach');
+ assert.equal(paperBeach.surface,undefined);
+ assert.ok(paperBeach.diorama?.startsWith('papercraft'));
+});
+
+test('Volumetric Aurora & Fluorescent flowers work across meadows, ponds, single stems, heart stems, dandelions, beaches & WALL-E/EVE while excluding indoor/underwater clashes',()=>{
+ const fluorField=flowerSpec('A field of fluorescent green wildflowers under the aurora borealis');
+ assert.equal(fluorField.setting,'meadow');
+ assert.equal(fluorField.sky,'night');
+ assert.ok(fluorField.effects.includes('aurora'));
+ assert.ok(fluorField.effects.includes('biolum'));
+ assert.ok(fluorField.fluorescent);
+
+ const redMeadow=flowerSpec('Red roses in a meadow under the northern lights');
+ assert.equal(redMeadow.setting,'meadow');
+ assert.equal(redMeadow.sky,'night');
+ assert.ok(redMeadow.effects.includes('aurora'));
+ assert.equal(redMeadow.colors[0],'red');
+
+ const bluePond=flowerSpec('Bioluminescent blue lotuses on a still pond under the aurora');
+ assert.equal(bluePond.setting,'pond');
+ assert.equal(bluePond.sky,'night');
+ assert.ok(bluePond.effects.includes('aurora'));
+ assert.ok(bluePond.effects.includes('biolum'));
+
+ const heartAurora=flowerSpec('Two pink roses bending into a heart in a meadow under the northern lights');
+ assert.equal(heartAurora.heartStems,true);
+ assert.equal(heartAurora.setting,'meadow');
+ assert.ok(heartAurora.effects.includes('aurora'));
+
+ const robotsAurora=flowerSpec('Wall-E and Eve under the aurora borealis');
+ assert.equal(robotsAurora.bare,true);
+ assert.equal(robotsAurora.sky,'night');
+ assert.ok(robotsAurora.effects.includes('aurora'));
+
+ // Outdoor papercraft Santa sleigh combines cleanly with aurora, while Cozy Paper House stays enclosed indoors!
+ const santaAurora=flowerSpec('Papercraft flying reindeer with Santa and red roses under the aurora borealis');
+ assert.equal(santaAurora.setting,'diorama');
+ assert.equal(santaAurora.diorama,'papercraftSantaSleigh');
+ assert.ok(santaAurora.effects.includes('aurora'));
+ assert.equal(flowerSpec('Cozy Christmas paper house with aurora borealis').effects.includes('aurora'),false);
+
+ // Heart-bending stems combine cleanly with the Swash coastal beach!
+ const heartBeach=flowerSpec('Two red roses bending into a heart on the beach at sunset with ocean waves');
+ assert.equal(heartBeach.heartStems,true);
+ assert.equal(heartBeach.surface,'beach');
+ assert.equal(heartBeach.sky,'sunset');
+
+ // Excluded from indoor tables, pop-up books, and underwater scenes!
+ assert.equal(flowerSpec('Red roses under the sea with aurora').effects.includes('aurora'),false);
+ assert.equal(flowerSpec('Red roses on a wooden table under the aurora').effects.includes('aurora'),false);
+
+ // Independent aurora color vs flower color & fluorescent tinting (never letting "green aurora" turn red roses green,
+ // nor letting "red aurora" turn white/green dandelions red!):
+ const redUnderGreen=flowerSpec('Fluorescent red roses and wildflowers in a meadow under the green aurora borealis — thinking of you.');
+ assert.equal(redUnderGreen.setting,'meadow');
+ assert.equal(redUnderGreen.auroraColor,'green');
+ assert.deepEqual(redUnderGreen.colors,['red']);
+ assert.equal(redUnderGreen.fluorescent,'#ff2854');
+ assert.equal(redUnderGreen.fluorescentSelf,true);
+ assert.deepEqual([0,1,2,3].map(i=>colorFor(redUnderGreen,'rose',i,redUnderGreen.flowers[0])),['red','red','red','red']);
+
+ const greenDandRedAur=flowerSpec('A single fluorescent green dandelion under the red aurora borealis');
+ assert.equal(greenDandRedAur.setting,'single');
+ assert.equal(greenDandRedAur.auroraColor,'red');
+ assert.deepEqual(greenDandRedAur.colors,[]);
+ assert.equal(greenDandRedAur.fluorescent,'#36ff8c');
+ assert.equal(greenDandRedAur.fluorescentSelf,undefined);
+
+ const redDandGreenAur=flowerSpec('A single fluorescent red dandelion under the green aurora borealis');
+ assert.equal(redDandGreenAur.setting,'single');
+ assert.equal(redDandGreenAur.auroraColor,'green');
+ assert.deepEqual(redDandGreenAur.colors,['red']);
+ assert.equal(redDandGreenAur.fluorescentSelf,true);
+
+ const whiteDandsRedAur=flowerSpec('White dandelions in a meadow under the red aurora borealis');
+ assert.equal(whiteDandsRedAur.setting,'meadow');
+ assert.equal(whiteDandsRedAur.auroraColor,'red');
+ assert.deepEqual(whiteDandsRedAur.colors,['white']);
+ assert.equal(whiteDandsRedAur.fluorescent,undefined);
+
+ const plainGreenDandRedAur=flowerSpec('A single green dandelion under the red aurora borealis');
+ assert.equal(plainGreenDandRedAur.auroraColor,'red');
+ assert.equal(plainGreenDandRedAur.fluorescent,'#36ff8c');
+
+ // Snowy white single & meadow dandelions with blowing wind, snowflakes & green/red aurora borealis:
+ const snowySingleDand=flowerSpec('A single dandelion blowing in the wind with snowflakes under the green aurora borealis');
+ assert.equal(snowySingleDand.setting,'single');
+ assert.equal(snowySingleDand.auroraColor,'green');
+ assert.deepEqual(snowySingleDand.colors,[]);
+ assert.ok(snowySingleDand.weather.includes('snow'));
+ assert.ok(snowySingleDand.effects.includes('seeds'));
+ assert.ok(snowySingleDand.effects.includes('aurora'));
+
+ const snowyFieldDand=flowerSpec('A field of dandelions blowing in the wind with snowflakes under the red aurora borealis');
+ assert.equal(snowyFieldDand.setting,'meadow');
+ assert.equal(snowyFieldDand.auroraColor,'red');
+ assert.deepEqual(snowyFieldDand.colors,[]);
+ assert.ok(snowyFieldDand.weather.includes('snow'));
+ assert.ok(snowyFieldDand.effects.includes('seeds'));
+ assert.ok(snowyFieldDand.effects.includes('aurora'));
+
+ const fluorWhiteDand=flowerSpec('Fluorescent dandelion under the green aurora borealis');
+ assert.equal(fluorWhiteDand.auroraColor,'green');
+ assert.equal(fluorWhiteDand.fluorescent,'#f4f9ff');
+ assert.equal(fluorWhiteDand.fluorescentSelf,true);
+
+ // Authentic wild dandelion clump / group ("a group of dandelions", "a clump of dandelions"):
+ const dandGroup=flowerSpec('A group of dandelions in a sunny meadow');
+ assert.equal(dandGroup.setting,'spray');
+ assert.equal(dandGroup.flowers[0].form,'dandelion');
+ const dandGroupAurora=flowerSpec('A group of dandelions with snowflakes under the green aurora borealis');
+ assert.equal(dandGroupAurora.setting,'spray');
+ assert.equal(dandGroupAurora.auroraColor,'green');
+ assert.ok(dandGroupAurora.weather.includes('snow'));
+ assert.ok(dandGroupAurora.effects.includes('aurora'));
 });

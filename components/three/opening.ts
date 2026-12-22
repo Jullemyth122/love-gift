@@ -380,12 +380,54 @@ export function burstSpray(kind: Burst, o: { colors: string[]; tint?: string[]; 
     geometry = heartGeometry();
     material = new THREE.MeshStandardMaterial({ roughness: 0.38 });
   } else {
-    geometry = new THREE.SphereGeometry(0.12, 24, 16);
-    // A soap film: mostly clear, with a rainbow sheen and a bright rim, so it shows against any sky.
-    material = new THREE.MeshPhysicalMaterial({
-      color: "#ffffff", roughness: 0.02, metalness: 0, transparent: true, opacity: 0.46, depthWrite: false,
-      iridescence: 1, iridescenceIOR: 1.33, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 640, envMapIntensity: 2.2,
-      sheen: 1, sheenColor: new THREE.Color("#bfe2ff"), sheenRoughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
+    geometry = new THREE.SphereGeometry(0.068, 22, 16);
+    // Physically grounded thin-film iridescent soap bubble: crystal-clear center, rainbow interference rim & sharp sky glints!
+    material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: /* glsl */`
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+        varying vec3 vLocalP;
+        void main() {
+          #ifdef USE_INSTANCING
+            vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+            mat3 nm = mat3(modelMatrix) * mat3(instanceMatrix);
+          #else
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            mat3 nm = mat3(modelMatrix);
+          #endif
+          vNormalW = normalize(nm * normal);
+          vViewW = normalize(cameraPosition - wp.xyz);
+          vLocalP = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        precision highp float;
+        uniform float uTime;
+        varying vec3 vNormalW;
+        varying vec3 vViewW;
+        varying vec3 vLocalP;
+        void main() {
+          vec3 N = normalize(vNormalW);
+          vec3 V = normalize(vViewW);
+          float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndv, 3.2);
+          // Thin-film soap interference rainbow shifting delicately across the curved film!
+          float film = (1.0 - ndv) * 4.8 + sin(vLocalP.y * 5.2 + vLocalP.x * 3.4 + uTime * 1.4) * 0.75;
+          vec3 irid = 0.56 + 0.44 * cos(vec3(0.0, 2.094, 4.188) + film * 1.65);
+          // Dual sharp sky/studio specular glints
+          vec3 L1 = normalize(vec3(-0.45, 0.80, 0.40));
+          vec3 L2 = normalize(vec3(0.55, 0.45, 0.70));
+          float s1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 180.0);
+          float s2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 64.0);
+          vec3 col = irid * (0.28 + fresnel * 1.05) + vec3(1.5, 1.55, 1.65) * (s1 * 1.6 + s2 * 0.55);
+          float alpha = clamp(0.04 + fresnel * 0.62 + s1 * 0.92 + s2 * 0.38, 0.0, 0.92);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
   }
   const mesh = new THREE.InstancedMesh(geometry, material, count);
@@ -412,7 +454,12 @@ export function burstSpray(kind: Burst, o: { colors: string[]; tint?: string[]; 
   draw();
   return {
     object: mesh,
-    update(dt) { const alive = step(dt); draw(); return alive; },
+    update(dt) {
+      const alive = step(dt);
+      if (kind === "bubbles" && material instanceof THREE.ShaderMaterial) material.uniforms.uTime.value += dt;
+      draw();
+      return alive;
+    },
     launch,
     dispose() { geometry.dispose(); material.dispose(); mesh.dispose(); },
   };

@@ -272,7 +272,7 @@ export function treeMaterials(wind: { value: number }) {
       .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           // Light through the leaves: bright where the sun is behind them.
-          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * pow( saturate( dot( -geometryViewDir, directionalLights[ 0 ].direction ) ), 3.0 ) * 0.45;
+          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * pow( clamp( dot( -geometryViewDir, directionalLights[ 0 ].direction ), 1e-4, 1.0 ), 3.0 ) * 0.45;
         #endif`);
   };
   leaves.customProgramCacheKey = () => "tree-leaves";

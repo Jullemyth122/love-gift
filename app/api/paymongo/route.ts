@@ -1,9 +1,10 @@
 import { grantPaidPass } from "../../../lib/server/accounts.ts";
 import { unlockGift } from "../../../lib/server/gift-store.ts";
 import { giftExpiresAt, PLANS } from "../../../lib/plans.ts";
-import { createCheckout, fetchSession, findPaidPayment, methodUsed, verifyWebhookSignature, type CheckoutSession } from "../../../lib/server/paymongo.ts";
+import { createCheckout, fetchSession, findPaidPayment, methodUsed, paymongoReady, verifyWebhookSignature, type CheckoutSession } from "../../../lib/server/paymongo.ts";
 
-const GIFT_AMOUNT_CENTAVOS = 11500; // ₱115.00 PHP (~$1.99 USD), for single gifts
+const GIFT_AMOUNT_CENTAVOS = PLANS.month.centavos; // ₱225.00 PHP (~$3.50 USD @ ~₱64.3/$1), for single gifts
+const GIFT_AMOUNT_PHP = (GIFT_AMOUNT_CENTAVOS / 100).toFixed(2);
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -20,7 +21,7 @@ async function unlockPaidGift(session: CheckoutSession) {
     txId,
     paymentMethod: "paymongo",
     paymentRef: paid.id,
-    amount: "115.00 PHP",
+    amount: `${GIFT_AMOUNT_PHP} PHP`,
     // A single paid gift stays open as long as one sent on the 1-month pass.
     expiresAt: giftExpiresAt(PLANS.month),
     details: { paymongoSessionId: session.id, paymongoChannel: method },
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
 
   if (!sessionId) {
     const key = process.env.PAYMONGO_SECRET_KEY?.trim() || "";
-    return json({ configured: Boolean(key), mode: key.startsWith("sk_live_") ? "live" : "test", amountPhp: "115.00" });
+    const configured = key ? await paymongoReady() : false;
+    return json({ configured, mode: key.startsWith("sk_live_") ? "live" : "test", amountPhp: GIFT_AMOUNT_PHP });
   }
 
   try {

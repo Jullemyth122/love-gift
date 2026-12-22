@@ -9,9 +9,10 @@ function setEnv(t, name, value) {
 
 test('PayMongo configuration exposes mode without exposing its key', async t => {
   setEnv(t, 'PAYMONGO_SECRET_KEY', 'sk_test_private');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [] }));
   const response = await GET(new Request('https://gift.example/api/paymongo'));
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await response.json(), { configured: true, mode: 'test', amountPhp: '115.00' });
+  assert.deepEqual(await response.json(), { configured: true, mode: 'test', amountPhp: '192.00' });
   setEnv(t, 'PAYMONGO_SECRET_KEY', 'sk_live_private');
   assert.equal((await (await GET(new Request('https://gift.example/api/paymongo'))).json()).mode, 'live');
 });
@@ -28,7 +29,7 @@ test('checkout uses server price, supported methods, and gift return URLs', asyn
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.paymongo.com/v1/checkout_sessions');
     const attributes = JSON.parse(options.body).data.attributes;
-    assert.equal(attributes.line_items[0].amount, 11500);
+    assert.equal(attributes.line_items[0].amount, 19200);
     assert.equal(attributes.line_items[0].currency, 'PHP');
     assert.deepEqual(attributes.payment_method_types, ['qrph', 'gcash', 'paymaya']);
     assert.equal(attributes.success_url, 'https://gift.example/?paymongo_tx=APH-TEST');
@@ -55,9 +56,9 @@ test('a paid session cannot unlock another gift', async t => {
 test('unpaid or underpaid sessions never unlock a gift', async t => {
   setEnv(t, 'PAYMONGO_SECRET_KEY', 'sk_test_private');
   for (const payment of [
-    { status: 'pending', amount: 11500, currency: 'PHP' },
+    { status: 'pending', amount: 19200, currency: 'PHP' },
     { status: 'paid', amount: 100, currency: 'PHP' },
-    { status: 'paid', amount: 11500, currency: 'USD' },
+    { status: 'paid', amount: 19200, currency: 'USD' },
   ]) {
     const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json({
       data: { id: 'cs_test', attributes: { metadata: { txId: 'APH-TEST' }, payments: [{ id: 'pay_test', attributes: payment }] } },

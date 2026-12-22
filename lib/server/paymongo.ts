@@ -7,6 +7,9 @@ export const FALLBACK_METHOD_SETS = [
   ["qrph", "gcash", "paymaya"],
   ["qrph"],
   ["gcash", "paymaya"],
+  ["gcash"],
+  ["paymaya"],
+  ["card"],
 ];
 
 export interface PaymongoPayment {
@@ -50,12 +53,35 @@ export async function paymongoRequest<T>(path: string, body?: unknown): Promise<
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const payload = (await res.json().catch(() => ({}))) as { errors?: Array<{ detail?: string }> };
+  const payload = (await res.json().catch(() => ({}))) as { errors?: Array<{ code?: string; detail?: string }> };
   if (!res.ok) {
-    const detail = payload.errors?.map(e => e.detail).filter(Boolean).join("; ");
-    throw new Error(detail || `PayMongo request failed (${res.status})`);
+    const rawDetail = payload.errors?.map(e => e.detail).filter(Boolean).join("; ") || "";
+    const isAuthOrUpstream =
+      res.status === 401 ||
+      res.status === 403 ||
+      payload.errors?.some(e => e.code === "authentication_invalid" || e.code === "network_error") ||
+      /received non-200 response/i.test(rawDetail);
+    if (isAuthOrUpstream) {
+      throw new Error("PayMongo is temporarily unavailable. Please choose Card & Asian Wallets or PayPal.");
+    }
+    throw new Error(rawDetail || `PayMongo request failed (${res.status})`);
   }
   return payload as T;
+}
+
+/**
+ * Verifies whether the configured PayMongo key is actually accepted by PayMongo's API (cached briefly so opening
+ * checkout is fast while still hiding/fallback-routing PayMongo if the key is revoked, invalid, or PayMongo is down).
+ */
+let readyCache: { ready: boolean; at: number } | null = null;
+export async function paymongoReady(): Promise<boolean> {
+  const key = (process.env.PAYMONGO_SECRET_KEY || "").trim();
+  if (!key) return false;
+  const ttl = readyCache?.ready ? 5 * 60_000 : 60_000;
+  if (readyCache && Date.now() - readyCache.at < ttl) return readyCache.ready;
+  const ready = await paymongoRequest("/webhooks").then(() => true, () => false);
+  readyCache = { ready, at: Date.now() };
+  return ready;
 }
 
 export const fetchSession = async (sessionId: string) =>

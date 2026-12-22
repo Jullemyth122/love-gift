@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Play, Rotate3D, RotateCcw, Sparkles } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Eye, EyeOff, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Play, Rotate3D, RotateCcw, Sparkles } from "lucide-react";
 import GiftScene from "@/components/gift-scene";
 import { enterImmersive, leaveImmersive, onImmersiveExit } from "@/lib/immersive";
 import LoveNote from "@/components/love-note";
@@ -31,6 +31,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   useEffect(() => { onExpandedChange?.(expanded); }, [expanded, onExpandedChange]);
   useEffect(() => () => onExpandedChange?.(false), [onExpandedChange]);
   const [noteMinimized, setNoteMinimized] = useState(false);
+  const [cleanView, setCleanView] = useState(false);
   const [reading, setReading] = useState(false);
   const closeReader = useCallback(() => setReading(false), []);
   const longNote = data.message.length > LONG_NOTE;
@@ -66,7 +67,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   const [insetRight, setInsetRight] = useState(0);
   useEffect(() => {
     const el = letter.current;
-    if (!expanded || noteMinimized || !el) { setInsetRight(0); return; }
+    if (!expanded || noteMinimized || cleanView || !el) { setInsetRight(0); return; }
     const measure = () => {
       const r = el.getBoundingClientRect();
       // Only a panel standing on the right (on a phone the note sits below the scene instead).
@@ -87,13 +88,28 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
       cancelAnimationFrame(frame); watch.disconnect();
       el.removeEventListener("transitionend", measure); window.removeEventListener("resize", measure);
     };
-  }, [expanded, noteMinimized, opened]);
+  }, [expanded, noteMinimized, cleanView, opened]);
 
   // On a phone the browser's bars hide while the 3D view is full screen; leaving either way leaves both.
   useEffect(() => {
     if (!expanded) { leaveImmersive(); return; }
     return onImmersiveExit(() => setExpanded(false));
   }, [expanded]);
+
+  useEffect(() => {
+    if (!opened || reading || viewing !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "h" || e.key === "H") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA") {
+          e.preventDefault();
+          setCleanView(v => !v);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opened, reading, viewing]);
 
   useEffect(() => {
     if (!expanded || reading) return;
@@ -103,6 +119,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        setCleanView(false);
         setExpanded(false);
       }
     };
@@ -115,7 +132,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
 
   return (
     <div
-      className={`reveal mood-${backdrop} ${opened ? "is-open" : "is-sealed"}${expanded ? " is-stage-expanded is-fullscreen" : ""}${noteMinimized ? " is-note-minimized" : ""}`}
+      className={`reveal mood-${backdrop} ${opened ? "is-open" : "is-sealed"}${expanded ? " is-stage-expanded is-fullscreen" : ""}${noteMinimized ? " is-note-minimized" : ""}${cleanView ? " is-clean-view" : ""}`}
       data-mood={backdrop}
     >
       {music.player}
@@ -165,6 +182,16 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                   )}
                 </button>
               )}
+              <button
+                type="button"
+                className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
+                onClick={() => setCleanView(v => !v)}
+                aria-pressed={cleanView}
+                aria-label={cleanView ? t("Show controls") : t("Hide controls")}
+                title={cleanView ? t("Show controls") : t("Hide controls")}
+              >
+                {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
+              </button>
             </div>
             <div className="reveal-scene">
               <GiftScene gift={data.gift} motion={motion} spec={spec} stage="reveal" opening="tap" onOpened={onBoxOpened} openRequest={openRequest} collage={collage} onPhoto={viewPhoto} insetRight={insetRight} />
@@ -183,7 +210,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
               <span className="reveal-drag-hint">
                 <Rotate3D size={14} strokeWidth={1.6} aria-hidden="true" /> <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom · Double-tap to reset")}</span></span>
               </span>
-              <span className="reveal-drag-hint tap-hint"><span aria-hidden="true">♥</span> {t("Tap the flowers and friends to say hi")}</span>
+              <span className="reveal-drag-hint tap-hint"><span aria-hidden="true">♥</span> {t("Tap the flowers")}</span>
             </div>
           </div>
           <div ref={letter} className={`reveal-letter${expanded ? " is-docked-side" : ""}${expanded && noteMinimized ? " is-minimized" : ""}${waiting ? " is-waiting" : ""}`}>
@@ -246,7 +273,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 <button
                   type="button"
                   className="text-button reveal-replay-btn"
-                  onClick={() => { setExpanded(false); setNoteMinimized(false); setReading(false); setOpened(false); music.stop(); }}
+                  onClick={() => { setExpanded(false); setNoteMinimized(false); setCleanView(false); setReading(false); setOpened(false); music.stop(); }}
                 >
                   <RotateCcw size={14} /> {t("Experience the reveal again")}
                 </button>

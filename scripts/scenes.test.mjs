@@ -28,7 +28,8 @@ const FLOWERS = [["rose", "roses"], ["camellia", "camellias"], ["gardenia", "gar
   ["hyacinth", "hyacinths"], ["snapdragon", "snapdragons"], ["delphinium", "delphiniums"], ["gladiolus", "gladioli"], ["lilac", "lilacs"],
   ["baby's breath", "baby's breath"], ["mimosa", "mimosas"], ["santan", "santan"], ["protea", "proteas"], ["anemone", "anemones"],
   ["waling-waling", "waling-waling"], ["sampaguita", "sampaguita"], ["gumamela", "gumamela"], ["plumeria", "plumerias"],
-  ["alstroemeria", "alstroemerias"], ["sweet pea", "sweet peas"], ["bird of paradise", "birds of paradise"], ["black-eyed susan", "black-eyed susans"]];
+  ["alstroemeria", "alstroemerias"], ["sweet pea", "sweet peas"], ["bird of paradise", "birds of paradise"], ["black-eyed susan", "black-eyed susans"],
+  ["dandelion", "dandelions"]];
 const PLACES = ["in a bouquet", "in a glass vase", "on a pond", "beneath a waterfall", "in a meadow", "", "on one branching stem"];
 const COUNTS = ["", "a single", "three", "a dozen", "twenty"];
 

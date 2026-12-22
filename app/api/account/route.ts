@@ -1,6 +1,9 @@
-import { AuthError, ensureAccount, grantPaidPass, grantPaypalPass, sendWithAccount, statusOf, verifyUser } from "../../../lib/server/accounts.ts";
+import { AuthError, dismissPriceNotice, ensureAccount, grantHitpayPass, grantPaidPass, grantPaypalPass, grantPolarCheckoutPass, sendWithAccount, statusOf, verifyUser } from "../../../lib/server/accounts.ts";
 import { setReminder } from "../../../lib/server/reminders.ts";
 import { createCheckout, fetchSession } from "../../../lib/server/paymongo.ts";
+import { createPolarCheckout, fetchPolarCheckout, isPolarCheckoutPending } from "../../../lib/server/polar.ts";
+import { createHitpayPaymentRequest, fetchHitpayPaymentRequest, hitpayConfigured, isHitpayPending, parseHitpayReference } from "../../../lib/server/hitpay.ts";
+import { getLiveUsdRates, usdToPolarMinor } from "../../../lib/server/fx.ts";
 import { passQuote } from "../../../lib/server/price-quote.ts";
 import { countryOfRequest } from "../../../lib/pricing.ts";
 import { describeLimits, isPlanId, liveWordsMessage, noteTooLongMessage, PLANS, sendBlockedMessage, tooManyPhotosMessage } from "../../../lib/plans.ts";
@@ -27,7 +30,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { uid, email } = await verifyUser(request);
-    const body = (await request.json().catch(() => ({}))) as { action?: string; txId?: string; plan?: string; orderId?: string; sessionId?: string; origin?: string; on?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { action?: string; txId?: string; plan?: string; orderId?: string; sessionId?: string; checkoutId?: string; requestId?: string; origin?: string; on?: boolean };
+
+    // Acknowledge the one-time price-update thank-you notice for existing paid users.
+    if (body.action === "dismiss-price-notice") {
+      const account = await dismissPriceNotice(uid);
+      return json({ status: "dismissed", ...(account ? { account } : {}) });
+    }
 
     // Their answer to the reminder-emails box on the sign-in screen.
     if (body.action === "email-reminders") {
@@ -65,14 +74,16 @@ export async function POST(request: Request) {
       return json({ status: "paid", account });
     }
 
-    // A pass paid with PayMongo: start the checkout…
+    // A pass paid with PayMongo: start the checkout at the live PHP equivalent of the uniform USD price…
     if (body.action === "paymongo-checkout") {
       if (!isPlanId(body.plan)) return json({ error: "Choose a plan first." }, 400);
       const plan = PLANS[body.plan];
+      const { rates } = await getLiveUsdRates();
+      const liveCentavos = usdToPolarMinor("PHP", Number(plan.usd), rates);
       const origin = (typeof body.origin === "string" && /^https?:\/\//.test(body.origin) ? body.origin : new URL(request.url).origin).replace(/\/$/, "");
       const back = (key: string) => `${origin}/?${key}=${plan.id}`;
       const session = await createCheckout({
-        line_items: [{ name: `Aphrodite ${plan.label} pass`, description: `${plan.note}. ${describeLimits(plan)}${plan.id === "lifetime" ? ", forever" : ""}.`, amount: plan.centavos, currency: "PHP", quantity: 1 }],
+        line_items: [{ name: `Aphrodite ${plan.label} pass`, description: `${plan.note}. ${describeLimits(plan)}${plan.id === "lifetime" ? ", forever" : ""}.`, amount: liveCentavos, currency: "PHP", quantity: 1 }],
         description: `Aphrodite ${plan.label} pass`,
         reference_number: `PASS-${plan.id}-${Date.now().toString(36).toUpperCase()}`,
         metadata: { kind: "pass", uid, plan: plan.id },
@@ -93,6 +104,51 @@ export async function POST(request: Request) {
       if (session.attributes.metadata?.kind !== "pass" || session.attributes.metadata?.uid !== uid) return json({ error: "This checkout isn’t yours." }, 403);
       const account = await grantPaidPass(session);
       return account ? json({ status: "paid", account }) : json({ status: "unpaid" });
+    }
+
+    // A pass paid with Polar (Card, Apple Pay, Google Pay, Alipay, WeChat Pay, KakaoPay, UPI): start checkout…
+    if (body.action === "polar-checkout") {
+      if (!isPlanId(body.plan)) return json({ error: "Choose a plan first." }, 400);
+      const origin = (typeof body.origin === "string" && /^https?:\/\//.test(body.origin) ? body.origin : new URL(request.url).origin).replace(/\/$/, "");
+      const checkout = await createPolarCheckout({ plan: body.plan, uid, email, origin, country: countryOfRequest(request) });
+      if (!checkout.url) return json({ error: "Could not start card checkout right now." }, 502);
+      return json({ checkoutUrl: checkout.url, checkoutId: checkout.id });
+    }
+
+    // …and confirm it on the way back.
+    if (body.action === "polar-verify") {
+      const checkoutId = typeof body.checkoutId === "string" ? body.checkoutId.trim() : "";
+      if (!checkoutId) return json({ error: "Missing checkout." }, 400);
+      const checkout = await fetchPolarCheckout(checkoutId);
+      const meta = checkout.metadata || {};
+      const ownerUid = String(meta.uid || checkout.external_customer_id || "").trim();
+      if ((meta.kind && meta.kind !== "pass") || ownerUid !== uid) return json({ error: "This checkout isn’t yours." }, 403);
+      const account = await grantPolarCheckoutPass(checkout, uid);
+      if (account) return json({ status: "paid", account });
+      return json({ status: isPolarCheckoutPending(checkout) ? "pending" : "unpaid" });
+    }
+
+    // A pass paid with HitPay (PayNow, DuitNow, PromptPay, VietQR, GrabPay, QR Ph, GCash, Maya, cards): start checkout…
+    if (body.action === "hitpay-checkout") {
+      if (!hitpayConfigured()) return json({ error: "HitPay is temporarily unavailable." }, 503);
+      if (!isPlanId(body.plan)) return json({ error: "Choose a plan first." }, 400);
+      const origin = (typeof body.origin === "string" && /^https?:\/\//.test(body.origin) ? body.origin : new URL(request.url).origin).replace(/\/$/, "");
+      const pr = await createHitpayPaymentRequest({ plan: body.plan, uid, email, origin, country: countryOfRequest(request) });
+      if (!pr.url) return json({ error: "Could not start HitPay checkout right now." }, 502);
+      return json({ checkoutUrl: pr.url, requestId: pr.id });
+    }
+
+    // …and confirm it on the way back.
+    if (body.action === "hitpay-verify") {
+      if (!hitpayConfigured()) return json({ error: "HitPay is temporarily unavailable." }, 503);
+      const requestId = typeof body.requestId === "string" ? body.requestId.trim() : "";
+      if (!requestId) return json({ error: "Missing checkout." }, 400);
+      const pr = await fetchHitpayPaymentRequest(requestId);
+      const parsed = parseHitpayReference(pr.reference_number);
+      if (!parsed || parsed.uid !== uid) return json({ error: "This checkout isn’t yours." }, 403);
+      const account = await grantHitpayPass(pr, uid);
+      if (account) return json({ status: "paid", account });
+      return json({ status: isHitpayPending(pr) ? "pending" : "unpaid" });
     }
 
     return json({ error: "Unknown request." }, 400);

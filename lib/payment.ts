@@ -1,9 +1,9 @@
 export type PaymentMethodId = "paypal" | "paymongo";
 
-const rawUsd = (process.env.NEXT_PUBLIC_GIFT_PRICE_USD || "1.99").replace(/^\$/, "").trim() || "1.99";
-export const GIFT_PRICE_USD_NUM = rawUsd; // e.g. "1.99" for PayPal SDK
-export const GIFT_PRICE_USD = `$${rawUsd}`; // e.g. "$1.99" for display
-export const GIFT_PRICE_PHP = process.env.NEXT_PUBLIC_GIFT_PRICE_PHP || "₱115";
+const rawUsd = (process.env.NEXT_PUBLIC_GIFT_PRICE_USD || "2.99").replace(/^\$/, "").trim() || "2.99";
+export const GIFT_PRICE_USD_NUM = rawUsd; // e.g. "2.99" for PayPal SDK
+export const GIFT_PRICE_USD = `$${rawUsd}`; // e.g. "$2.99" for display
+export const GIFT_PRICE_PHP = process.env.NEXT_PUBLIC_GIFT_PRICE_PHP || "₱192";
 
 export const PAYPAL_CLIENT_ID =
   process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID ||

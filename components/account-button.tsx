@@ -8,7 +8,8 @@ import { CreatorCode } from "@/components/creator-code";
 import { useEffect, useRef, useState } from "react";
 import { Clock3, LogOut, Sparkles, UserRound } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { PASS_SESSION_KEY, PassCheckout } from "@/components/pass-checkout";
+import { HITPAY_SESSION_KEY, PASS_SESSION_KEY, PassCheckout, POLAR_SESSION_KEY } from "@/components/pass-checkout";
+import { hasSeenPriceNoticeLocally, markPriceNoticeSeenLocally, PriceNoticeDialog } from "@/components/price-notice-dialog";
 import {
   accountRequest, closePlans, closeSignIn, inAppBrowser, isGiftWaiting, openPlans, openSignIn, refreshAccount, remindersChoice, setRemindersChoice,
   signIn, signInMessage, signOut, startAccount, useAccount,
@@ -100,8 +101,18 @@ export function AccountButton() {
   const pricing = usePricing();
   const [menu, setMenu] = useState(false);
   const [bought, setBought] = useState<AccountStatus | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [returnError, setReturnError] = useState("");
+  const [priceNoticeDismissed, setPriceNoticeDismissed] = useState(false);
+  const [devPreviewNotice, setDevPreviewNotice] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // Development-only preview trigger (?preview_price_notice=1) stripped in production builds.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("preview_price_notice") === "1") setDevPreviewNotice(true);
+  }, []);
 
   // Firebase loads after the page is up, so it never slows the first paint.
   useEffect(() => {
@@ -109,23 +120,114 @@ export function AccountButton() {
     return () => window.clearTimeout(t);
   }, []);
 
-  // Back from a PayMongo pass checkout: confirm it and show what they got.
+  // Back from a PayMongo or Polar pass checkout: poll smoothly while payment settles so users never hit false errors.
   useEffect(() => {
     if (!user) return;
     const params = new URLSearchParams(window.location.search);
-    const cancelled = params.has("paymongo_pass_cancel");
-    if (!params.has("paymongo_pass") && !cancelled) return;
-    let sessionId = "";
-    try { sessionId = window.localStorage.getItem(PASS_SESSION_KEY) || ""; window.localStorage.removeItem(PASS_SESSION_KEY); } catch { /* optional */ }
-    params.delete("paymongo_pass"); params.delete("paymongo_pass_cancel");
+    const paymongoReturn = params.has("paymongo_pass") || params.has("paymongo_pass_cancel");
+    const polarReturn = params.has("polar_pass") || params.has("polar_pass_cancel");
+    const hitpayReturn = params.has("hitpay_pass");
+    if (!paymongoReturn && !polarReturn && !hitpayReturn) return;
+
+    let alive = true;
+    const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+    const verifyWithRetry = async (
+      provider: "paymongo" | "polar" | "hitpay",
+      payload: Record<string, string>,
+      storageKey: string,
+      pendingMsg: string,
+    ) => {
+      setConfirming(true);
+      setReturnError("");
+      try {
+        const beforePassUntil = account?.passUntil || 0;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          if (!alive) return;
+          const result = await accountRequest<{ status: string; account?: AccountStatus }>(payload);
+          if (!alive) return;
+          if (result.status === "paid" && result.account) {
+            try { window.localStorage.removeItem(storageKey); } catch { /* optional */ }
+            setConfirming(false);
+            if (!isGiftWaiting()) setBought(result.account);
+            return;
+          }
+          // Check if the webhook already credited Firebase while we waited.
+          if (attempt >= 2) {
+            const fresh = await refreshAccount().catch(() => null);
+            if (!alive) return;
+            if (fresh && fresh.active && fresh.passUntil > beforePassUntil) {
+              try { window.localStorage.removeItem(storageKey); } catch { /* optional */ }
+              setConfirming(false);
+              if (!isGiftWaiting()) setBought(fresh);
+              return;
+            }
+          }
+          if (attempt < 5) await wait(1800);
+        }
+        if (!alive) return;
+        setConfirming(false);
+        setReturnError(pendingMsg);
+      } catch (err) {
+        if (!alive) return;
+        setConfirming(false);
+        setReturnError((err as Error).message);
+      }
+      void provider;
+    };
+
+    if (paymongoReturn) {
+      const cancelled = params.has("paymongo_pass_cancel");
+      let sessionId = "";
+      try { sessionId = window.localStorage.getItem(PASS_SESSION_KEY) || ""; if (cancelled) window.localStorage.removeItem(PASS_SESSION_KEY); } catch { /* optional */ }
+      params.delete("paymongo_pass"); params.delete("paymongo_pass_cancel");
+      window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
+      if (cancelled || !sessionId) return;
+      void verifyWithRetry(
+        "paymongo",
+        { action: "paymongo-verify", sessionId },
+        PASS_SESSION_KEY,
+        t("PayMongo hasn’t confirmed your payment yet. If you paid, it will be added in a minute; refresh to check."),
+      );
+      return () => { alive = false; };
+    }
+
+    if (hitpayReturn) {
+      const statusParam = (params.get("status") || "").toLowerCase();
+      const cancelled = statusParam === "canceled" || statusParam === "cancelled" || statusParam === "failed";
+      let requestId = params.get("reference") || "";
+      try {
+        if (!requestId) requestId = window.localStorage.getItem(HITPAY_SESSION_KEY) || "";
+        if (cancelled) window.localStorage.removeItem(HITPAY_SESSION_KEY);
+      } catch { /* optional */ }
+      params.delete("hitpay_pass"); params.delete("reference"); params.delete("status");
+      window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
+      if (cancelled || !requestId) return;
+      void verifyWithRetry(
+        "hitpay",
+        { action: "hitpay-verify", requestId },
+        HITPAY_SESSION_KEY,
+        "HitPay hasn’t confirmed your payment yet. If you paid, it will be added in a minute; refresh to check.",
+      );
+      return () => { alive = false; };
+    }
+
+    const cancelled = params.has("polar_pass_cancel");
+    let checkoutId = params.get("checkout_id") || "";
+    try {
+      if (!checkoutId) checkoutId = window.localStorage.getItem(POLAR_SESSION_KEY) || "";
+      if (cancelled) window.localStorage.removeItem(POLAR_SESSION_KEY);
+    } catch { /* optional */ }
+    params.delete("polar_pass"); params.delete("polar_pass_cancel"); params.delete("checkout_id");
     window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
-    if (cancelled || !sessionId) return;
-    accountRequest<{ status: string; account?: AccountStatus }>({ action: "paymongo-verify", sessionId })
-      .then(result => {
-        if (result.status === "paid" && result.account) { if (!isGiftWaiting()) setBought(result.account); }
-        else setReturnError(t("PayMongo hasn’t confirmed your payment yet. If you paid, it will be added in a minute; refresh to check."));
-      })
-      .catch(err => setReturnError((err as Error).message));
+    if (cancelled || !checkoutId) return;
+    void verifyWithRetry(
+      "polar",
+      { action: "polar-verify", checkoutId },
+      POLAR_SESSION_KEY,
+      t("Polar hasn’t confirmed your payment yet. If you paid, it will be added in a minute; refresh to check."),
+    );
+    return () => { alive = false; };
   }, [user]);
 
   // The menu closes on a click outside it or on Escape.
@@ -139,6 +241,27 @@ export function AccountButton() {
   }, [menu]);
 
   const name = user?.displayName || user?.email || "You";
+  const isGiftView = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("tx") || window.location.hash.startsWith("#gift="));
+  const showPriceNotice = devPreviewNotice || (
+    Boolean(user && account?.priceNotice)
+    && !priceNoticeDismissed
+    && !isGiftView
+    && !plans.open
+    && !signInDialog.open
+    && !bought
+    && !returnError
+    && Boolean(user && !hasSeenPriceNoticeLocally(user.uid))
+  );
+
+  function dismissNotice() {
+    setDevPreviewNotice(false);
+    setPriceNoticeDismissed(true);
+    if (user) {
+      markPriceNoticeSeenLocally(user.uid);
+      accountRequest({ action: "dismiss-price-notice" }).catch(() => {});
+    }
+  }
+
   return (
     <>
       {user ? (
@@ -175,7 +298,7 @@ export function AccountButton() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={plans.open || Boolean(bought) || Boolean(returnError)} onOpenChange={open => { if (!open) { closePlans(); setBought(null); setReturnError(""); } }}>
+      <Dialog open={plans.open || Boolean(bought) || confirming || Boolean(returnError)} onOpenChange={open => { if (!open && !confirming) { closePlans(); setBought(null); setReturnError(""); } }}>
         <DialogContent className="share-dialog plans-dialog">
           {bought ? (
             <>
@@ -183,6 +306,12 @@ export function AccountButton() {
               <DialogTitle>{t("Your pass is ready.")}</DialogTitle>
               <DialogDescription>{bought.tier && bought.tier !== "trial" ? `${describeLimits(limitsOf(bought.tier))}, ` : ""}{describeTime(bought.activeUntil)}{t(". Gifts you’ve already sent now stay open")}{" "}{bought.giftDays === 1 ? t("1 day") : t("{0} days", { 0: bought.giftDays })} {t("from when you sent them, too. Thank you for helping keep Aphrodite alive ♥")}</DialogDescription>
               <button type="button" className="primary-button" onClick={() => { setBought(null); closePlans(); document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }); }}>{t("Send a gift")}</button>
+            </>
+          ) : confirming ? (
+            <>
+              <p className="eyebrow">{t("ALMOST THERE")}</p>
+              <DialogTitle>{t("Checking your payment")}</DialogTitle>
+              <DialogDescription>{t("Confirming your payment and activating your pass…")}</DialogDescription>
             </>
           ) : returnError ? (
             <>
@@ -203,6 +332,13 @@ export function AccountButton() {
           )}
         </DialogContent>
       </Dialog>
+
+      <PriceNoticeDialog
+        open={showPriceNotice}
+        onDismiss={dismissNotice}
+        account={devPreviewNotice ? { email: "member@example.com", trialEndsAt: 0, passUntil: Date.now() + 21 * 86400000, activeUntil: Date.now() + 21 * 86400000, active: true, source: "pass", tier: "month", sendLimit: 3, perDays: 14, giftDays: 14, wordLimit: 2000, photoLimit: 12, sendsLeft: 2, sendsResetAt: 0, canSend: true, priceNotice: true } : account}
+        pricing={pricing}
+      />
     </>
   );
 }

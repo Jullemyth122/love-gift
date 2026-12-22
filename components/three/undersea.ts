@@ -62,7 +62,8 @@ const CAUSTIC_GLSL = /* glsl */`
     p += 0.24 * vec2(sin(p.y * 1.9 + t * 0.7), sin(p.x * 1.7 - t * 0.6));
     p += 0.08 * vec2(sin(p.y * 4.7 - t * 1.1), sin(p.x * 5.1 + t * 0.9));
     float a = seaCells(p, t * 0.8), b = seaCells(p * 1.37 + vec2(5.2, 1.3), t * 0.62 + 2.0);
-    return 1.25 * pow(1.0 - smoothstep(0.0, 0.13, a), 3.0) + 0.7 * pow(1.0 - smoothstep(0.0, 0.1, b), 3.0);
+    float ca = 1.0 - smoothstep(0.0, 0.13, a), cb = 1.0 - smoothstep(0.0, 0.1, b);
+    return 1.25 * (ca * ca * ca) + 0.7 * (cb * cb * cb);
   }
 `;
 const SEA_VERTEX_PARS = /* glsl */`uniform mat4 uSeaFrame;\nvarying vec3 vSeaPos;\n`;
@@ -464,7 +465,7 @@ export function undersea(o: SeaOptions): SurroundingsSet & { dispose(): void } {
         vec3 v = normalize(vWorld - cameraPosition);
         float h = max(v.y, 0.0);
         // What the water itself shows that way (as the sky dome does), for the far surface to melt into.
-        vec3 water = mix(uHaze, mix(uHorizon, uTop, pow(clamp(h * 1.6, 0.0, 1.0), 0.6)), smoothstep(0.0, 0.09, h));
+        vec3 water = mix(uHaze, mix(uHorizon, uTop, pow(clamp(h * 1.6, 1e-4, 1.0), 0.6)), smoothstep(0.0, 0.09, h));
         vec2 p = vLocal.xz;
         float swell = sin(p.x * 0.8 + uTime * 0.7) * 0.5 + sin(p.y * 0.65 - uTime * 0.55 + p.x * 0.3) * 0.5;
         // Straight up, the sky shows through (a bright window); further out the surface mirrors the water below.
@@ -515,24 +516,30 @@ export function undersea(o: SeaOptions): SurroundingsSet & { dispose(): void } {
       }
       void main() {
         vec3 ro = uCam, rd = normalize(vLocal - uCam);
-        vec3 inv = 1.0 / rd;
+        vec3 safeRd = vec3(
+          abs(rd.x) < 1e-5 ? 1e-5 : rd.x,
+          abs(rd.y) < 1e-5 ? 1e-5 : rd.y,
+          abs(rd.z) < 1e-5 ? 1e-5 : rd.z
+        );
+        vec3 inv = 1.0 / safeRd;
         vec3 t0 = (uMin - ro) * inv, t1 = (uMax - ro) * inv;
         vec3 tn = min(t0, t1), tf = max(t0, t1);
         float near = max(max(max(tn.x, tn.y), tn.z), 0.0);
         float far = min(min(tf.x, tf.y), tf.z);
         // (They end at the sand.)
-        if (rd.y < 0.0) far = min(far, (0.0 - ro.y) / rd.y);
+        if (rd.y < -1e-5) far = min(far, (0.0 - ro.y) / rd.y);
         near = max(near, 2.0); far = min(far, near + 20.0);
         if (far <= near) discard;
         float len = far - near, stepLen = len / float(STEPS);
-        float jitter = rHash(gl_FragCoord.xy + fract(uTime * 7.0) * 31.0);
+        float jitter = rHash(gl_FragCoord.xy);
         float sum = 0.0;
         for (int i = 0; i < STEPS; i++) {
           float tt = near + (float(i) + jitter) * stepLen;
           vec3 p = ro + rd * tt;
           vec2 q = (p.xz + uSun * (uTopY - p.y)) * 0.24;
           float e = cells(q, uTime * 0.22);
-          float shaft = pow(1.0 - smoothstep(0.0, 0.3, e), 3.0) * (0.4 + 0.6 * rNoise(q * 0.7 + uTime * 0.04));
+          float sh = 1.0 - smoothstep(0.0, 0.3, e);
+          float shaft = (sh * sh * sh) * (0.4 + 0.6 * rNoise(q * 0.7 + uTime * 0.04));
           // Brighter toward the surface, fading into the distance.
           float w = mix(0.2, 1.0, smoothstep(0.0, uTopY, p.y)) * exp(-tt * 0.05);
           sum += shaft * w;
@@ -684,7 +691,7 @@ export function undersea(o: SeaOptions): SurroundingsSet & { dispose(): void } {
   const vents = rocks.filter((_, i) => i < 4).map(k => new THREE.Vector3(k.x + k.r * 0.3, k.h * 0.9, k.z + k.r * 0.2));
   vents.push(new THREE.Vector3(-0.9 * Math.max(1, clear), 0, -3.6));
   const PER = o.lite ? 9 : 16;
-  const bubbles = vents.flatMap((v, s) => Array.from({ length: PER }, (_, i) => ({ vent: v, rise: 0.32 + rnd() * 0.22, offset: (i + rnd() * 0.6) / PER, size: 0.016 + rnd() ** 2 * 0.034, phase: rnd() * 6.28, stream: s })));
+  const bubbles = vents.flatMap((v, s) => Array.from({ length: PER }, (_, i) => ({ vent: v, rise: 0.32 + rnd() * 0.22, offset: (i + rnd() * 0.6) / PER, size: 0.010 + rnd() ** 2 * 0.020, phase: rnd() * 6.28, stream: s })));
   const bubbleMat = keep(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uRim: { value: new THREE.Color("#ffffff") }, uWater: { value: new THREE.Color(look.horizon) } }]),
@@ -704,12 +711,15 @@ export function undersea(o: SeaOptions): SurroundingsSet & { dispose(): void } {
       uniform vec3 uRim, uWater; varying vec3 vN, vV;
       void main() {
         vec3 n = normalize(vN);
-        float f = pow(1.0 - abs(dot(n, vV)), 2.5);
-        // Clear in the middle, a bright silvery rim, and a glint of the light above.
-        vec3 l = normalize(vec3(0.3, 0.9, 0.3));
-        float glint = pow(max(dot(reflect(-vV, n), l), 0.0), 40.0);
-        vec3 col = mix(uWater * 1.4, uRim, f) + glint * 1.5;
-        gl_FragColor = vec4(col, clamp(0.1 + f * 0.85 + glint, 0.0, 1.0));
+        float ndv = clamp(abs(dot(n, vV)), 0.0, 1.0);
+        float f = 0.03 + 0.97 * pow(1.0 - ndv, 3.4);
+        // Real underwater air-pocket refraction: dark Snell band below, shimmering sunlit top cap & sharp highlight!
+        vec3 l = normalize(vec3(0.28, 0.92, 0.28));
+        float topCap = smoothstep(0.0, 0.85, n.y);
+        float glint = pow(clamp(dot(reflect(-vV, n), l), 1e-4, 1.0), 140.0);
+        vec3 refr = mix(uWater * 0.45, uWater * 1.45, topCap);
+        vec3 col = mix(refr, mix(uWater * 1.35, uRim, 0.68), f) + uRim * glint * 1.8;
+        gl_FragColor = vec4(col, clamp(0.06 + f * 0.78 + glint * 0.95, 0.0, 0.94));
         #include <fog_fragment>
       }`,
   }));

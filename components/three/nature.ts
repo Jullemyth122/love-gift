@@ -155,97 +155,139 @@ function crystalAtlas() {
 }
 
 /**
- * Falling snow, as real flakes: crystals that tumble as they fall, in three depths. Far away a haze of tiny flakes,
- * in the middle the crystals themselves, and a few big ones drifting right past the camera, soft and out of focus
- * (the camera is focused on the gift). (No flakes flash or glint: with a few hundred of them, even brief glints
- * read as flickering.) All of it moves on the
- * graphics card, from the clock: nothing is touched per frame but one number.
+ * Falling snow as TRUE 3D world-space tumbling crystal meshes (1 GPU InstancedMesh draw call, zero 2D billboarding!).
+ * Every snowflake occupies a real 3D position in a 360° cylindrical volume around the scene and genuinely tumbles,
+ * tilts, and foreshortens around its own 3D axis as it drifts down — so orbiting or zooming moves naturally around
+ * and past the falling snow instead of flat 2D sprites following the camera.
  */
-export function snow(options: { count: number; top: number; floor: number }): Layer {
-  // Flakes are born well above the picture: `top` is in view for the far ones, but a flake near the camera at that
-  // height would be seen appearing out of thin air. More flakes for the taller column, so as many are in view.
-  const { floor } = options, rnd = random(5), top = options.top + 2.5;
-  const count = Math.round(options.count * (top - floor) / Math.max(options.top - floor, 1));
-  const near = Math.max(6, Math.round(count * 0.05)), far = Math.round(count * 0.4), mid = count - near - far;
-  const positions = new Float32Array(count * 3), seeds = new Float32Array(count * 4), sizes = new Float32Array(count);
-  let i = 0;
-  const flake = (x: number, z: number, size: number, speed: number) => {
-    positions.set([x, floor + rnd() * (top - floor), z], i * 3);
-    // speed, phase, spin (either way), design (the small star is for the far haze)
-    const design = size < 0.08 ? 3 : Math.floor(rnd() * 3);
-    seeds.set([speed, rnd() * 50, (rnd() - 0.5) * 1.6, design], i * 4);
-    sizes[i++] = size;
-  };
-  for (let k = 0; k < far; k++) flake((rnd() - 0.5) * 8, -2.6 + rnd() * 2, 0.05 + rnd() * 0.03, 0.18 + rnd() * 0.12);
-  for (let k = 0; k < mid; k++) flake((rnd() - 0.5) * 6.5, -0.8 + rnd() * 2.8, 0.17 + rnd() * 0.13, 0.26 + rnd() * 0.2);
-  for (let k = 0; k < near; k++) flake((rnd() < 0.5 ? -1 : 1) * (0.7 + rnd() * 1.5), 2.2 + rnd() * 1.6, 0.45 + rnd() * 0.3, 0.42 + rnd() * 0.2);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 4));
-  geometry.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
+export function snow(options: { count: number; top: number; floor: number; radius?: number }): Layer {
+  const { floor } = options, rnd = random(5), top = options.top + 3.2;
+  const maxR = options.radius ?? 10.5;
+  const count = Math.round(options.count * 1.35 * (top - floor) / Math.max(options.top - floor, 1));
+
+  const offsets = new Float32Array(count * 3);
+  const seeds = new Float32Array(count * 4);
+  const axes = new Float32Array(count * 3);
+  const scales = new Float32Array(count);
+
+  const axisTmp = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    // True 360° 3D volumetric distribution around the whole scene (inner, mid, and far snow layers in real 3D space!)
+    const angle = rnd() * Math.PI * 2;
+    const band = rnd();
+    const r = band < 0.35
+      ? 0.65 + Math.sqrt(rnd()) * (maxR * 0.42)
+      : band < 0.78
+        ? maxR * 0.32 + Math.sqrt(rnd()) * (maxR * 0.48)
+        : maxR * 0.65 + rnd() * (maxR * 0.55);
+    const x = Math.cos(angle) * r;
+    const z = Math.sin(angle) * r;
+    const y = floor + rnd() * (top - floor);
+    offsets.set([x, y, z], i * 3);
+
+    // Physical 3D snowflake crystal diameter (realistic delicate scale; slightly larger far out so distant snow stays visible)
+    const size = 0.055 + rnd() * 0.075 + (band > 0.78 ? 0.025 : 0);
+    const speed = 0.24 + rnd() * 0.28;
+    const spin = (rnd() < 0.5 ? -1 : 1) * (0.65 + rnd() * 1.45);
+    const design = size < 0.075 ? 3 : Math.floor(rnd() * 3);
+    seeds.set([speed, rnd() * 60, spin, design], i * 4);
+
+    // Random 3D tumble axis so flakes genuinely pitch, roll & yaw in 3D space (never stuck flat to the camera!)
+    axisTmp.set(rnd() - 0.5, (rnd() - 0.5) * 0.85, rnd() - 0.5).normalize();
+    if (axisTmp.lengthSq() < 0.01) axisTmp.set(1, 0.3, 0.2).normalize();
+    axes.set([axisTmp.x, axisTmp.y, axisTmp.z], i * 3);
+    scales[i] = size;
+  }
+
+  const baseGeo = new THREE.PlaneGeometry(1, 1);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = baseGeo.index;
+  geometry.attributes.position = baseGeo.attributes.position;
+  geometry.attributes.uv = baseGeo.attributes.uv;
+  geometry.setAttribute("aOffset", new THREE.InstancedBufferAttribute(offsets, 3));
+  geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 4));
+  geometry.setAttribute("aAxis", new THREE.InstancedBufferAttribute(axes, 3));
+  geometry.setAttribute("aScale", new THREE.InstancedBufferAttribute(scales, 1));
+  geometry.instanceCount = count;
+
   const atlas = crystalAtlas();
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: atlas }, time: { value: 0 }, top: { value: top }, floor: { value: floor }, scale: { value: 400 }, focus: { value: 8 } },
-    transparent: true, depthWrite: false,
+    uniforms: { map: { value: atlas }, time: { value: 0 }, top: { value: top }, floor: { value: floor } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
     vertexShader: /* glsl */`
-      uniform float time, top, floor, scale, focus;
-      attribute vec4 seed; attribute float size;
-      varying float vSpin, vDesign, vBlur, vFade;
+      uniform float time, top, floor;
+      attribute vec3 aOffset;
+      attribute vec4 aSeed;
+      attribute vec3 aAxis;
+      attribute float aScale;
+      varying vec2 vUv;
+      varying float vDesign, vFade, vShade;
+
+      vec3 rotateAxisAngle(vec3 v, vec3 axis, float ang) {
+        float c = cos(ang), s = sin(ang);
+        return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
+      }
+
       void main() {
-        float h = top - floor;
-        vec3 p = position;
-        float fallen = mod(p.y - floor - seed.x * time, h);
-        p.y = floor + fallen;
-        // Flakes don't fall straight: each sways on two slow waves of its own and drifts a little in depth.
-        p.x += sin(time * 0.7 + seed.y) * 0.2 + sin(time * 0.29 + seed.y * 2.3) * 0.12;
-        p.z += cos(time * 0.43 + seed.y * 1.7) * 0.1;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float h = max(top - floor, 1.0);
+        vec3 center = aOffset;
+        float fallen = mod(center.y - floor - aSeed.x * time, h);
+        center.y = floor + fallen;
+        // Organic 3D breeze drift in both X and Z
+        center.x += sin(time * 0.65 + aSeed.y) * 0.28 + sin(time * 0.27 + aSeed.y * 2.1) * 0.14;
+        center.z += cos(time * 0.48 + aSeed.y * 1.5) * 0.22 + cos(time * 0.23 + aSeed.y * 1.9) * 0.12;
+
+        // Genuine 3D tumbling crystal orientation in world space (pitch + roll + yaw, zero camera billboarding!)
+        float ang = time * aSeed.z + aSeed.y;
+        vec3 localPos = position * aScale;
+        // Initial random tilt so flakes start at diverse 3D angles even at t = 0
+        vec3 tilted = rotateAxisAngle(localPos, normalize(vec3(aAxis.y, -aAxis.x, 0.35)), aSeed.y * 0.37 + sin(time * 1.15 + aSeed.y) * 0.55);
+        vec3 spun = rotateAxisAngle(tilted, aAxis, ang);
+
+        // Compute rotated 3D normal for gentle soft moonlight sheen across tumbling facets
+        vec3 nrm = rotateAxisAngle(rotateAxisAngle(vec3(0.0, 0.0, 1.0), normalize(vec3(aAxis.y, -aAxis.x, 0.35)), aSeed.y * 0.37 + sin(time * 1.15 + aSeed.y) * 0.55), aAxis, ang);
+        vShade = 0.84 + 0.16 * abs(dot(normalize(nrm), normalize(vec3(0.3, 0.85, 0.45))));
+
+        vec4 mv = modelViewMatrix * vec4(center + spun, 1.0);
         gl_Position = projectionMatrix * mv;
-        float depth = max(-mv.z, 0.1);
-        // A flake drawn smaller than a few pixels flashes on and off as it slides between pixels: it's drawn no
-        // smaller than that, and fainter by as much, so it gives the same light without the flicker.
-        float px = size * scale / depth;
-        gl_PointSize = max(px, 3.0);
-        vFade = clamp(px / 3.0, 0.0, 1.0);
-        vFade *= vFade;
-        vSpin = time * seed.z + seed.y;
-        vDesign = seed.w;
-        // Nearer than the gift by a good way: out of focus.
-        vBlur = clamp((focus * 0.72 - depth) / (focus * 0.3), 0.0, 1.0);
+
+        float depth = max(-mv.z, 0.05);
         float k = fallen / h;
-        vFade *= smoothstep(0.0, 0.05, k) * smoothstep(1.0, 0.92, k);
+        // Smooth top spawn fade, gentle ground dissolve, soft near-lens fade (no giant camera-slap!), and far distance haze
+        float heightFade = smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.90, k);
+        float nearFade = smoothstep(0.75, 2.0, depth);
+        float farFade = 1.0 - smoothstep(14.0, 26.0, depth);
+        vFade = heightFade * nearFade * farFade;
+        vUv = uv;
+        vDesign = aSeed.w;
       }`,
     fragmentShader: /* glsl */`
       uniform sampler2D map;
-      varying float vSpin, vDesign, vBlur, vFade;
+      varying vec2 vUv;
+      varying float vDesign, vFade, vShade;
       void main() {
-        vec2 c = gl_PointCoord - 0.5;
-        float s = sin(vSpin), co = cos(vSpin);
-        vec2 r = vec2(co * c.x - s * c.y, s * c.x + co * c.y);
-        if (dot(r, r) > 0.25) discard;
-        vec2 cell = vec2(mod(vDesign, 2.0), 1.0 - floor(vDesign / 2.0)) * 0.5;
-        vec4 t = texture2D(map, cell + (r + 0.5) * 0.5, vBlur * 4.0);
-        // Out of focus, a flake becomes a soft round blur of light, its shape lost.
-        float disc = smoothstep(0.5, 0.05, length(c));
-        float a = mix(t.a, disc * 0.62, vBlur);
-        vec3 col = mix(t.rgb, vec3(0.96, 0.98, 1.0), vBlur) * 0.95;
-        gl_FragColor = vec4(col, a * vFade);
+        float d = floor(vDesign + 0.5);
+        vec2 cell = vec2(mod(d, 2.0), 1.0 - floor(d / 2.0)) * 0.5;
+        vec4 t = texture2D(map, cell + vec2(0.014) + vUv * 0.472);
+        float radMask = 1.0 - smoothstep(0.37, 0.49, length(vUv - 0.5));
+        float crystalAlpha = smoothstep(0.22, 0.58, t.a) * radMask;
+        float a = crystalAlpha * vFade;
+        if (a < 0.02) discard;
+        gl_FragColor = vec4(vec3(0.96, 0.98, 1.0) * vShade, a);
       }`,
   });
-  const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false;
-  points.userData.noAO = true;
-  const buffer = new THREE.Vector2();
-  // Point sizes are in pixels: they follow the drawing size, and the focus follows the camera.
-  points.onBeforeRender = (renderer, _scene, camera) => {
-    renderer.getDrawingBufferSize(buffer);
-    material.uniforms.scale.value = buffer.y * 0.5;
-    material.uniforms.focus.value = camera.position.length();
-  };
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.userData.noAO = true;
+  mesh.userData.noInk = true;
+
   return {
-    object: points,
+    object: mesh,
     update(t) { material.uniforms.time.value = t; },
-    dispose() { geometry.dispose(); material.dispose(); atlas.dispose(); },
+    dispose() { baseGeo.dispose(); geometry.dispose(); material.dispose(); atlas.dispose(); },
   };
 }
 

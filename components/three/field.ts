@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { paint, random } from "./flora";
 import { fieldGrass, meadowBlade, NOISE_GLSL, type Kit } from "./arrangements";
+import { createDistantDandelionPuffMaterial, distantDandelionPuffGeometry, distantDandelionStemGeometry } from "./dandelion";
 import { growTree, treeMaterials, type TreeKind } from "./trees";
 import type { SkyLook } from "./environment";
 import type { SurroundingsSet } from "./surroundings";
@@ -27,12 +28,26 @@ export type FieldOptions = {
    * it (no grass, flowers, trees or path inside), and stays flat a little beyond. 0 for the robots, who stand in it.
    */
   clear?: number;
+  /** Keep the winding dirt footpath cleanly outside this radius even when grass seamlessly covers the middle (`clear: 0`). */
+  pathClear?: number;
   /** Painted: its sky gets painted clouds too (unpainted, solid puffs look like plastic; the sky's own glow is enough). */
   painted?: boolean;
   /** How big the scene is: 1 for the robots (framed close), about 2 for flowers (framed twice as far); grass, flowers and trees grow with it. */
   scale?: number;
   /** The sea down in the sun's valley (default true). False round a scene with water of its own (a pond): the meadow just rolls on into the haze. */
   sea?: boolean;
+  /** Pure field of dandelions: scatters thousands of dense swaying dandelion puffballs across the rolling hills to the treeline. */
+  dandelionsOnly?: boolean;
+  /** Optional hex tint for distant dandelion puffs (when colored dandelions or flying dandelion seeds are requested). */
+  dandelionTint?: string;
+  /** Keep the meadow clean lush emerald grass without distracting mixed wildflowers (used behind a solo hero dandelion). */
+  noWildflowers?: boolean;
+  /** Omit the dirt footpath for unbroken grassy/dandelion/snowy fields. */
+  noPath?: boolean;
+  /** Scatter festive winter wildflower fields across the snowy rolling hills strictly outside `clear` radius. */
+  winterFlowers?: boolean;
+  /** Keep the horizon open (no background tree groves or photobombing mid-frame trees) for scenic valley overlooks like twilight lantern hillsides. */
+  openHorizon?: boolean;
 };
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -119,28 +134,31 @@ function wildflower(head: THREE.Color, eye: THREE.Color) {
  * (or moon's) path glittering across it toward the viewer.
  */
 function seaMaterial(o: FieldOptions, wind: { value: number }) {
-  const material = new THREE.MeshStandardMaterial({ color: o.night ? "#0b1a30" : o.sunset ? "#2c4a6a" : "#215c7c", roughness: 0.16, metalness: 0, envMapIntensity: 1.1 });
+  const material = new THREE.MeshStandardMaterial({ color: o.night ? "#0b1a30" : o.sunset ? "#2c4a6a" : "#215c7c", roughness: 0.16, metalness: 0, envMapIntensity: 1.1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   material.onBeforeCompile = shader => {
     shader.uniforms.uSun = { value: new THREE.Vector3(...o.sky.glowDir).normalize() };
     shader.uniforms.uSunColor = { value: new THREE.Color(o.sky.glow) };
     shader.uniforms.uTime = wind;
     shader.uniforms.uGlitter = { value: o.night ? 0.4 : 1 }; // (the moon's path softer than the sun's)
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform vec3 uSun;\nvarying vec3 vSeaW;\nvarying vec3 vSunW;")
-      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvSeaW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\nvSunW = normalize( mat3( modelMatrix ) * uSun );");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uSunColor;\nuniform float uTime;\nuniform float uGlitter;\nvarying vec3 vSeaW;\nvarying vec3 vSunW;\n${NOISE_GLSL}`)
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform vec3 uSun;\nvarying vec3 vSeaW;\nvarying vec2 vSeaLocal;\nvarying vec3 vSunW;\nvarying vec3 vSeaRight;\nvarying vec3 vSeaUp;\nvarying vec3 vSeaFwd;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvSeaW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\nvSeaLocal = transformed.xz;\nmat3 seaRot = mat3( modelMatrix );\nvSunW = normalize( seaRot * uSun );\nvSeaRight = normalize( seaRot[0] );\nvSeaUp = normalize( seaRot[1] );\nvSeaFwd = normalize( seaRot[2] );");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\nuniform vec3 uSunColor;\nuniform float uTime;\nuniform float uGlitter;\nvarying vec3 vSeaW;\nvarying vec2 vSeaLocal;\nvarying vec3 vSunW;\nvarying vec3 vSeaRight;\nvarying vec3 vSeaUp;\nvarying vec3 vSeaFwd;\n${NOISE_GLSL}`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-        vec2 sw = vSeaW.xz;
+        // Sample waves in stable sea-local space so water never slides, stretches, or follows camera rotation.
+        vec2 sw = vSeaLocal;
         float w1 = vnoise3( vec3( sw * vec2( 0.8, 2.4 ), uTime * 0.45 ) ), w2 = vnoise3( vec3( sw * vec2( 2.2, 5.6 ) + 9.0, uTime * 0.8 ) );
         vec3 ripple = vec3( ( w1 - 0.5 ) * 0.22 + ( w2 - 0.5 ) * 0.12, 0.0, ( w2 - 0.5 ) * 0.3 );
-        normal = normalize( normal + ( viewMatrix * vec4( ripple, 0.0 ) ).xyz );`)
+        vec3 rippleW = vSeaRight * ripple.x + vSeaUp * ripple.y + vSeaFwd * ripple.z;
+        normal = normalize( normal + ( viewMatrix * vec4( rippleW, 0.0 ) ).xyz );`)
       .replace("#include <opaque_fragment>", `
         {
           vec3 V = normalize( vSeaW - cameraPosition );
-          vec2 sw2 = vSeaW.xz;
+          vec2 sw2 = vSeaLocal;
           float g1 = vnoise3( vec3( sw2 * vec2( 1.1, 3.4 ), uTime * 0.6 ) ), g2 = vnoise3( vec3( sw2 * vec2( 3.3, 8.1 ) + 4.0, uTime * 1.1 ) );
-          vec3 N = normalize( vec3( ( g1 - 0.5 ) * 0.2 + ( g2 - 0.5 ) * 0.14, 1.0, ( g2 - 0.5 ) * 0.42 ) );
-          float facing = max( dot( reflect( V, N ), vSunW ), 0.0 );
-          outgoingLight += uSunColor * uGlitter * ( pow( facing, 700.0 ) * 7.0 + pow( facing, 60.0 ) * 0.3 + pow( facing, 9.0 ) * 0.04 );
+          vec3 localN = normalize( vec3( ( g1 - 0.5 ) * 0.2 + ( g2 - 0.5 ) * 0.14, 1.0, ( g2 - 0.5 ) * 0.42 ) );
+          vec3 N = normalize( vSeaRight * localN.x + vSeaUp * localN.y + vSeaFwd * localN.z );
+          float facing = clamp( dot( reflect( V, N ), vSunW ), 1e-4, 1.0 );
+          outgoingLight += min( uSunColor * uGlitter * ( pow( facing, 700.0 ) * 7.0 + pow( facing, 60.0 ) * 0.3 + pow( facing, 9.0 ) * 0.04 ), vec3( 6.0 ) );
         }
         #include <opaque_fragment>`);
   };
@@ -174,43 +192,340 @@ function cloud(rnd: () => number, material: THREE.Material, lit: THREE.Color, sh
   return mesh;
 }
 
-/** A few birds, far off, wheeling over the field: each two dark wings that beat, then glide. */
-function birds(rnd: () => number, o: FieldOptions, center: THREE.Vector3) {
-  const flock = new THREE.Group();
-  const material = new THREE.MeshBasicMaterial({ color: o.sunset ? "#3b2a33" : "#3a4150", side: THREE.DoubleSide });
-  const wing = new THREE.BufferGeometry();
-  wing.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0.05, 0.24, 0.02, -0.03, 0, 0, -0.05, 0.24, 0.02, -0.03, 0.11, 0.01, 0.03, 0, 0, 0.05], 3));
-  wing.computeVertexNormals();
-  const members: { bird: THREE.Group; left: THREE.Mesh; right: THREE.Mesh; offset: THREE.Vector3; phase: number }[] = [];
-  for (let i = 0; i < 6; i++) {
-    const bird = new THREE.Group(), left = new THREE.Mesh(wing, material), right = new THREE.Mesh(wing, material);
-    right.scale.x = -1;
-    bird.add(left, right);
-    bird.userData.noAO = left.userData.noAO = right.userData.noAO = true;
-    flock.add(bird);
-    members.push({ bird, left, right, offset: new THREE.Vector3((rnd() - 0.5) * 2.4, (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 2.4), phase: rnd() * 9 });
+/** Builds a sculpted avian fuselage + head/beak + forked swallow/gull tail with vertical sunlit/shadow shading. */
+function birdBodyGeometry(shade: THREE.Color, lit: THREE.Color) {
+  // Smooth streamlined cross-sections along +Z (forward) from tail base (-0.14) to beak tip (+0.19).
+  const rings: [number, number, number, number][] = [
+    [-0.14, 0.011, 0.005, 0.005],
+    [-0.075, 0.020, 0.013, 0.002],
+    [0.0, 0.028, 0.021, 0.0],
+    [0.06, 0.025, 0.020, 0.003],
+    [0.105, 0.014, 0.012, 0.010],
+    [0.145, 0.016, 0.014, 0.014],
+    [0.19, 0.002, 0.002, 0.010],
+  ];
+  const segs = 6;
+  const pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
+  for (let r = 0; r < rings.length; r++) {
+    const [z, rx, ry, y0] = rings[r];
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const x = Math.cos(a) * rx, y = y0 + Math.sin(a) * ry;
+      pos.push(x, y, z);
+      const t = smooth(Math.sin(a), -0.7, 0.85);
+      c.copy(shade).lerp(lit, t);
+      col.push(c.r, c.g, c.b);
+    }
   }
-  const at = new THREE.Vector3(), ahead = new THREE.Vector3();
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < segs; s++) {
+      const a = r * segs + s, b = r * segs + ((s + 1) % segs);
+      const d = (r + 1) * segs + s, e = (r + 1) * segs + ((s + 1) % segs);
+      idx.push(a, d, b, b, d, e);
+    }
+  }
+  // Forked swallow/gull tail fan extending backward along -Z.
+  const base = pos.length / 3;
+  const tailPts: [number, number, number, number][] = [
+    [0, 0.005, -0.11, 0.55],
+    [-0.016, 0.004, -0.135, 0.45],
+    [0.016, 0.004, -0.135, 0.45],
+    [-0.056, 0.008, -0.245, 0.65],
+    [0, 0.004, -0.188, 0.5],
+    [0.056, 0.008, -0.245, 0.65],
+  ];
+  for (const [x, y, z, t] of tailPts) {
+    pos.push(x, y, z);
+    c.copy(shade).lerp(lit, t);
+    col.push(c.r, c.g, c.b);
+  }
+  idx.push(base, base + 1, base + 4, base + 1, base + 3, base + 4, base, base + 4, base + 2, base + 2, base + 4, base + 5);
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Builds a cambered wing strip from an array of cross-sections: [x, zLead, yLead, zMid, yMid, zTrail, yTrail]. */
+function buildWingStrip(sections: number[][], tip: [number, number, number] | null, shade: THREE.Color, lit: THREE.Color) {
+  const pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
+  for (let i = 0; i < sections.length; i++) {
+    const [x, zL, yL, zM, yM, zT, yT] = sections[i];
+    const spanFade = i / Math.max(1, sections.length - 1);
+    const pts: [number, number, number, number][] = [
+      [x, yL, zL, 0.88 - spanFade * 0.15],
+      [x, yM, zM, 0.95 - spanFade * 0.2],
+      [x, yT, zT, 0.28],
+    ];
+    for (const [px, py, pz, t] of pts) {
+      pos.push(px, py, pz);
+      c.copy(shade).lerp(lit, t);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let i = 0; i < sections.length - 1; i++) {
+    const a = i * 3, b = (i + 1) * 3;
+    idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+  }
+  if (tip) {
+    const last = (sections.length - 1) * 3;
+    const tipIdx = pos.length / 3;
+    pos.push(tip[0], tip[1], tip[2]);
+    c.copy(shade).lerp(lit, 0.52);
+    col.push(c.r, c.g, c.b);
+    idx.push(last, tipIdx, last + 1, last + 1, tipIdx, last + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Two atmospheric depth layers of sculpted, articulated horizon birds soaring and banking gracefully
+ * across the distant skyline: two-segment wings (shoulder + delayed wrist primary flex), natural
+ * flap-burst -> thermal M-arch glide cycles, and soft sky-haze aerial perspective.
+ */
+function birds(rnd: () => number, o: FieldOptions, ahead: THREE.Vector2, left: THREE.Vector2, clear: number, scale: number) {
+  const flock = new THREE.Group();
+  const horizonCol = new THREE.Color(o.sky.horizon);
+  const glowCol = new THREE.Color(o.sky.glow);
+  const hazeCol = horizonCol.clone().lerp(glowCol, o.sunset ? 0.38 : 0.16);
+
+  // Inner arm (shoulder -> wrist, forward cambered sweep) and outer primary (wrist -> sleek crescent tip).
+  const innerSections = [
+    [0.010, 0.056, 0.005, 0.004, 0.017, -0.074, 0.000],
+    [0.092, 0.074, 0.016, 0.014, 0.027, -0.068, 0.006],
+    [0.175, 0.080, 0.020, 0.020, 0.027, -0.056, 0.008],
+    [0.252, 0.068, 0.014, 0.014, 0.019, -0.044, 0.004],
+  ];
+  const outerSections = [
+    [-0.005, 0.054, 0.000, 0.002, 0.005, -0.056, -0.008],
+    [0.085, 0.036, 0.004, -0.014, 0.006, -0.062, -0.006],
+    [0.175, -0.004, 0.002, -0.040, 0.003, -0.074, -0.005],
+    [0.265, -0.054, -0.002, -0.076, -0.001, -0.094, -0.006],
+  ];
+  const outerTip: [number, number, number] = [0.355, -0.008, -0.126];
+
+  const makeLayerAssets = (hazeMix: number) => {
+    const baseShade = new THREE.Color(o.sunset ? "#45303b" : "#49586d").lerp(hazeCol, hazeMix);
+    const baseLit = new THREE.Color(o.sunset ? "#8f635e" : "#cfdceb").lerp(hazeCol, hazeMix * 0.85);
+    return {
+      body: birdBodyGeometry(baseShade, baseLit),
+      inner: buildWingStrip(innerSections, null, baseShade, baseLit),
+      outer: buildWingStrip(outerSections, outerTip, baseShade, baseLit),
+      material: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }),
+    };
+  };
+
+  const nearAssets = makeLayerAssets(0.30);
+  const farAssets = makeLayerAssets(0.58);
+
+  interface HorizonBird {
+    root: THREE.Group;
+    roll: THREE.Group;
+    innerL: THREE.Group;
+    outerL: THREE.Group;
+    innerR: THREE.Group;
+    outerR: THREE.Group;
+    depthCenter: number;
+    depthAmp: number;
+    depthHarm: number;
+    latAmp: number;
+    altCenter: number;
+    altAmp: number;
+    speed: number;
+    uOffset: number;
+    latSlot: number;
+    altSlot: number;
+    depthSlot: number;
+    phase: number;
+    flapFreq: number;
+    glideRate: number;
+  }
+
+  const members: HorizonBird[] = [];
+  const spawnFlock = (
+    count: number,
+    assets: ReturnType<typeof makeLayerAssets>,
+    cfg: {
+      depthCenter: number; depthAmp: number; depthHarm: number; latAmp: number;
+      altCenter: number; altAmp: number; speed: number; uStart: number;
+      scaleMin: number; scaleSpan: number; spacing: number;
+    },
+  ) => {
+    for (let i = 0; i < count; i++) {
+      const root = new THREE.Group();
+      const roll = new THREE.Group();
+      const body = new THREE.Mesh(assets.body, assets.material);
+
+      const innerL = new THREE.Group();
+      const innerLMesh = new THREE.Mesh(assets.inner, assets.material);
+      const outerL = new THREE.Group();
+      outerL.position.set(0.248, 0.014, 0.014);
+      const outerLMesh = new THREE.Mesh(assets.outer, assets.material);
+      outerL.add(outerLMesh);
+      innerL.add(innerLMesh, outerL);
+
+      // Static X-mirror parent lets innerR/outerR share the exact same shoulder/wrist angles cleanly.
+      const rightMirror = new THREE.Group();
+      rightMirror.scale.x = -1;
+      const innerR = new THREE.Group();
+      const innerRMesh = new THREE.Mesh(assets.inner, assets.material);
+      const outerR = new THREE.Group();
+      outerR.position.set(0.248, 0.014, 0.014);
+      const outerRMesh = new THREE.Mesh(assets.outer, assets.material);
+      outerR.add(outerRMesh);
+      innerR.add(innerRMesh, outerR);
+      rightMirror.add(innerR);
+
+      roll.add(body, innerL, rightMirror);
+      root.add(roll);
+      root.scale.setScalar(cfg.scaleMin + rnd() * cfg.scaleSpan);
+      root.traverse(obj => { obj.userData.noAO = true; });
+      flock.add(root);
+
+      // Loose organic echelon / V-ribbon spacing behind the flock leader.
+      const rank = Math.ceil(i / 2);
+      const side = i === 0 ? 0 : (i % 2 === 1 ? -1 : 1);
+      members.push({
+        root, roll, innerL, outerL, innerR, outerR,
+        depthCenter: cfg.depthCenter,
+        depthAmp: cfg.depthAmp,
+        depthHarm: cfg.depthHarm,
+        latAmp: cfg.latAmp,
+        altCenter: cfg.altCenter,
+        altAmp: cfg.altAmp,
+        speed: cfg.speed,
+        uOffset: cfg.uStart - i * cfg.spacing - rnd() * 0.018,
+        latSlot: side * (0.65 + rank * 0.72) + (rnd() - 0.5) * 0.9,
+        altSlot: (rnd() - 0.5) * 0.85 + rank * 0.14,
+        depthSlot: (rnd() - 0.5) * 1.4 - rank * 0.45,
+        phase: rnd() * Math.PI * 2,
+        flapFreq: 4.8 + rnd() * 1.35,
+        glideRate: 0.28 + rnd() * 0.14,
+      });
+    }
+  };
+
+  // Main horizon flock (7 birds) gliding in a wide, lazy figure-8 across the horizon sky.
+  spawnFlock(7, nearAssets, {
+    depthCenter: 27 + clear,
+    depthAmp: 4.6,
+    depthHarm: 2.8,
+    latAmp: 16.5,
+    altCenter: 3.9 + (scale - 1) * 1.25,
+    altAmp: 0.9,
+    speed: 0.055,
+    uStart: -0.14 + (rnd() - 0.5) * 0.14,
+    scaleMin: 0.88,
+    scaleSpan: 0.26,
+    spacing: 0.052,
+  });
+
+  // Far distant horizon ribbon (5 smaller, hazier silhouettes) drifting gently in counter-parallax near the skyline glow.
+  spawnFlock(5, farAssets, {
+    depthCenter: 39 + clear,
+    depthAmp: 3.8,
+    depthHarm: 1.8,
+    latAmp: 21.5,
+    altCenter: 2.75 + (scale - 1) * 0.95,
+    altAmp: 0.65,
+    speed: 0.042,
+    uStart: Math.PI + 0.12 + (rnd() - 0.5) * 0.16,
+    scaleMin: 0.64,
+    scaleSpan: 0.18,
+    spacing: 0.048,
+  });
+
+  const pPrev = new THREE.Vector3(), pNow = new THREE.Vector3(), pNext = new THREE.Vector3();
+  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+
+  const samplePos = (m: HorizonBird, t: number, out: THREE.Vector3) => {
+    const u = t * m.speed + m.uOffset;
+    const driftL = Math.sin(t * 0.21 + m.phase) * 0.65;
+    const driftY = Math.sin(t * 0.29 + m.phase * 1.3) * 0.28;
+    const driftD = Math.cos(t * 0.18 + m.phase) * 0.55;
+    const s = m.depthCenter + Math.cos(u) * m.depthAmp + Math.sin(u * 2) * m.depthHarm + m.depthSlot + driftD;
+    const l = Math.sin(u) * m.latAmp + m.latSlot + driftL;
+    const y = m.altCenter + Math.sin(u * 2 + 0.55) * m.altAmp + m.altSlot + driftY;
+    return out.set(ahead.x * s + left.x * l, y, ahead.y * s + left.y * l);
+  };
+
   return {
     object: flock,
     update(t: number) {
+      const dtSample = 0.18;
       for (const m of members) {
-        // Round a wide loop, each bird a little off the others, beating its wings and now and then gliding.
-        const a = t * 0.07 + m.phase * 0.02;
-        at.set(center.x + Math.cos(a) * 9, center.y + Math.sin(t * 0.3 + m.phase) * 0.3, center.z + Math.sin(a) * 4).add(m.offset);
-        ahead.set(center.x + Math.cos(a + 0.05) * 9, at.y, center.z + Math.sin(a + 0.05) * 4).add(m.offset);
-        m.bird.position.copy(at); m.bird.lookAt(ahead);
-        const glide = smooth(Math.sin(t * 0.5 + m.phase), 0.3, 0.8);
-        const beat = Math.sin(t * 9 + m.phase * 3) * 0.6 * (1 - glide) + 0.12;
-        m.left.rotation.z = beat; m.right.rotation.z = -beat;
+        samplePos(m, t - dtSample, pPrev);
+        samplePos(m, t, pNow);
+        samplePos(m, t + dtSample, pNext);
+
+        // Curvature -> smooth aerodynamic roll banking into turns.
+        v1.subVectors(pNow, pPrev).normalize();
+        v2.subVectors(pNext, pNow).normalize();
+        const turn = v1.x * v2.z - v1.z * v2.x;
+        const bank = THREE.MathUtils.clamp(turn * 16, -0.58, 0.58);
+
+        // Natural flap-burst -> thermal soar/glide rhythm (birds also lock wings out when banking hard).
+        const glideWave = Math.sin(t * m.glideRate + m.phase) + 0.35 * Math.sin(t * m.glideRate * 0.43 + m.phase * 1.7);
+        const glide = Math.max(smooth(glideWave, -0.18, 0.35), smooth(Math.abs(bank), 0.18, 0.44));
+
+        // 2-segment articulated wingbeat: asymmetric power downstroke + phase-lagged wrist primary flex.
+        const wPhase = t * m.flapFreq + m.phase * 2.3;
+        const flapShoulder = 0.05 + (Math.sin(wPhase) - 0.16 * Math.sin(2 * wPhase)) * 0.46;
+        const flapWrist = -0.18 + (Math.sin(wPhase - 0.95) - 0.18 * Math.cos(wPhase - 0.4)) * 0.52;
+        const flapPitch = -Math.cos(wPhase) * 0.15;
+
+        // Classic gull/swallow arched M-glide pose when soaring on thermals.
+        const shoulder = THREE.MathUtils.lerp(flapShoulder, 0.17, glide);
+        const wrist = THREE.MathUtils.lerp(flapWrist, -0.27, glide);
+        const wingPitch = THREE.MathUtils.lerp(flapPitch, 0.04, glide);
+        const bodyHeave = -Math.cos(wPhase) * 0.042 * (1 - glide);
+
+        m.root.position.set(pNow.x, pNow.y + bodyHeave, pNow.z);
+        m.root.lookAt(pNext.x, pNext.y + bodyHeave, pNext.z);
+        m.roll.rotation.z = bank;
+
+        m.innerL.rotation.z = m.innerR.rotation.z = shoulder;
+        m.innerL.rotation.x = m.innerR.rotation.x = wingPitch;
+        m.outerL.rotation.z = m.outerR.rotation.z = wrist;
       }
     },
   };
 }
 
+/**
+ * Shared exact footprint of the open field's winding dirt footpath (1 on the path, 0 off it).
+ * Used both by `openField()` (terrain color, grass, wildflowers, trees) and by `meadow()` in `arrangements.ts`
+ * so ZERO flowers, stems, leaves, or grass blades ever grow on the dirt footpath in any flower field.
+ */
+export function createFieldPath(sky: SkyLook, seed: number, pathClear: number, scale: number, disabled = false) {
+  const fbm = landNoise(seed % 97);
+  const FLAT = Math.max(3.5, pathClear + 1.5);
+  const sun = new THREE.Vector3(...sky.glowDir).normalize(), sunAngle = Math.atan2(sun.x, sun.z);
+  const ahead = new THREE.Vector2(Math.sin(sunAngle), Math.cos(sunAngle)), left = new THREE.Vector2(ahead.y, -ahead.x);
+  return (x: number, z: number, pad = 0) => {
+    if (disabled) return 0;
+    const s = x * ahead.x + z * ahead.y, l = x * left.x + z * left.y;
+    // Bends smoothly around the entire flower meadow, passing cleanly beside it on the left toward the sea.
+    const middle = 1.3 * Math.sin(s * 0.2 + 0.95)
+      + 0.25 * Math.sin(s * 0.53 + 2)
+      + Math.max(0, pathClear + 0.95 - 1.3) * Math.exp(-((s / (pathClear + 3.2)) ** 2));
+    const width = (0.36 - 0.14 * smooth(s, 0, 16)) * Math.min(scale, 1.5) + pad;
+    const d = Math.abs(l - middle) + (fbm(x * 1.3 + 40, z * 1.3, 2) - 0.5) * 0.14;
+    return (1 - smooth(d, width * 0.7, width * 1.2)) * (1 - smooth(s, FLAT + 8.5, FLAT + 13.5)) * (1 - smooth(-s, 9 * scale, 12 * scale));
+  };
+}
+
 export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   const group = new THREE.Group(), rnd = random(o.seed), fbm = landNoise(o.seed % 97), c2 = new THREE.Color();
-  const CLEAR = o.clear ?? 0, S = o.scale ?? 1, FLAT = Math.max(3.5, CLEAR + 1.5);
+  const CLEAR = o.clear ?? 0, PATH_CLEAR = Math.max(CLEAR, o.pathClear ?? 0), S = o.scale ?? 1, FLAT = Math.max(3.5, PATH_CLEAR + 1.5);
   // The frame of the walk: "ahead" toward the sun (where the sea is), "left" across it.
   const sun = new THREE.Vector3(...o.sky.glowDir).normalize(), sunAngle = Math.atan2(sun.x, sun.z);
   const ahead = new THREE.Vector2(Math.sin(sunAngle), Math.cos(sunAngle)), left = new THREE.Vector2(ahead.y, -ahead.x);
@@ -221,14 +536,8 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   const SEAS = o.sea ?? true;
   const shoreOf = (x: number, z: number) => !SEAS ? 0 : smooth(Math.hypot(x, z), FLAT + 8.5, FLAT + 15.5) * Math.exp(-((turnOf(x, z) / 0.6) ** 2));
   /** The path: 1 on it, 0 off it. It winds from behind the viewer, past them on their left, on toward the sea. */
-  const pathAt = (x: number, z: number) => {
-    const s = x * ahead.x + z * ahead.y, l = x * left.x + z * left.y;
-    // (It bends out round a scene in the middle, passing just beside it.)
-    const middle = 1.3 * Math.sin(s * 0.2 + 0.95) + 0.25 * Math.sin(s * 0.53 + 2) + Math.max(0, CLEAR + 0.8 - 1.3) * Math.exp(-((s / (CLEAR + 3)) ** 2));
-    const width = (0.36 - 0.14 * smooth(s, 0, 16)) * Math.min(S, 1.5);
-    const d = Math.abs(l - middle) + (fbm(x * 1.3 + 40, z * 1.3, 2) - 0.5) * 0.14;
-    return (1 - smooth(d, width * 0.7, width * 1.2)) * (1 - smooth(s, FLAT + 8.5, FLAT + 13.5)) * (1 - smooth(-s, 9 * S, 12 * S));
-  };
+  const pathAt = createFieldPath(o.sky, o.seed, PATH_CLEAR, S, Boolean(o.noPath || o.dandelionsOnly));
+  const onShore = (x: number, z: number, h: number) => SEAS && (h < SEA + 0.22 || shoreOf(x, z) > 0.10);
   const heightAt = (x: number, z: number) => {
     const r = Math.hypot(x, z), turn = turnOf(x, z);
     const toward = Math.exp(-((turn / 0.55) ** 2)), valley = 1 - 0.95 * toward;
@@ -246,8 +555,9 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
     return (rolling + hills) * (1 - shore) + (SEA - 0.6) * shore - pathAt(x, z) * 0.012;
   };
   // The meadow's colors: wide patches of lusher and drier grass, a finer mottle, the path's earth and the beach's sand.
-  const mid = new THREE.Color(o.snow ? "#e9eef5" : "#5f8a3c"), lush = new THREE.Color(o.snow ? "#dfe6f0" : "#3f6c2e");
-  const dry = new THREE.Color(o.snow ? "#f4f6fa" : o.sunset ? "#9a9445" : "#8d9a48");
+  const richGreen = o.dandelionsOnly || o.noWildflowers;
+  const mid = new THREE.Color(o.snow ? "#e9eef5" : richGreen ? "#487c2e" : "#5f8a3c"), lush = new THREE.Color(o.snow ? "#dfe6f0" : richGreen ? "#2b561d" : "#3f6c2e");
+  const dry = new THREE.Color(o.snow ? "#f4f6fa" : richGreen ? "#6a8b38" : o.sunset ? "#9a9445" : "#8d9a48");
   const earth = new THREE.Color(o.snow ? "#d6dbe4" : "#a08a62"), worn = new THREE.Color(o.snow ? "#e2e6ee" : "#bba783"), sand = new THREE.Color(o.snow ? "#eef1f6" : "#d2bd92");
   const grassAt = (x: number, z: number, out: THREE.Color) => {
     const wide = fbm(x * 0.16, z * 0.16), small = fbm(x * 0.55 + 7, z * 0.55 + 3, 3);
@@ -297,60 +607,123 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
     group.add(sea);
   }
 
-  // The grass: one instanced draw of thousands of blades, thick round them and thinning toward where the land rolls
-  // away (the land's own turf carries on from there). Each blade takes the color of the patch it grows in, and grows
-  // taller where the grass is lush, shorter where it's dry, trodden low where they stand and none on the path. Snow
-  // covers it all.
-  const free = (x: number, z: number) => pathAt(x, z) < 0.35 && Math.hypot(x, z) > CLEAR;
-  // (Round a scene with its own grass, the field's is only the land beyond it: fewer blades, the same look.)
-  const count = Math.round((o.snow ? 0 : o.lite ? 11000 : 32000) * (CLEAR ? 0.45 : 1));
-  const blades = new THREE.InstancedMesh(kit.geometry("meadow:blade", meadowBlade), fieldGrass(kit.wind), count);
+  // Full-scenery continuous rolling grass carpet covering ALL grassy hills & foreground (zero circular island cutout!):
+  // Single GPU InstancedMesh draw call of sculpted curved-normal blades swept by rolling diagonal wind waves.
+  const free = (x: number, z: number) => pathAt(x, z, 0.12) < 0.06 && Math.hypot(x, z) > CLEAR && !onShore(x, z, heightAt(x, z));
+  const count = Math.round(o.snow ? 0 : o.lite ? 16000 : 46000);
+  const blades = new THREE.InstancedMesh(kit.geometry("meadow:blade", meadowBlade), fieldGrass(kit.wind, kit.photoBoost, kit.nightMode), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
   const tint = new THREE.Color(), ref = new THREE.Color("#5f8a3c");
   let n = 0;
   for (let i = 0; i < count; i++) {
-    // Even cover near them (a disc out to 3), then a thinning ring out to 8.
-    const near = i < count * 0.62, a = rnd() * Math.PI * 2, inner = 3 * S + CLEAR * 0.5;
-    const r = near ? CLEAR + (inner - CLEAR) * Math.sqrt(rnd()) : inner + 5 * S * Math.pow(rnd(), 1.4);
+    // 3 seamless overlapping bands: lush foreground/midground -> full rolling meadow -> far hillside grass under the trees!
+    const u = i / Math.max(1, count);
+    const a = rnd() * Math.PI * 2;
+    const band1End = 4.4 * S + CLEAR * 0.45;
+    const band2End = 10.8 * S + CLEAR * 0.35;
+    const band3End = 17.5 * S;
+    let r: number;
+    if (u < 0.48) {
+      r = CLEAR + (band1End - CLEAR) * Math.sqrt(rnd());
+    } else if (u < 0.82) {
+      r = band1End * 0.85 + (band2End - band1End * 0.85) * Math.sqrt(rnd());
+    } else {
+      r = band2End * 0.88 + (band3End - band2End * 0.88) * Math.pow(rnd(), 1.15);
+    }
     at.set(Math.sin(a) * r, 0, Math.cos(a) * r);
     const path = pathAt(at.x, at.z);
-    if (path > 0.5) continue;
-    at.y = heightAt(at.x, at.z);
+    if (path > 0.10) continue;
+    const h = heightAt(at.x, at.z);
+    if (onShore(at.x, at.z, h)) continue;
+    at.y = h - 0.01;
     const wide = fbm(at.x * 0.16, at.z * 0.16), small = fbm(at.x * 0.55 + 7, at.z * 0.55 + 3, 3);
-    const tall = 0.62 * (0.32 + 0.4 * smooth(0.55 - wide, -0.1, 0.25) - 0.14 * smooth(small, 0.55, 0.78) + rnd() * 0.16)
-      * (1 - smooth(r, inner + 2.5 * S, inner + 5.2 * S)) * (CLEAR ? 1 : 0.5 + 0.5 * smooth(r, 0.3, 1.4)) * (1 - path * 1.4) * S;
-    q.setFromEuler(e.set((rnd() - 0.5) * 0.5, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.5));
-    blades.setMatrixAt(n, m.compose(at, q, sc.set((0.42 + rnd() * 0.16) * Math.sqrt(S), Math.max(0.02, tall), 0.6 * Math.sqrt(S))));
+    const distFade = 1 - smooth(r, band2End * 0.85, band3End * 1.02) * 0.55;
+    const tall = (0.68 + 0.48 * smooth(0.56 - wide, -0.1, 0.26) - 0.14 * smooth(small, 0.56, 0.78) + rnd() * 0.24)
+      * distFade * (1 - path * 3.2) * Math.sqrt(S);
+    // Keep foreground blades slightly fuller & gently leaning naturally
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.38, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.38));
+    const wScale = (0.68 + rnd() * 0.28) * Math.sqrt(S) * (1 + smooth(r, band1End, band3End) * 0.45);
+    blades.setMatrixAt(n, m.compose(at, q, sc.set(wScale, Math.max(0.08, tall), wScale)));
     grassAt(at.x, at.z, tint);
     tint.r /= ref.r; tint.g /= ref.g; tint.b /= ref.b;
-    blades.setColorAt(n++, tint.multiplyScalar(0.92 + rnd() * 0.16));
+    blades.setColorAt(n++, tint.multiplyScalar(0.88 + rnd() * 0.24));
   }
   blades.count = n;
-  blades.receiveShadow = true; blades.userData.noAO = true; blades.frustumCulled = false;
+  // Terrain underneath catches crisp soft shadows; skipping shadow-map sampling on 46,000 thin moving blades eliminates shadow-texel crawl/flicker!
+  blades.receiveShadow = false; blades.userData.noAO = true; blades.frustumCulled = false;
   if (n) group.add(blades); else blades.dispose();
 
-  // Wildflowers in drifts: white daisies, buttercups, pink clover, lavender and, here and there, poppies.
-  if (!o.snow) {
-    const kinds: [string, string, number][] = [["#f3efe6", "#e2b21f", 1], ["#f1c232", "#c98a18", 0.8], ["#e898b4", "#f4d6e0", 0.6], ["#a596dc", "#e9d27a", 0.5], ["#d6402c", "#2a1812", 0.45]];
-    const total = o.lite ? 700 : 1800, weight = kinds.reduce((s, k) => s + k[2], 0);
+  // Wildflowers in drifts — or, for a pure field of dandelions, hundreds of luminous feathered swaying dandelion puffballs all the way to the hills.
+  const scatterFieldDandelions = (want: number, tintHex: string, minR: number, maxSpan: number, fbmMin: number, scaleMin: number, scaleSpan: number) => {
+    const stemGeo = kit.geometry("field:dandelion:stem", () => distantDandelionStemGeometry());
+    const puffGeo = kit.geometry("field:dandelion:puff", () => distantDandelionPuffGeometry());
+    const puffMat = createDistantDandelionPuffMaterial(kit.wind, kit.pappusFeather, tintHex, o.night, o.sunset);
+    const stems = new THREE.InstancedMesh(stemGeo, fieldGrass(kit.wind), want);
+    const puffs = new THREE.InstancedMesh(puffGeo, puffMat, want);
+    let placed = 0;
+    for (let tries = 0; placed < want && tries < want * 10; tries++) {
+      const a = rnd() * Math.PI * 2, r = minR + Math.pow(rnd(), 0.88) * maxSpan * S;
+      at.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+      // Keep low-poly distant puffs out of the immediate foreground camera wedge so only full-detail 3D hero dandelions appear close to the lens!
+      if (CLEAR > 0 && at.z > 0.35 && r < CLEAR + 3.4) continue;
+      if (fbm(at.x * 0.28 + 11, at.z * 0.28 - 5, 3) < fbmMin || !free(at.x, at.z)) continue;
+      at.y = heightAt(at.x, at.z);
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.22, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.22));
+      const s = (scaleMin + rnd() * scaleSpan) * Math.sqrt(S);
+      m.compose(at, q, sc.set(s, s * (0.85 + rnd() * 0.5), s));
+      stems.setMatrixAt(placed, m);
+      puffs.setMatrixAt(placed, m);
+      placed++;
+    }
+    stems.count = puffs.count = placed;
+    stems.receiveShadow = true;
+    stems.userData.noAO = puffs.userData.noAO = true;
+    puffs.userData.quietInk = true;
+    stems.frustumCulled = puffs.frustumCulled = false;
+    puffs.renderOrder = 1;
+    if (placed) group.add(stems, puffs);
+    else { stems.dispose(); puffs.dispose(); puffMat.dispose(); }
+  };
+
+  if (o.dandelionsOnly) {
+    // Endless dense dandelion sea: works on lush summer meadows AND snow-covered winter fields under snowflakes & aurora!
+    scatterFieldDandelions(o.lite ? 1150 : 2800, o.dandelionTint ?? "#ffffff", Math.max(1.15, CLEAR - 0.05), 14.5, 0.2, 0.72, 0.72);
+  } else if (o.noWildflowers) {
+    // Clean meadow / snowy hillside behind a single hero dandelion (at night or aurora, a sparse dreamy drift of far-off backlit puffs).
+    if (o.night && o.dandelionTint) {
+      scatterFieldDandelions(o.lite ? 120 : 260, o.dandelionTint, Math.max(2.6, CLEAR + 1.0), 10.5, 0.52, 0.56, 0.48);
+    }
+  } else if (!o.snow || o.winterFlowers) {
+    const kinds: [string, string, number][] = o.winterFlowers
+      ? [["#dc2d44", "#ffd54f", 1.15], ["#f7faff", "#ffd866", 1.0], ["#f2c144", "#d98218", 0.72], ["#ef8da8", "#ffe4ec", 0.68], ["#a99be6", "#f4e18e", 0.55]]
+      : [["#f3efe6", "#e2b21f", 1], ["#f1c232", "#c98a18", 0.8], ["#e898b4", "#f4d6e0", 0.6], ["#a596dc", "#e9d27a", 0.5], ["#d6402c", "#2a1812", 0.45]];
+    const total = o.winterFlowers ? (o.lite ? 950 : 2200) : (o.lite ? 700 : 1800);
+    const weight = kinds.reduce((s, k) => s + k[2], 0);
+    const minFlowerR = o.winterFlowers ? Math.max(2.6, CLEAR + 0.55) : Math.max(0.9, CLEAR + 0.2);
+    const maxFlowerSpan = o.winterFlowers ? 11.5 : 8;
+    const fbmCutoff = o.winterFlowers ? 0.44 : 0.58;
     kinds.forEach(([head, eye, share], kind) => {
       const want = Math.round(total * share / weight);
       const flowers = new THREE.InstancedMesh(kit.geometry(`field:flower:${head}`, () => wildflower(new THREE.Color(head), new THREE.Color(eye))), fieldGrass(kit.wind), want);
       let placed = 0;
-      for (let tries = 0; placed < want && tries < want * 12; tries++) {
-        const a = rnd() * Math.PI * 2, r = Math.max(0.9, CLEAR + 0.2) + Math.pow(rnd(), 0.9) * 8 * S;
+      for (let tries = 0; placed < want && tries < want * 14; tries++) {
+        const a = rnd() * Math.PI * 2, r = minFlowerR + Math.pow(rnd(), 0.85) * maxFlowerSpan * S;
         at.set(Math.sin(a) * r, 0, Math.cos(a) * r);
-        // Each kind keeps to its own drifts.
-        if (fbm(at.x * 0.35 + kind * 13, at.z * 0.35 - kind * 7, 3) < 0.58 || !free(at.x, at.z)) continue;
+        // Each kind keeps to its own organic drifts, strictly outside the centerpiece clearing!
+        if (fbm(at.x * 0.32 + kind * 13, at.z * 0.32 - kind * 7, 3) < fbmCutoff || !free(at.x, at.z)) continue;
+        if (o.winterFlowers && Math.hypot(at.x, at.z) < CLEAR + 0.48) continue;
         at.y = heightAt(at.x, at.z);
-        q.setFromEuler(e.set((rnd() - 0.5) * 0.3, (rnd() - 0.5) * 1.6, (rnd() - 0.5) * 0.3));
-        const s = (0.55 + rnd() * 0.45) * Math.sqrt(S);
-        flowers.setMatrixAt(placed++, m.compose(at, q, sc.set(s, s * (0.8 + rnd() * 0.5), s)));
+        q.setFromEuler(e.set((rnd() - 0.5) * 0.26, (rnd() - 0.5) * 2.2, (rnd() - 0.5) * 0.26));
+        const s = (o.winterFlowers ? 0.88 + rnd() * 0.62 : 0.55 + rnd() * 0.45) * Math.sqrt(S);
+        flowers.setMatrixAt(placed++, m.compose(at, q, sc.set(s, s * (0.85 + rnd() * 0.5), s)));
       }
       flowers.count = placed;
-      flowers.receiveShadow = true; flowers.userData.noAO = true; flowers.frustumCulled = false;
+      flowers.receiveShadow = false; flowers.userData.noAO = true; flowers.frustumCulled = false;
       if (placed) group.add(flowers); else flowers.dispose();
     });
+    if (o.dandelionTint && !o.snow) {
+      scatterFieldDandelions(o.lite ? 150 : 340, o.dandelionTint, Math.max(1.35, CLEAR + 0.35), 8.2, 0.5, 0.58, 0.44);
+    }
   }
 
   // Trees (trees.ts, grown the way Tidewater grows them): a cherry in blossom near them on the left, a broadleaf tree
@@ -360,10 +733,24 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   const leafDeep = new THREE.Color(o.snow ? "#8e9aab" : "#27461f"), leafLit = new THREE.Color(o.snow ? "#eef2f7" : "#8db552");
   // (Placed for the picture: off to the left of them and far off on the right, both more than the view can turn (35°)
   // from straight behind them, so turning never brings a crown up behind a robot's head.)
-  const heroes: { x: number; z: number; height: number; kind: TreeKind }[] = [
-    { x: -4.9, z: -3.1, height: 2.9, kind: o.snow ? "leafy" : "blossom" },
-    { x: 13, z: -10, height: 4, kind: "leafy" },
-  ];
+  const heroes: { x: number; z: number; height: number; kind: TreeKind }[] = o.openHorizon
+    ? [
+      // Panoramic valley / macro aurora overlook: keep the horizon wide open with only tall far-margin silhouette trees
+      // so distant trees read naturally huge & far away instead of miniature bonsai trees beside foreground flowers!
+      { x: -24.0, z: -22.0, height: 6.4, kind: "leafy" },
+      { x: 25.0, z: -21.0, height: 6.8, kind: "leafy" },
+    ]
+    : (o.dandelionsOnly || o.noWildflowers)
+    ? [
+      // Distant silhouette treeline: tall & pushed far back so foreground macro dandelions never dwarf the trees!
+      { x: -19.5, z: -23.5, height: 6.2, kind: "leafy" },
+      { x: -14.8, z: -25.2, height: 5.6, kind: "leafy" },
+      { x: 20.5, z: -22.2, height: 6.5, kind: "leafy" },
+    ]
+    : [
+      { x: -4.9, z: -3.1, height: 2.9, kind: o.snow ? "leafy" : "blossom" },
+      { x: 13, z: -10, height: 4, kind: "leafy" },
+    ];
   heroes.forEach((h, i) => {
     const tree = growTree(h.kind, {
       height: h.height * Math.min(S, 1.5), seed: o.seed + 11 * i, bark: barkColor, deep: leafDeep, lit: leafLit,
@@ -371,7 +758,8 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
     });
     const spot = new THREE.Vector3(h.x, 0, h.z);
     // (Out past a scene in the middle, keeping its bearing.)
-    if (spot.length() < CLEAR + 2.4) spot.setLength(CLEAR + 2.4);
+    const minHeroR = o.winterFlowers ? PATH_CLEAR + 4.4 : PATH_CLEAR + 2.4;
+    if (spot.length() < minHeroR) spot.setLength(minHeroR);
     spot.y = heightAt(spot.x, spot.z);
     const yaw = rnd() * Math.PI * 2;
     for (const part of [new THREE.Mesh(tree.bark, trees.bark), new THREE.Mesh(tree.leaves, trees.leaves)]) {
@@ -381,21 +769,25 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   });
   // The groves: one lighter tree, instanced across the hills (never on the path, the shore or the sun's valley, nor on
   // the viewer's side, where a scene framed from farther off would put one at the lens).
-  const small = growTree("leafy", { height: 2.6, seed: o.seed + 5, detail: 0.6, bark: barkColor, deep: leafDeep, lit: leafLit });
-  const max = Math.round((o.lite ? 50 : 110) * (CLEAR ? 0.6 : 1));
-  const groveBark = new THREE.InstancedMesh(small.bark, trees.bark, max), groveLeaves = new THREE.InstancedMesh(small.leaves, trees.leaves, max);
-  let planted = 0;
-  for (let tries = 0; planted < max && tries < 4000; tries++) {
-    const a = rnd() * Math.PI * 2, r = FLAT + 5.5 + rnd() * 17;
-    at.set(Math.sin(a) * r, 0, Math.cos(a) * r);
-    if (Math.abs(turnOf(at.x, at.z)) < 0.62 || shoreOf(at.x, at.z) > 0.05 || pathAt(at.x, at.z) > 0 || (Math.abs(Math.atan2(at.x, at.z)) < 1.25 && r < 26) || fbm(at.x * 0.12 + 50, at.z * 0.12, 3) < 0.5) continue;
-    at.y = heightAt(at.x, at.z) - 0.05;
-    const s = (0.7 + rnd() * 0.8) * Math.min(S, 1.4);
-    m.compose(at, q.setFromAxisAngle(UP, rnd() * Math.PI * 2), sc.set(s, s * (0.85 + rnd() * 0.4), s));
-    groveBark.setMatrixAt(planted, m); groveLeaves.setMatrixAt(planted, m);
-    groveLeaves.setColorAt(planted++, tint.setRGB(1, 1, 1).multiplyScalar(0.82 + rnd() * 0.3));
+  const max = o.openHorizon ? 0 : Math.round((o.lite ? 50 : 110) * (CLEAR ? (o.dandelionsOnly ? 0.9 : 0.6) : 1));
+  if (max > 0) {
+    const small = growTree("leafy", { height: 2.6, seed: o.seed + 5, detail: 0.6, bark: barkColor, deep: leafDeep, lit: leafLit });
+    const groveBark = new THREE.InstancedMesh(small.bark, trees.bark, max), groveLeaves = new THREE.InstancedMesh(small.leaves, trees.leaves, max);
+    let planted = 0;
+    for (let tries = 0; planted < max && tries < 4000; tries++) {
+      const a = rnd() * Math.PI * 2, r = FLAT + (o.dandelionsOnly ? 8.5 : 5.5) + rnd() * 17;
+      at.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+      const minTurn = o.dandelionsOnly ? 0.34 : 0.62;
+      const minFbm = o.dandelionsOnly ? 0.38 : 0.5;
+      if (Math.abs(turnOf(at.x, at.z)) < minTurn || shoreOf(at.x, at.z) > 0.05 || pathAt(at.x, at.z) > 0 || (Math.abs(Math.atan2(at.x, at.z)) < 1.25 && r < 26) || fbm(at.x * 0.12 + 50, at.z * 0.12, 3) < minFbm) continue;
+      at.y = heightAt(at.x, at.z) - 0.05;
+      const s = (0.7 + rnd() * 0.8) * Math.min(S, 1.4);
+      m.compose(at, q.setFromAxisAngle(UP, rnd() * Math.PI * 2), sc.set(s, s * (0.85 + rnd() * 0.4), s));
+      groveBark.setMatrixAt(planted, m); groveLeaves.setMatrixAt(planted, m);
+      groveLeaves.setColorAt(planted++, tint.setRGB(1, 1, 1).multiplyScalar(0.82 + rnd() * 0.3));
+    }
+    for (const grove of [groveBark, groveLeaves]) { grove.count = planted; grove.receiveShadow = true; group.add(grove); }
   }
-  for (const grove of [groveBark, groveLeaves]) { grove.count = planted; grove.receiveShadow = true; group.add(grove); }
 
   // Clouds (painted scenes) and birds, under an open sky (by day, at dawn and sunset; weather brings its own sky).
   let flock: ReturnType<typeof birds> | undefined;
@@ -414,12 +806,13 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
       puff.scale.setScalar(0.9 + rnd() * 0.7);
       group.add(puff);
     }
-    flock = birds(rnd, o, place(14 + CLEAR, 1.5).setY(3.4 + (S - 1) * 1.4));
+    flock = birds(rnd, o, ahead, left, CLEAR, S);
+    flock.update(0);
     group.add(flock.object);
   }
 
-  // A starry night: big soft stars, so they survive the paint as dabs of light (the sky's own are too fine to).
-  if (o.night && !o.overcast) {
+  // A starry night (painted scenes only: big soft paint-dab stars so they survive the oil/gouache pass; non-painted skies already have crisp shader stars!).
+  if (o.night && !o.overcast && o.painted) {
     const dot = paint(64, (g, s) => {
       const glow = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
       glow.addColorStop(0, "rgba(255,255,255,1)"); glow.addColorStop(0.25, "rgba(255,255,255,0.85)"); glow.addColorStop(1, "rgba(255,255,255,0)");
@@ -445,7 +838,7 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   }
 
   return {
-    object: group, indoor: false, land: true, ground: o.night ? "#1b2b24" : `#${mid.getHexString()}`, // (the light bounced off the meadow)
+    object: group, indoor: false, land: true, ground: o.snow ? (o.night ? "#5c6d8c" : "#dce5f2") : (o.night ? "#1b2b24" : `#${mid.getHexString()}`), // (the light bounced off the meadow or snow)
     groundDrop: 0, key: new THREE.Vector3(3.5, 6, 5),
     update(t) { kit.wind.value = t; flock?.update(t); },
   };

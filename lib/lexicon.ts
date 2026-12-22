@@ -7,7 +7,7 @@ import type { CollageLayout } from "./collage";
 
 export type Sky = "day" | "dawn" | "sunset" | "night";
 export type Weather = "rain" | "clouds" | "snow" | "mist";
-export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "petals" | "dew";
+export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
 export type CreatureKind = "toad" | "bird" | "butterfly" | "koi" | "cat" | "robot" | "blocky";
 /** What bursts out as the gift appears: the flowers' own petals, confetti, little hearts, soap bubbles or sparkles. */
 export type Burst = "petals" | "confetti" | "hearts" | "bubbles" | "sparkles";
@@ -48,7 +48,18 @@ export type GiftProp = "chocolates" | "strawberries" | "macarons" | "teddy" | "c
  * sketch: drawn by hand, like an illustrator's ink drawing: blue ink lines round every shape, flat pastel color, soft
  * lavender shade hatched with fine lines, on pale paper. The pop-up book is drawn this way unless another style is said.
  */
-export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "sketch";
+/**
+ * ascii: real-time colored 3D ASCII art made of crisp characters. pixel: retro 16-bit pixelated art with Bayer
+ * dithering and crisp contours. asciiPixel: both combined — vibrant pixel tiles overlaid with luminous ASCII glyphs.
+ */
+export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "sketch" | "ascii" | "pixel" | "asciiPixel";
+/**
+ * Real-time cinematic camera & post-processing looks:
+ *  · golden: telephoto shallow bokeh, diagonal golden sunflare / god rays, warm halation & cinema grade.
+ *  · film: intimate 35mm analog macro bokeh, authentic animated film grain, warm core halation & matte lifted violet-charcoal shadows.
+ *  · moody: compressed editorial shallow DoF, selective desaturated dark charcoal/bronze foliage LUT with rich warm hero blooms & crisp clarity.
+ */
+export type CinemaLook = "golden" | "film" | "moody";
 /**
  * The Christmas gift designs: a wrapped present standing on a little snowy plate. Six are wrapped boxes (snowflake
  * paper, a tall tartan tower, a candy-striped hat box, navy with gold stars, kraft with pine trees, a knitted sweater),
@@ -57,6 +68,13 @@ export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "ske
  */
 export const presents = ["snowflake", "tartan", "candystripe", "starry", "kraft", "knit", "santa", "snowman", "reindeer", "ornament", "gingerbread", "sack"] as const;
 export type Present = typeof presents[number];
+/** The 12 Low-Poly Christmas Dioramas (modular stylized miniatures on beveled earth-and-snow islands). */
+export const christmasDioramas = [
+  "cabin", "plaza", "sleigh", "fireplace", "train", "gingerbreadCottage",
+  "market", "skatingPond", "workshop", "windmillBakery", "nutcracker", "iglooCamp", "gingerbreadBaker",
+  "papercraftSantaSleigh", "papercraftSantaFlowers", "papercraftSnowVillage", "papercraftFlowerTree", "papercraftFloralBouquet", "papercraftCozyHome",
+] as const;
+export type ChristmasDioramaId = typeof christmasDioramas[number];
 /** The designs wrapped in paper: a color said with one colors its paper and ribbon. The rest are dressed as something. */
 export const wrappedPresents: Present[] = ["snowflake", "tartan", "candystripe", "starry", "kraft", "knit", "ornament"];
 /**
@@ -64,7 +82,7 @@ export const wrappedPresents: Present[] = ["snowflake", "tartan", "candystripe",
  * a hydrangea grows like a peony but its head is a dome of tiny florets.
  */
 export type FlowerForm = "hydrangea" | "carnation" | "dahlia" | "orchid" | "blossom" | "twig" | "poppy" | "hibiscus" | "daffodil" | "spike"
-  | "phalaenopsis" | "protea" | "wisteria" | "gypsophila" | "iris";
+  | "phalaenopsis" | "protea" | "wisteria" | "gypsophila" | "iris" | "dandelion" | "spiderlily";
 /**
  * What WALL-E, EVE and the snowman can be asked to do, and feel. Only EVE flies. The second row is the snowman's own
  * (see `snowmanMoves`): warm hugs, melting, sneezing his head off, smelling a flower, blowing a kiss, taking a bow,
@@ -123,8 +141,12 @@ export type Concept =
   | { group: "popup"; id?: "room"; words: string[] }
   /** How the scene is drawn ("mesh toon", "cartoon", "cel shaded"): it changes the look, never what grows. */
   | { group: "style"; id: Style; words: string[] }
+  /** Cinematic camera framing & photographic post-processing (golden sunflare bokeh, 35mm analog film grain, moody editorial LUT). */
+  | { group: "cinema"; id: CinemaLook; words: string[] }
   /** A Christmas gift; `id` is the design, when the words name one ("a snowman gift"). */
   | { group: "present"; id?: Present; words: string[]; implies?: Partial<Implied> }
+  /** One of the 12 Low-Poly Christmas Dioramas ("cozy snowy cabin", "santa's sleigh", "winter steam train", etc.). */
+  | { group: "diorama"; id: ChristmasDioramaId; words: string[]; implies?: Partial<Implied> }
   /** Something bursting out as the gift appears; `id` is what bursts, when the words themselves say it. */
   | { group: "burst"; id?: Burst; words: string[] }
   /**
@@ -166,7 +188,7 @@ function christmasPresents(): Concept[] {
     // ("A snowman" on his own is the snowman himself; with gift, present or box, it's this design.)
     design("snowman", ["snowman christmas gift", "snowman christmas present"], ["snowman", "snow man"], ["top hat", "carrot nose"]),
     design("reindeer", ["reindeer", "reindeers", "raindeer", "rein deer", "reindeer with antlers"], ["reindeer", "antler", "antlers"], ["deer", "jingle bell"]),
-    design("gingerbread", ["gingerbread", "gingerbread house", "ginger bread house", "ginger bread", "gingerbread cottage", "gingerbread home",
+    design("gingerbread", ["gingerbread", "gingerbread house", "ginger bread house", "ginger bread", "gingerbread home",
       "candy house", "cookie house", "christmas cottage", "christmas house", "candy cottage"], ["gingerbread", "gingerbread house"], ["cookie", "cottage", "house"]),
     design("ornament", ["ornament hexagon", "hexagon ornament", "christmas ornament", "christmas ornaments", "christmas bauble", "christmas baubles",
       "xmas ornament", "bauble box", "ornament box"], ["ornament", "ornaments", "bauble", "baubles", "ornament hexagon"], ["hexagon", "hexagonal", "hex"]),
@@ -187,6 +209,121 @@ function christmasPresents(): Concept[] {
       "christmas parcel", "wrapped christmas gift", "xmas gift", "xmas present", "xmas box", "xmas gift box", "holiday gift", "holiday present",
       "holiday gift box", "noel gift", "yuletide gift", "christmas surprise", "pamasko", "regalong pamasko", "regalo sa pasko", "regalo pamasko",
       "aginaldo", "pasko gift", "noche buena gift", "christmas regalo"], []),
+  ];
+}
+
+/** Words for all 12 Low-Poly Christmas Dioramas (cozy winter night + falling snow by default; explicit sky/weather overrides). */
+function christmasDioramaConcepts(): Concept[] {
+  const implies: Partial<Implied> = { setting: "diorama", weather: "snow", sky: "night" };
+  const entry = (id: ChristmasDioramaId, words: string[]): Concept => ({ group: "diorama", id, implies, words });
+  return [
+    entry("cabin", [
+      "cozy snowy cabin", "snowy cabin", "log cabin", "christmas cabin", "winter cabin", "snow cabin",
+      "cabin in the snow", "cozy cabin", "cabin diorama",
+    ]),
+    entry("plaza", [
+      "festive village plaza", "village plaza", "christmas village plaza", "christmas plaza",
+      "christmas village", "winter village", "festive plaza", "holiday plaza", "village square",
+    ]),
+    entry("sleigh", [
+      "santa's sleigh", "santas sleigh", "santa sleigh", "christmas sleigh", "reindeer sleigh",
+      "holiday sleigh", "santa sleigh diorama",
+    ]),
+    entry("fireplace", [
+      "holiday fireplace", "christmas fireplace", "cozy fireplace", "fireplace room",
+      "christmas hearth", "hearth and stockings", "holiday hearth",
+    ]),
+    entry("train", [
+      "winter steam train", "christmas steam train", "christmas train", "steam train",
+      "holiday train", "polar express", "santa train", "snow train", "steam locomotive",
+    ]),
+    entry("gingerbreadCottage", [
+      "gingerbread cottage", "gingerbread cottage diorama", "gingerbread village",
+      "candy cane cottage", "gumdrop cottage", "frosted gingerbread cottage", "gingerbread diorama",
+    ]),
+    entry("market", [
+      "christmas market", "holiday market", "winter market", "festive market",
+      "xmas market", "christmas stalls", "christmas market stalls",
+    ]),
+    entry("skatingPond", [
+      "ice skating pond", "skating pond", "ice skating rink", "frozen pond",
+      "ice rink", "skating rink", "winter skating pond", "ice skaters",
+    ]),
+    entry("workshop", [
+      "santa's workshop", "santas workshop", "santa workshop", "toy workshop",
+      "christmas workshop", "elf workshop", "north pole workshop",
+    ]),
+    entry("windmillBakery", [
+      "windmill and bakery", "windmill & bakery", "christmas windmill", "winter windmill",
+      "snowy windmill", "christmas bakery", "holiday bakery", "winter bakery", "bakery windmill",
+    ]),
+    entry("nutcracker", [
+      "nutcracker guard", "nutcracker guards", "nutcracker guardhouse", "nutcracker soldier",
+      "nutcracker soldiers", "christmas nutcracker", "nutcracker",
+    ]),
+    entry("iglooCamp", [
+      "winter camp and igloo", "winter camp & igloo", "winter camp", "igloo camp",
+      "snowy igloo", "christmas igloo", "cozy igloo", "igloo", "winter campfire",
+    ]),
+    {
+      group: "diorama",
+      id: "gingerbreadBaker",
+      implies: { setting: "diorama", sky: "day" },
+      words: [
+        "gingerbread cookie table", "gingerbread baking table", "gingerbread man",
+        "gingerbread man table", "gingerbread baker", "gingerbread waving",
+        "christmas cookies", "baking cookies", "cookie table", "gingerbread cookies",
+        "hot cocoa and cookies", "cookies and cocoa", "gingy",
+      ],
+    },
+    entry("papercraftSantaSleigh", [
+      "papercraft santa sleigh", "papercraft flying reindeer", "paper flying reindeer",
+      "flying reindeer with santa", "papercraft santa and reindeer", "paper santa sleigh",
+      "papercraft reindeer", "paper reindeer with santa", "papercraft christmas sleigh",
+      "origami santa sleigh", "cut paper santa sleigh", "flying paper reindeer",
+    ]),
+    {
+      group: "diorama",
+      id: "papercraftSantaFlowers",
+      implies: { setting: "diorama", sky: "day", weather: "snow" },
+      words: [
+        "papercraft santa flowers", "paper santa flowers", "papercraft santa",
+        "paper santa", "papercraft santa garden", "papercraft christmas flowers",
+        "paper christmas flowers", "papercraft poinsettia garden", "papercraft santa workshop",
+        "christmas santa flowers", "santa flowers",
+      ],
+    },
+    entry("papercraftSnowVillage", [
+      "papercraft christmas village", "papercraft snow village", "papercraft snow hamlet",
+      "paper christmas village", "papercraft winter village", "papercraft christmas",
+      "paper christmas", "papercraft cabin", "papercraft winter cottage", "papercraft hamlet",
+    ]),
+    entry("papercraftFlowerTree", [
+      "papercraft christmas tree", "paper christmas tree", "papercraft flower tree",
+      "paper flower christmas tree", "papercraft poinsettia tree", "papercraft tree",
+    ]),
+    {
+      group: "diorama",
+      id: "papercraftCozyHome",
+      implies: { setting: "diorama", sky: "night" },
+      words: [
+        "papercraft cozy christmas house", "papercraft christmas house", "papercraft house",
+        "papercraft home", "papercraft living room", "papercraft christmas home",
+        "inside a paper house", "inside a papercraft house", "paper house interior",
+        "cozy paper house", "paper house with pets", "papercraft house with pets",
+        "paper christmas living room", "papercraft indoor christmas",
+      ],
+    },
+    {
+      group: "diorama",
+      id: "papercraftFloralBouquet",
+      implies: { setting: "diorama", sky: "day" },
+      words: [
+        "papercraft flowers", "papercraft flower garden", "papercraft garden",
+        "papercraft bouquet", "paper flowers", "paper flower garden",
+        "papercraft spring garden", "papercraft", "paper craft", "cut paper flowers",
+      ],
+    },
   ];
 }
 
@@ -211,6 +348,7 @@ export const concepts: Concept[] = [
   flower("lotus", ["magnolia", "magnolias"], [], "pink"),
   flower("sunflower", ["sunflower", "sunflowers"], ["helianthus"]),
   flower("daisy", ["daisy", "daisies"], ["oxeye"]),
+  flower("daisy", ["dandelion", "dandelions"], ["dandelion clock", "dandelion clocks", "dandelion puff", "dandelion puffs", "blowball", "blowballs", "wish flower", "wish flowers", "taraxacum"], "white", undefined, "dandelion"),
   { group: "flower", kind: "daisy", name: ["wildflower", "wildflowers"], words: ["wildflower", "wildflowers", "wild flowers", "wild flower"], implies: { setting: "meadow" }, mixed: true },
   flower("daisy", ["gerbera", "gerberas"], ["gerbera daisy", "gerbera daisies"], "orange"),
   flower("daisy", ["chamomile", "chamomiles"], [], "white"),
@@ -225,6 +363,7 @@ export const concepts: Concept[] = [
   flower("daisy", ["cherry blossom", "cherry blossoms"], ["sakura", "blossom", "blossoms", "plum blossom", "plum blossoms"], "pink", undefined, "twig"),
   flower("daisy", ["forget-me-not", "forget-me-nots"], ["forget me not", "forget me nots", "forgetmenot"], "blue", undefined, "blossom"),
   flower("lily", ["lily", "lilies"], ["lilium", "stargazer", "stargazers", "calla", "callas", "calla lily", "calla lilies", "easter lily"]),
+  flower("lily", ["spider lily", "spider lilies"], ["lycoris", "higanbana", "equinox flower", "equinox flowers", "hurricane lily", "hurricane lilies", "magic lily", "magic lilies", "cluster amaryllis"], "lavender", undefined, "spiderlily"),
   flower("lily", ["orchid", "orchids"], ["phalaenopsis"], "lavender", undefined, "phalaenopsis"),
   flower("lily", ["iris", "irises"], ["iris flower", "iris flowers", "bearded iris", "dutch iris", "dutch irises", "flag iris"], "blue", undefined, "iris"),
   flower("lily", ["hibiscus", "hibiscus"], ["hibiscuses"], "red", undefined, "hibiscus"),
@@ -416,7 +555,8 @@ export const concepts: Concept[] = [
   { group: "surface", id: "picnic", words: ["picnic", "picnic blanket", "on a picnic blanket", "picnic mat", "picnic in the park", "park picnic", "blanket on the grass",
     "garden picnic", "piknik"] },
   { group: "surface", id: "beach", words: ["beach", "at the beach", "on the beach", "on the sand", "sand", "seaside", "by the sea", "shore", "seashore", "ocean", "by the ocean",
-    "sandy beach", "dalampasigan", "tabing dagat", "dagat"] },
+    "sandy beach", "swash", "swash beach", "ocean waves", "crashing waves", "shoreline", "beach shoreline", "at the shoreline", "on the shoreline",
+    "ocean shore", "coastal beach", "coastal rocks", "seafoam", "sea foam", "wet sand", "by the waves", "ocean tide", "dalampasigan", "tabing dagat", "dagat"] },
   { group: "surface", id: "bench", words: ["bench", "garden bench", "park bench", "on a bench", "on a garden bench", "on the bench", "wooden bench", "bangko"] },
   /* ---------- Gifts given with the flowers ---------- */
   // ("chocolate" and "champagne" alone stay colors: "chocolate ribbon", "champagne roses".)
@@ -512,6 +652,7 @@ export const concepts: Concept[] = [
   // The Christmas gifts. Each design's own words, alone or with "gift", "present", "box"…: "a snowman", "a reindeer
   // gift", "a tartan christmas present". "Christmas" alone still only means snow; "a christmas gift" is the classic one.
   ...christmasPresents(),
+  ...christmasDioramaConcepts(),
   { group: "setting", id: "moonpond", implies: { sky: "night", effect: "fireflies" }, words: [
     "moonlit pond", "moonlight pond", "moonlit lake", "moonlit water", "moonlit lagoon", "moon pond", "moonpond", "pond of the moon",
     "midnight pond", "night pond", "nighttime pond", "pond at night", "lake at night", "pond at midnight", "pond by moonlight",
@@ -522,8 +663,23 @@ export const concepts: Concept[] = [
     "fireflies over a pond", "lantern pond", "pond of lanterns", "pond of memories", "memory pond", "memories on a pond",
     "floating memories", "glowing bud", "glowing buds", "blooming bud", "opening bud", "bud that blooms", "bud that opens",
     "flower that blooms", "flower that opens", "flower opening", "opening flower", "unfolding flower", "unfolding petals",
-    "petals unfolding", "petals opening", "opening petals", "blooming flower", "glowing flower", "glowing flowers", "flower of light",
+    "petals unfolding", "petals opening", "opening petals", "blooming flower", "flower of light",
     "heart of light", "lawa sa gabi", "lawa ng alitaptap", "alitaptap sa lawa"] },
+  // Twilight lantern-lit hillside meadow of warm inner-glowing flowers overlooking distant golden valley city lights!
+  { group: "setting", id: "lanternhill", implies: { sky: "sunset" }, words: [
+    "lantern hillside", "lantern hill", "lantern meadow", "lantern field", "lantern flowers", "lantern blooms",
+    "candlelit meadow", "candlelit field", "candlelit hillside", "candlelit flowers",
+    "twilight hillside", "twilight city lights", "city lights hillside", "city lights meadow", "city lights field",
+    "overlooking city lights", "hillside overlooking city lights", "meadow overlooking city lights", "valley of city lights",
+    "glowing hillside", "glowing meadow", "glowing field", "glowing flower field",
+    "warm glowing meadow", "warm glowing field", "fairy lit meadow", "fairy-lit meadow",
+    "hillside at dusk", "dusk hillside", "blue hour hillside", "blue hour meadow",
+  ] },
+  // Fine-art dark midnight studio portrait for 1, 2, 3, or a cluster of bare luminous stems (no vase or wrap).
+  { group: "setting", id: "portrait", implies: { sky: "night" }, words: [
+    "dark studio", "black background", "dark background", "obsidian background", "midnight studio",
+    "dark void", "botanical portrait", "macro portrait", "luminous portrait", "bare stems", "bare stem",
+  ] },
   // Below the water: clear sunlit sea, fish swimming round (said of the place, or of the fish: "a school of fish").
   { group: "setting", id: "underwater", words: [
     "underwater", "under water", "under-water", "under the water", "below the water", "beneath the water", "below the surface",
@@ -546,7 +702,7 @@ export const concepts: Concept[] = [
   { group: "sky", id: "night", words: ["night", "nighttime", "midnight", "moon", "moonlight", "moonlit", "lunar", "nocturnal", "after dark", "full moon", "crescent"] },
   { group: "sky", id: "sunset", words: ["sunset", "dusk", "golden hour", "twilight", "evening", "sundown", "afterglow"] },
   { group: "sky", id: "dawn", words: ["dawn", "sunrise", "morning", "daybreak", "first light", "early morning"] },
-  { group: "sky", id: "day", words: ["daylight", "daytime", "noon", "afternoon", "sunshine day", "sunlit", "sunny day", "summer day"] },
+  { group: "sky", id: "day", words: ["daylight", "daytime", "noon", "afternoon", "sunshine day", "sunlit", "sunny day", "summer day", "sunny christmas", "sunny morning", "christmas day", "christmas morning", "bright day", "bright morning", "day mode", "light mode", "by day", "during the day", "in the daytime", "in daylight", "bright sunlight"] },
 
   /* ---------- Weather ---------- */
   { group: "weather", id: "rain", words: ["rain", "raining", "rainy", "rainfall", "raindrop", "raindrops", "drizzle", "drizzling", "shower", "showers", "downpour", "monsoon", "storm", "stormy", "pouring", "falling rain", "rainstorm", "thunderstorm", "wet"], implies: { weather: "clouds" } },
@@ -559,10 +715,69 @@ export const concepts: Concept[] = [
   { group: "effect", id: "shimmer", words: ["shimmer", "shimmering", "shimmers", "sparkle", "sparkles", "sparkling", "sparkly", "glitter", "glittering", "glimmer", "glimmering", "glisten", "glistening", "twinkle", "twinkling", "magic", "magical", "enchanted", "fairy", "fairytale", "glowing", "glow", "luminous", "radiant", "shining", "shiny", "dazzling", "gleaming", "stardust"] },
   { group: "effect", id: "stars", words: ["star", "stars", "starry", "starlight", "starlit", "constellation", "constellations", "galaxy", "milky way", "shooting star", "shooting stars", "cosmos sky"], implies: { sky: "night" } },
   { group: "effect", id: "hearts", words: ["hearts", "heart shaped", "heart-shaped", "little hearts", "floating hearts"] },
-  { group: "effect", id: "petals", words: ["petals", "falling petals", "petal rain", "petal shower", "scattered petals"] },
+  { group: "effect", id: "petals", words: [
+    "petals", "falling petals", "flying petals", "blowing petals", "wind-blown petals", "drifting petals",
+    "shedding petals", "petals blowing", "petals flying", "petals in the wind",
+    "petal rain", "petal shower", "scattered petals",
+  ] },
   // Drops of water on the petals and leaves (rain leaves them too, without being asked).
   { group: "effect", id: "dew", words: ["dew", "dewy", "dew drops", "dewdrops", "dew drop", "dewdrop", "morning dew", "with dew", "fresh dew", "dew-kissed", "dew kissed",
     "water drops", "water droplets", "droplets", "raindrops on the petals", "rain drops on the petals", "wet petals", "glistening with dew", "hamog"] },
+  { group: "effect", id: "glass", words: [
+    "broken glass", "broken glasses", "broken glass art", "broken glass flowers", "broken glass style", "in broken glass", "with broken glass", "on broken glass",
+    "shattered glass", "shattered glasses", "shattered glass art", "shattered glass flowers", "in shattered glass", "with shattered glass",
+    "cracked glass", "fractured glass", "glass shards", "with glass shards", "shards of glass", "glass splinters",
+    "stained glass", "stained glass art", "stained glass flowers", "in stained glass", "mosaic glass", "glass mosaic",
+    "crystal shards", "shattered crystal", "broken crystal", "broken mirror", "shattered mirror", "kintsugi glass",
+    "basag na salamin", "basag na baso", "basag na kristal"] },
+  { group: "effect", id: "seeds", words: [
+    "flying dandelion", "flying dandelions", "dandelion seeds", "dandelion seed",
+    "flying dandelion seeds", "floating dandelions", "floating dandelion", "floating dandelion seeds",
+    "dandelion feathers", "dandelion feather", "flying dandelion feathers", "flying feathers", "floating feathers",
+    "dandelion fluff", "blowing dandelions", "blowing dandelion", "blowing seeds",
+    "blowing in the wind", "blowing wishes", "wishes in the wind", "blowing away",
+    "seeds blowing", "feathers blowing",
+    "drifting dandelions", "drifting dandelion seeds", "drifting seeds", "wish seeds", "wishing seeds",
+    "dandelion wind", "seeds in the wind", "feathers in the wind", "feathers flying"] },
+  { group: "effect", id: "lensflare", words: [
+    "lens flare", "lensflare", "sun flare", "sunflare", "golden flare", "eye flare", "camera flare",
+    "optical flare", "rainbow flare", "prism flare", "iris flare", "sunburst", "starburst",
+    "anamorphic flare", "sun rays", "sunbeams", "sunbeam", "god rays", "godrays", "light rays"] },
+  { group: "effect", id: "fresnel", words: [
+    "fresnel", "fresnel glow", "fresnel rim", "rim light", "rim lighting", "backlit", "backlighting",
+    "backlit petals", "glowing edges", "iridescent", "iridescent glow", "iridescent petals",
+    "crystal rim", "halo glow", "ethereal glow", "luminous edges"] },
+  { group: "effect", id: "photosynthesis", words: [
+    "photosynthesis", "hyper photosynthesis", "sunlit leaves", "glowing leaves", "translucent leaves",
+    "luminous leaves", "emerald glow", "chlorophyll", "chlorophyll glow", "subsurface",
+    "subsurface scattering", "sunlit foliage", "glowing foliage", "radiant leaves"] },
+  // Luminous crystal dew core: glowing translucent inner petals, glass water-pearl heart & cool sapphire rim light.
+  { group: "effect", id: "crystaldew", implies: { sky: "night" }, words: [
+    "crystal dew", "crystal flower", "crystal flowers", "crystal petals", "crystal bloom", "crystal blooms",
+    "crystal core", "glowing core", "inner glow", "inner light", "luminous core", "luminous heart",
+    "glowing heart", "celestial bloom", "celestial flower", "celestial flowers", "moonlit crystal",
+    "luminous dew", "ice blue glow", "sapphire rim", "dew heart", "pearl glow", "pearlescent glow",
+  ] },
+  // Prismatic rainbow dispersion & gossamer light wisps hugging curled translucent petal rims.
+  { group: "effect", id: "prism", implies: { sky: "night" }, words: [
+    "prism", "prismatic", "prism light", "prism glow", "prism rim", "prism flower", "prism flowers",
+    "prism bloom", "prism blooms", "prism aura", "rainbow prism", "rainbow glow", "rainbow aura",
+    "rainbow dispersion", "rainbow edge", "rainbow edges", "rainbow rim", "chromatic", "chromatic glow",
+    "chromatic aura", "chromatic dispersion", "spectral", "spectral light", "spectral glow", "spectral rim",
+    "holographic", "opalescent", "opal glow", "dispersion", "aurora petals", "aura threads", "light wisps",
+  ] },
+  // Universal bioluminescent / fluorescent / neon self-luminous bloom glow (applies across every flower & every scene!).
+  { group: "effect", id: "biolum", implies: { sky: "night" }, words: [
+    "bioluminescent", "bioluminescence", "fluorescent", "phosphorescent", "neon glow", "neon flower", "neon flowers", "neon bloom", "neon blooms",
+    "fluorescent flower", "fluorescent flowers", "fluorescent bloom", "fluorescent blooms", "fluorescent petals",
+    "neon petals", "glowing flower", "glowing flowers", "glowing petals", "glowing bloom", "glowing blooms",
+    "self-lit", "ethereal neon", "electric glow", "ultraviolet", "uv glow", "glow in the dark", "glowing in the dark",
+  ] },
+  // Volumetric Northern Lights / Aurora Borealis canopy + snow-dusted arctic ridges & mirror lake reflection!
+  { group: "effect", id: "aurora", implies: { sky: "night" }, words: [
+    "aurora", "aurora borealis", "northern lights", "polar lights", "southern lights", "aurora australis",
+    "aurora sky", "aurora lights", "dancing aurora", "volumetric aurora", "aurora lake", "aurora night",
+  ] },
 
   /* ---------- Opening the gift: only when the prompt asks for it ---------- */
   // The gift arrives in a box that pops open, its four sides falling flat as the flowers rise out of it.
@@ -592,6 +807,35 @@ export const concepts: Concept[] = [
     "old masters", "oil painting style"] },
   { group: "style", id: "gouache", words: ["gouache", "gouache painting", "in gouache", "gouache style", "poster paint", "matte paint",
     "matte painting", "tempera", "storybook painting", "painted storybook"] },
+  // ASCII, Pixel art, and combined ASCII + Pixel fusion — works on any existing 3D flower scene!
+  { group: "style", id: "asciiPixel", words: [
+    "ascii pixel", "pixel ascii", "ascii pixel art", "pixel ascii art", "ascii-pixel", "pixel-ascii",
+    "pixelated ascii", "ascii pixelated", "pixelated ascii art", "ascii pixelated art",
+    "ascii and pixel", "pixel and ascii", "ascii and pixel art", "pixel and ascii art",
+    "ascii with pixel", "pixel with ascii", "ascii + pixel", "pixel + ascii",
+    "retro ascii pixel", "8-bit ascii", "8 bit ascii", "16-bit ascii", "16 bit ascii"] },
+  { group: "style", id: "ascii", words: [
+    "ascii", "ascii art", "ascii flowers", "ascii flower", "ascii bouquet", "ascii style", "ascii scene", "ascii mode",
+    "in ascii", "as ascii", "like ascii", "text art", "terminal art", "retro ascii", "matrix ascii", "character art", "ansi art"] },
+  { group: "style", id: "pixel", words: [
+    "pixel art", "pixel-art", "pixelart", "pixelated", "pixelated art", "pixelated style", "pixelated flowers", "pixelated bouquet",
+    "pixel style", "pixel look", "pixel mode", "pixel flowers", "pixel flower", "pixel bouquet", "pixel scene", "pixel shader",
+    "in pixel", "in pixels", "pixels", "pixelize", "pixelized", "pixelise", "pixelised", "retro pixel", "low-res pixel",
+    "8-bit", "8 bit", "8bit", "8-bit art", "8-bit style", "16-bit", "16 bit", "16bit", "16-bit art", "16-bit style",
+    "gameboy", "game boy", "snes style", "retro game style", "pixel na"] },
+  // Cinematic views & photographic post-processing (combines freely with any flower, dandelion, meadow, bouquet or character!).
+  { group: "cinema", id: "golden", words: [
+    "cinematic", "cinematic view", "cinematic look", "cinematic shot", "cinematic lighting", "cinematic scene", "cinematic photo",
+    "cinema", "cinema view", "cinema look", "movie scene", "film still", "anamorphic",
+    "bokeh", "dreamy bokeh", "golden bokeh", "creamy bokeh", "shallow depth of field", "depth of field", "shallow dof", "telephoto"] },
+  { group: "cinema", id: "film", words: [
+    "35mm", "35mm film", "35mm photo", "analog film", "analogue film", "analog photo", "film grain", "grainy", "grainy film",
+    "film photography", "film photo", "film look", "film camera", "vintage film", "retro film", "matte film", "macro film",
+    "kodak", "kodak portra", "portra", "cinestill", "halation", "lofi film", "lo-fi film", "soft film"] },
+  { group: "cinema", id: "moody", words: [
+    "dark moody", "moody cinematic", "moody editorial", "moody film", "moody look", "moody view", "moody photo", "moody tone", "moody tones",
+    "moody autumn", "autumn moody", "editorial", "editorial look", "editorial photo", "dark editorial", "dark botanical",
+    "desaturated", "muted cinematic", "muted tones", "bleach bypass", "melancholy film", "dark aesthetic"] },
   { group: "unbox", words: ["unboxing", "unbox", "unboxed", "unboxes", "gift box", "giftbox", "gift-box", "present box", "surprise box", "surprise gift",
     "surprise present", "surprise package", "surprise", "pop-up box", "pop up box", "popup box", "pop-up gift", "pop up gift", "popup gift",
     "explosion box", "exploding box", "magic box", "mystery box", "jack in the box", "jack-in-the-box", "out of a box", "out of the box",

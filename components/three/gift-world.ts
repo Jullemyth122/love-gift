@@ -2,13 +2,17 @@
 // air and motion follow the feeling behind it.
 import * as THREE from "three";
 import type { GiftData } from "@/lib/gift";
-import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CreatureSize, type FlowerSpec, type Mood, type Robot, type Setting, type Sky } from "@/lib/flower-spec";
+import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CinemaLook, type CreatureSize, type FlowerSpec, type Mood, type Robot, type Setting, type Sky } from "@/lib/flower-spec";
 import { petalGeometry, random, softDisc } from "./flora";
 import { buildArrangement, carriedBouquet, createKit, disposeArrangement, groundSkin, heldFlower, type Arrangement, type Kit } from "./arrangements";
+import { makeDandelionSeeds, makeDandelionStream } from "./dandelion";
 import { robotCast } from "./robots";
 import { giftPiece } from "./gifts";
 import { surroundings } from "./surroundings";
-import { openField } from "./field";
+import { createFieldPath, openField } from "./field";
+import { buildProceduralChristmasHouse } from "./christmas-dioramas/christmasHouse";
+import { buildPapercraftSantaSleighOverlay } from "./papercraft/papercraftChristmas";
+import { luminousHueFor } from "./luminous";
 import { undersea } from "./undersea";
 import { knitFor, snowmanCast } from "./snowman";
 import { wrappedPresents } from "@/lib/lexicon";
@@ -23,10 +27,14 @@ const BLOCKY_SKINS: Record<string, BlockySkin[]> = {
 };
 import { clouds, mist, rain, shimmer, snow, type Layer, type Surface } from "./nature";
 import { createFinish, createSky, createSkyLight, groundFor, hazeOf, robotsOutdoors, skyFor, studioSweep } from "./environment";
+import { auroraPaletteFor, createAuroraSky, type AuroraSkyLayer } from "./aurora";
+import { detectDeviceGpuProfile, probeWebGPUComputeDevice } from "./device-profile";
+import type { ArtMode } from "./art-pass";
+import { armShatterAudio, playGlassShatterSound } from "./shatter-sound";
 import { paint } from "./flora";
 import { amphibian, bird, butterfly, koi, type Critter, type HoverTarget } from "./creatures";
 import { findPerch, reachOf, readScenery, standingDiscs, stepClear } from "./scenery";
-import { aroundFlowers, createCollage, type CollageScene } from "./collage";
+import { aroundFlowers, createCollage, type CollageScene, type CollageTheme, type PhotoSlot } from "./collage";
 import { groundProbe } from "./surface";
 import type { CollageLayout, ShownPhoto } from "@/lib/collage";
 import { TOON_SHADE, toonFrame, toonSweep, toonUniforms } from "./toon";
@@ -40,8 +48,11 @@ import { burstCounts, burstSpray, easeOutBack as springOut, easeOutCubic, smooth
  * floor plane at full size, so the open field round it can keep clear.
  */
 function footprint(group: THREE.Object3D) {
+  const skipped: THREE.Object3D[] = [];
+  group.traverse(o => { if (o.visible && o.userData?.noFrame) { o.visible = false; skipped.push(o); } });
   group.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(group).applyMatrix4(new THREE.Matrix4().copy(group.matrixWorld).invert());
+  for (const o of skipped) o.visible = true;
   const reach = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) * group.scale.x;
   return Number.isFinite(reach) ? reach : 0;
 }
@@ -66,7 +77,7 @@ function besidePresent(spec: FlowerSpec, scene: THREE.Object3D, stage: THREE.Vec
   return { x: 0.98, z: 0, gift: -1 };
 }
 /** Where cats sit beside the flowers (floor x, z, and their turn toward the middle), and the room each needs. */
-const CAT_PLACES: [number, number, number][] = [[-0.98, 0.5, 0.75], [0.98, 0.5, -0.75], [-0.12, 1.35, 0.2]];
+const CAT_PLACES: [number, number, number][] = [[-0.84, 0.56, 0.54], [0.84, 0.56, -0.54], [-0.12, 1.32, 0.16]];
 const CAT_ROOM = 0.36, CAT_REACH = 0.62;
 
 export type Stage = "hero" | "studio" | "reveal";
@@ -89,6 +100,8 @@ export type GiftWorld = {
   resetView(): void;
   /** Turns an open pop-up book of several rooms to its next room (as tapping it does). */
   turnPage(): void;
+  /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
+  renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
 /** The photos to show beside the flowers, and how to arrange them. */
 export type CollageInput = { layout: CollageLayout; photos: ShownPhoto[] };
@@ -136,6 +149,71 @@ const seaLight: Record<Sky, Partial<Atmosphere>> = {
 
 function atmosphereFor(spec: FlowerSpec): Atmosphere {
   if (spec.setting === "underwater") return { ...atmospheres[spec.mood], ...seaLight[spec.sky], air: "none" };
+  if (spec.setting === "portrait") {
+    const isCrystal = spec.effects.includes("crystaldew");
+    const isPrism = spec.effects.includes("prism");
+    return {
+      ...atmospheres[spec.mood],
+      key: isCrystal ? "#b8dcff" : isPrism ? "#fffaf4" : "#b89eff",
+      keyI: isCrystal ? 1.05 : isPrism ? 1.28 : 0.62,
+      rim: isCrystal ? "#1c84ff" : isPrism ? "#9ce4ff" : "#804aff",
+      rimI: isCrystal ? 2.65 : isPrism ? 1.85 : 1.65,
+      sky: isCrystal ? "#0f2248" : "#070910",
+      ground: "#010205",
+      kicker: isCrystal ? "#3092ff" : "#9c70ff",
+      exposure: 0.96,
+      env: isCrystal ? 0.42 : 0.18,
+      air: "none",
+    };
+  }
+  if (spec.setting === "lanternhill") {
+    const isDay = spec.sky === "day";
+    const isSunset = spec.sky === "sunset" || spec.sky === "dawn";
+    return {
+      ...atmospheres[spec.mood],
+      key: isDay ? "#fff3de" : isSunset ? "#ffb87a" : "#98b4e8",
+      keyI: isDay ? 2.2 : isSunset ? 1.85 : 1.05,
+      rim: isDay ? "#b8d6ff" : "#ffc984",
+      rimI: isDay ? 1.5 : 1.35,
+      sky: isDay ? "#d8ecff" : isSunset ? "#5a4668" : "#243658",
+      ground: isDay ? "#4d7838" : isSunset ? "#2a3522" : "#0e1d18",
+      kicker: isDay ? "#ffe2b0" : "#ffba64",
+      exposure: 0.98,
+      env: isDay ? 0.52 : 0.44,
+      air: "none",
+    };
+  }
+  // Realistic balanced interior photography light for the enclosed Cozy Paper House (never blown-out in Sunny Day mode!)
+  if (spec.setting === "diorama" && spec.diorama === "papercraftCozyHome") {
+    if (spec.sky === "night") {
+      return { ...atmospheres[spec.mood], ...skies.night, key: "#ffe4be", keyI: 1.45, rim: "#8fa8e6", rimI: 0.9, sky: "#7e6854", ground: "#3b281c", kicker: "#ffbd78", exposure: 0.98, env: 0.38, air: "none" };
+    }
+    if (spec.sky === "sunset" || spec.sky === "dawn") {
+      return { ...atmospheres[spec.mood], ...skies[spec.sky], key: "#ffcf96", keyI: 1.65, rim: "#d49878", rimI: 0.75, sky: "#c49d7a", ground: "#5c412c", kicker: "#ffb474", exposure: 0.94, env: 0.36, air: "none" };
+    }
+    return { ...atmospheres[spec.mood], key: "#fff2d8", keyI: 1.82, rim: "#a9c4e0", rimI: 0.68, sky: "#d8d0bc", ground: "#6b5039", kicker: "#ffe2b8", exposure: 0.94, env: 0.37, air: "none" };
+  }
+  // Volumetric Northern Lights aurora atmosphere: deep moody arctic contrast so glowing blooms & grass keep crisp 3D depth!
+  if (spec.effects.includes("aurora")) {
+    const pal = auroraPaletteFor(spec);
+    const aurHex = `#${pal.ambient.getHexString()}`;
+    const horHex = `#${pal.horizon.getHexString()}`;
+    const snowyAur = spec.weather.includes("snow");
+    return {
+      ...atmospheres[spec.mood],
+      ...skies.night,
+      key: mix(snowyAur ? "#dce8fb" : "#cfe8ff", aurHex, snowyAur ? 0.16 : 0.42),
+      keyI: spec.fluorescent ? 1.15 : snowyAur ? 1.28 : 1.42,
+      rim: snowyAur ? mix("#e2eeff", aurHex, 0.58) : aurHex,
+      rimI: spec.fluorescent ? 1.85 : snowyAur ? 1.75 : 2.35,
+      sky: mix(snowyAur ? "#3a506e" : "#1c3a4c", horHex, snowyAur ? 0.30 : 0.45),
+      ground: mix(snowyAur ? "#182436" : "#051216", horHex, 0.28),
+      kicker: aurHex,
+      exposure: 0.98,
+      env: 0.50,
+      air: spec.effects.includes("fireflies") ? "fireflies" : "none",
+    };
+  }
   const wet = spec.weather.some(w => w !== "mist");
   // The moonlit pond fills its own air: fireflies and gold dust out of the flower, nothing else drifting through.
   return { ...atmospheres[spec.mood], ...(wet && spec.sky === "day" ? overcast : {}), ...(spec.sky !== "day" ? skies[spec.sky] : {}), ...(spec.setting === "christmas" && spec.sky === "night" ? christmasNight : {}), ...(spec.setting === "moonpond" ? { air: "none" as const } : {}) };
@@ -371,10 +449,12 @@ export function createGiftWorld(host: HTMLElement, options: {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
   const reveal = stage === "reveal";
-  // No anti-aliasing on the canvas itself: every frame is drawn into the effects buffer, which smooths edges once.
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: (hero || reveal) ? "high-performance" : "default" });
+  // No anti-aliasing on the canvas itself: every frame is drawn into the effects buffer.
+  // Opaque swapchain (`alpha: false`) prevents mobile compositors (Android/Samsung Chrome) from ever flashing
+  // the white webpage background through during scroll, fold/unfold, or WebGL buffer swaps.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: (hero || reveal) ? "high-performance" : "default" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(0, 0);
+  renderer.setClearColor("#161d2e", 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
@@ -387,10 +467,14 @@ export function createGiftWorld(host: HTMLElement, options: {
   // The light all round: captured from the scene's own sky, ground and sun whenever the scene changes (see show()).
   const skyLight = createSkyLight(renderer);
 
-  const camera = new THREE.PerspectiveCamera(hero ? 27 : reveal ? 26 : 30, 1, 0.1, 140);
+  const baseFov = hero ? 27 : reveal ? 26 : 30;
+  // Near = 0.25 gives 2.5x better 24-bit depth-buffer precision across the whole scene, preventing petal/ribbon/ground z-fighting!
+  const camera = new THREE.PerspectiveCamera(baseFov, 1, 0.25, 140);
   // Frame state lives up here so render(), resize() and show() can never run before it exists.
   let visible = true, width = 0, height = 0, clock = 0, last = 0, quality = 3;
-  const slowFrames = { sum: 0, count: 0 };
+  // Adaptive resolution scale (1.0 -> 0.82 -> 0.68) keeps frame rates buttery on hot laptops & 4K screens with ZERO flicker!
+  let resScale = 1.0;
+  const slowFrames = { sum: 0, count: 0, fastCount: 0 };
 
   // The world around the subject: sky, haze and ground, so the scene sits somewhere real.
   const sky = createSky();
@@ -406,10 +490,27 @@ export function createGiftWorld(host: HTMLElement, options: {
   const patchy = { value: 0 };
   const groundMaterial = groundSkin(new THREE.MeshStandardMaterial({ color: "#dfe6f1", roughness: 0.95 }), patchy);
   const groundTarget = new THREE.Color("#dfe6f1"), fogTarget = new THREE.Color("#eaf1fb");
-  // Quality tier: phones and low-memory devices start lighter, then the frame-rate watchdog below adapts further.
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  const coarse = window.matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency ?? 8) <= 4 || memory <= 4;
-  let pixelRatio = Math.min(window.devicePixelRatio, coarse ? 1.25 : 1.5);
+  // Device-adaptive GPU hardware profile (`ultra` | `high` | `balanced` | `lite`) + async WebGPU compute probe.
+  const gpuProfile = detectDeviceGpuProfile(renderer, stage);
+  const coarse = gpuProfile.lite;
+  canvas.dataset.gpuTier = gpuProfile.tier;
+  canvas.dataset.gpuMode = gpuProfile.backendMode;
+  canvas.dataset.gpuName = gpuProfile.gpuName;
+  let worldDisposed = false;
+  probeWebGPUComputeDevice().then(device => {
+    if (worldDisposed || !device) return;
+    gpuProfile.webgpuComputeReady = true;
+    gpuProfile.backendMode = "webgpu-compute+webgl2";
+    canvas.dataset.gpuMode = gpuProfile.backendMode;
+  }).catch(() => { /* WebGL2 adaptive mode stays active cleanly */ });
+  // Smart pixel budget cap tuned per GPU tier: keeps 1080p/1440p/4K laptops & phones tack-sharp while preventing GPU thermal throttling!
+  const MAX_PIXELS = gpuProfile.maxPixels;
+  const targetPixelRatio = (w: number, h: number) => {
+    const baseCap = Math.min(window.devicePixelRatio, gpuProfile.maxDpr);
+    const budgetDpr = w > 0 && h > 0 ? Math.sqrt(MAX_PIXELS / (w * h)) : baseCap;
+    return Math.max(0.75, Math.min(baseCap, budgetDpr) * resScale);
+  };
+  let pixelRatio = Math.min(window.devicePixelRatio, gpuProfile.maxDpr);
   const stageDistance = hero ? 1.28 : reveal ? 0.9 : 1, stageElevation = hero ? 1.25 : 1;
   const floor = hero ? -2.5 : -2.35;
 
@@ -419,11 +520,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   // Where the key light sits before the scene is turned; it turns with the sky so light and sun always agree.
   const keyBase = key.position.clone();
   key.castShadow = true;
-  key.shadow.mapSize.set((hero || reveal) && !coarse ? 2048 : 1024, (hero || reveal) && !coarse ? 2048 : 1024);
+  key.shadow.mapSize.set(gpuProfile.shadowMapSize, gpuProfile.shadowMapSize);
   key.shadow.camera.left = key.shadow.camera.bottom = -3.2;
   key.shadow.camera.right = key.shadow.camera.top = 3.2;
   key.shadow.camera.near = 1; key.shadow.camera.far = 20;
-  key.shadow.bias = -0.0004; key.shadow.normalBias = 0.025; key.shadow.radius = 4;
+  key.shadow.bias = -0.0006; key.shadow.normalBias = 0.038; key.shadow.radius = 4;
   const rim = new THREE.DirectionalLight("#8fb2ff", 2.4);
   rim.position.set(-5, 3, -4);
   const kicker = new THREE.PointLight("#ffd9e4", 6, 9, 2);
@@ -448,9 +549,20 @@ export function createGiftWorld(host: HTMLElement, options: {
   placeGroup.position.y = floor;
   scene.add(placeGroup);
   let placeUpdate: ((t: number) => void) | undefined;
+  let placeSetSun: ((dir: THREE.Vector3, col: THREE.Color) => void) | undefined;
+  let placeDispose: (() => void) | undefined;
+  let auroraLayer: AuroraSkyLayer | null = null;
+  const liveSunDir = new THREE.Vector3();
+  let indoor = false;
   /** How far the key light turns with the scene: all the way outdoors, not at all in the studio. */
   const keyTurn = (y: number) => (studioSet.visible ? 0 : y);
-  const finish = createFinish(renderer, scene, camera, { ao: (hero || reveal) && !coarse, pixelRatio, lite: coarse });
+  const finish = createFinish(renderer, scene, camera, {
+    ao: gpuProfile.aoEnabled,
+    pixelRatio,
+    lite: gpuProfile.lite,
+    msaaSamples: gpuProfile.msaaSamples,
+    aoSamples: gpuProfile.aoSamples,
+  });
 
   const kit: Kit = createKit();
   /** Ground a photo's stake may be planted in: lawn, soil, grass, snow (and the stone pedestal's top). */
@@ -473,9 +585,9 @@ export function createGiftWorld(host: HTMLElement, options: {
   }
   scene.add(pedestal);
   const shadowDisc = softDisc("rgba(18,34,64,0.55)", "rgba(18,34,64,0)");
-  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, depthWrite: false });
+  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7), contactMaterial);
-  contact.rotation.x = -Math.PI / 2; contact.position.y = floor + 0.004;
+  contact.rotation.x = -Math.PI / 2; contact.position.y = floor + 0.008;
   scene.add(contact);
 
   const pivot = new THREE.Group();
@@ -484,9 +596,9 @@ export function createGiftWorld(host: HTMLElement, options: {
   pivot.add(holder);
   // Companions that live beside a floating arrangement: on the floor, or flying around it. Fliers turn with the
   // arrangement (they live in the same pivot), so a path that clears the flowers keeps clearing them.
-  const floorGroup = new THREE.Group(), companions = new THREE.Group();
+  const floorGroup = new THREE.Group(), companions = new THREE.Group(), weatherGroup = new THREE.Group();
   floorGroup.position.y = floor;
-  scene.add(floorGroup); pivot.add(companions);
+  scene.add(floorGroup, weatherGroup); pivot.add(companions);
   // The pop-up book's other rooms, round its spine (room 0 is the scene itself): in each, one part of the scene on its own.
   const sectionGroup = new THREE.Group();
   sectionGroup.position.y = floor;
@@ -496,6 +608,13 @@ export function createGiftWorld(host: HTMLElement, options: {
   /** Which room of the book faces the viewer: it turns from room `from` to room `to` (counted on round), from `since`. */
   const page = { from: 0, to: 0, since: -Infinity, length: 1 };
   let layers: Layer[] = [], critters: Critter[] = [];
+  let asyncLoads: Promise<void>[] = [];
+  const trackLoad = () => {
+    let resolve!: () => void;
+    const p = new Promise<void>(r => { resolve = r; });
+    asyncLoads.push(p);
+    return resolve;
+  };
   /**
    * What the viewer can tap: the cats, the blocky people, WALL-E, EVE and the snowman. `object` is where it stands (as
    * it walks about), `height` its height in its own units (times its scale in the world), `critter` its own reaction.
@@ -604,6 +723,16 @@ export function createGiftWorld(host: HTMLElement, options: {
    * loading, petals given their own fading copy) are patched by a sweep every few frames.
    */
   let toon = 0, toonSweepIn = 0, wash = 0, painted = false, field = false;
+  let artMode: ArtMode = "none", brokenGlass = false;
+  let glassStart: number | null = null, glassSoundPlayed = false;
+  const GLASS_DELAY = 1.6, GLASS_DUR = 1.15;
+  armShatterAudio();
+  const resetGlassShatter = (delay = GLASS_DELAY) => {
+    if (!brokenGlass || !motion) { glassStart = null; glassSoundPlayed = false; return; }
+    glassStart = boxNow() + delay;
+    glassSoundPlayed = false;
+  };
+  let cinemaLook: CinemaLook | undefined, lensFlareOn = false, overcastSky = false;
   /** Under the sea: the water is clear a long way out, then melts into its own blue. */
   let sea = false;
   /** Drawn (1): toon drawn as an illustrator's ink drawing (blue lines, flat pastels) rather than painted. */
@@ -677,10 +806,13 @@ export function createGiftWorld(host: HTMLElement, options: {
   let camDistance = 8;
   const corner = new THREE.Vector3(), centerFix = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
   /** How far the camera may slide from center, in world units: enough to look around, never so far the scene leaves the screen. */
-  const panLimit = () => ({
-    x: Math.max(0.5, (view.maxX - view.minX) * 0.32) + (1 - Math.min(zoom, 1)) * 2.5,
-    y: Math.max(0.35, (Number.isFinite(view.top) ? view.top : 2) * 0.22) + (1 - Math.min(zoom, 1)) * 1.6,
-  });
+  const panLimit = () => {
+    const ps = current?.cameraLimits?.panScale ?? 1;
+    return {
+      x: (Math.max(0.5, (view.maxX - view.minX) * 0.32) + (1 - Math.min(zoom, 1)) * 2.5) * ps,
+      y: (Math.max(0.35, (Number.isFinite(view.top) ? view.top : 2) * 0.22) + (1 - Math.min(zoom, 1)) * 1.6) * ps,
+    };
+  };
   const clampPan = (p: { x: number; y: number }) => {
     const limit = panLimit();
     p.x = THREE.MathUtils.clamp(p.x, -limit.x, limit.x); p.y = THREE.MathUtils.clamp(p.y, -limit.y, limit.y);
@@ -695,18 +827,23 @@ export function createGiftWorld(host: HTMLElement, options: {
     // (A height that isn't a number never moves the camera: it would leave the scene blank.)
     const reach = Number.isFinite(view.top) ? Math.max(0, view.top - view.above) : 0;
     const tall = Math.min(designed * 1.6, (reach * 1.12) / Math.tan(halfHeight));
-    const distance = Math.max(designed, (view.radius * 1.08) / Math.tan(halfWidth), tall) * zoom;
+    const cinemaPull = cinemaLook === "film" ? 0.8 : cinemaLook ? 0.88 : 1;
+    const rawDist = Math.max(designed, (view.radius * 1.08) / Math.tan(halfWidth), tall) * zoom * cinemaPull;
+    const maxAllowedDist = current?.cameraLimits?.maxDistance;
+    const distance = maxAllowedDist ? Math.min(rawDist, maxAllowedDist) : rawDist;
     const targetY = floor + view.above;
     // The camera looks down at the target from a fixed height; dragging slides it (below), never tilts or orbits it.
     // The scene and its ground never tilt, so nothing can swing down through the floor.
-    const lift = view.elevation * stageElevation * (distance / (view.distance * stageDistance));
+    const lift = view.elevation * stageElevation * (distance / (view.distance * stageDistance)) * (cinemaLook && !current?.pedestal ? 0.62 : 1);
     const radius = Math.hypot(lift, distance);
     // Eye level: a raised subject (a bouquet or vase on its stand) is seen almost straight on, about 4° from above, so
     // it stands in front of the viewer instead of being looked down into; scenes on the ground (a meadow, a pond) a
     // little more, 4–6°, so the ground still reads. The centering below then lifts the camera to the subject's middle.
-    const pitch = current?.pitch ?? (current?.pedestal
-      ? THREE.MathUtils.clamp(Math.atan2(lift, distance) * 0.4, 0.05, 0.075)
-      : THREE.MathUtils.clamp(Math.atan2(lift, distance), 0.07, 0.105));
+    const pitch = current?.pitch ?? (cinemaLook && !current?.pedestal
+      ? THREE.MathUtils.clamp(Math.atan2(lift, distance) * 0.65, 0.035, 0.068)
+      : current?.pedestal
+        ? THREE.MathUtils.clamp(Math.atan2(lift, distance) * 0.4, 0.05, 0.075)
+        : THREE.MathUtils.clamp(Math.atan2(lift, distance), 0.07, 0.105));
     camera.position.set(view.shift, targetY + Math.sin(pitch) * radius, Math.cos(pitch) * radius);
     camera.lookAt(view.shift, targetY, 0);
     // Centered on the subject's real outline in world space: its left and right edges, from the floor to its top, as the
@@ -730,15 +867,15 @@ export function createGiftWorld(host: HTMLElement, options: {
     camera.updateMatrixWorld();
     camRight.setFromMatrixColumn(camera.matrixWorld, 0); camUp.setFromMatrixColumn(camera.matrixWorld, 1);
     let reachNow = radius;
-    // Two passes: pull back if the outline is taller than the picture (unless zoomed in), then center it; the second
-    // pass corrects what perspective leaves over from the first.
-    for (let pass = 0; pass < 2 && measure(); pass++) {
+    // Two passes: pull back if the outline is taller than the picture (unless zoomed in or exact macro/vista camera is locked), then center it.
+    const exactFrame = Boolean(current?.cameraLimits?.maxDistance && (latest?.setting === "portrait" || latest?.setting === "lanternhill"));
+    for (let pass = 0; !exactFrame && pass < 2 && measure(); pass++) {
       // Room: most of the picture's height. The width is already fitted above to the scene's designed reach
       // (view.radius); fitting it again to every stray grass blade or circling butterfly pulled a meadow nearly three
       // times farther away than designed in the studio's preview, leaving the flowers tiny.
       const zoomedIn = Math.min(zoom, 1);
       const over = (outline.maxY - outline.minY) / (1.8 / zoomedIn);
-      if (over > 1) {
+      if (over > 1 && !current?.cameraLimits?.maxDistance) {
         const back = reachNow * (over - 1);
         camera.position.addScaledVector(camera.getWorldDirection(centerFix), -back);
         reachNow += back;
@@ -753,7 +890,9 @@ export function createGiftWorld(host: HTMLElement, options: {
     camDistance = reachNow;
     // Orbiting up and down (and the mouse's gentle look): the eye rises or sinks on an arc around the subject's
     // middle, still looking straight at it, so the gift stays centered. It starts at eye level; only the viewer lifts it.
-    const tilt = THREE.MathUtils.clamp(steer.y * LOOK_TILT + tiltNow, TILT_MIN, TILT_MAX + LOOK_TILT);
+    const minTiltLim = current?.cameraLimits?.minTilt ?? TILT_MIN;
+    const maxTiltLim = current?.cameraLimits?.maxTilt ?? TILT_MAX;
+    const tilt = THREE.MathUtils.clamp(steer.y * LOOK_TILT + tiltNow, minTiltLim, maxTiltLim + LOOK_TILT);
     if (tilt) {
       camera.getWorldDirection(centerFix);
       const middle = camera.position.clone().addScaledVector(centerFix, reachNow);
@@ -777,12 +916,16 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (fog) { fog.near = camDistance + view.radius * (book ? 1.6 : toon && !clean ? 0.35 : 0.9); fog.far = fog.near + (hero ? 9 : 8) * (toon && !book ? 0.5 : 1); }
     // A painted landscape keeps its distance: the hills, groves and sea fade slowly into the haze (aerial perspective).
     if (fog && field) { fog.near = camDistance + 2.5; fog.far = fog.near + 38; }
+    if (fog && current?.surface === "beach") { fog.near = camDistance + 26; fog.far = camDistance + 92; }
+    if (fog && latest?.setting === "lanternhill") { fog.near = camDistance + 18; fog.far = camDistance + 78; }
+    if (fog && latest?.setting === "portrait") { fog.near = camDistance + 22; fog.far = camDistance + 55; }
     if (fog && sea) { fog.near = camDistance * 0.5; fog.far = camDistance + 30; }
+    if (fog && indoor) { fog.near = camDistance + 12; fog.far = fog.near + 24; }
   };
 
 
   const clearSurroundings = () => {
-    for (const layer of layers) { scene.remove(layer.object); layer.dispose(); }
+    for (const layer of layers) { layer.object.removeFromParent(); layer.dispose(); }
     for (const group of [floorGroup, companions]) { disposeArrangement(group, kit); group.clear(); }
     layers = []; critters = [];
     pokeables = []; pokeHearts = []; lovers = [];
@@ -939,12 +1082,37 @@ export function createGiftWorld(host: HTMLElement, options: {
     const cloudY = camY + (depth - cloudZ) * Math.tan(pitch + halfFov * 0.62);
     const water = arrangement.water;
     const surface: Surface = water ? { y: holder.position.y + water.y, radius: water.radius, x: water.x, z: water.z } : { y: floor, radius: hero ? 1.3 : 1, x: 0, z: 0 };
-    const add = (layer: Layer) => { layers.push(layer); scene.add(layer.object); };
+    // Mount world weather (3D falling snow, rain, mist, shimmer) inside `weatherGroup` which turns 1:1 with the
+    // scene (`viewTurn`), so snowflakes stay anchored in true 3D world space instead of following the camera!
+    const add = (layer: Layer) => { layers.push(layer); weatherGroup.add(layer.object); };
     if (spec.weather.includes("rain")) add(rain({ count: hero ? 650 : 360, top: cloudY, floor, surface, night }));
     if (spec.weather.includes("clouds") || spec.weather.includes("rain")) {
       add(clouds({ count: hero ? 3 : 2, y: cloudY, z: cloudZ, dark: spec.weather.includes("rain"), tint: night ? "#5a6890" : spec.sky === "sunset" ? "#ffd2c6" : spec.weather.includes("rain") ? "#9aa8bf" : "#f4f7fb" }));
     }
-    if (spec.weather.includes("snow")) add(snow({ count: hero ? 420 : 240, top: cloudY, floor }));
+    if (spec.weather.includes("snow")) {
+      const snowRadius = Math.max(7.5, arrangement.view.radius * 3.2);
+      add(snow({ count: hero ? 520 : 320, top: cloudY, floor, radius: snowRadius }));
+    }
+    if (spec.santaSleigh) {
+      // Cross-scene Flying Papercraft Santa & 4 Reindeer Sleigh soaring cleanly above WALL-E & EVE / snowy meadows / dioramas!
+      const isBareRobots = Boolean(spec.bare);
+      const sleigh = buildPapercraftSantaSleighOverlay(spec, {
+        altitude: isBareRobots ? 1.26 : Math.max(2.35, arrangement.view.above + 1.15),
+        scale: isBareRobots ? 0.27 : 0.44,
+        seed: spec.seed + 911,
+      });
+      floorGroup.add(sleigh.group);
+      critters.push({ object: sleigh.group, update: t => sleigh.update(t) });
+      // Frame both the ground heroes (WALL-E & EVE / meadow) AND Santa's flying sleigh cleanly in one cinematic shot!
+      if (isBareRobots) {
+        arrangement.view = {
+          ...arrangement.view,
+          above: arrangement.view.above + 0.34,
+          distance: arrangement.view.distance * 1.48,
+          radius: arrangement.view.radius * 1.38,
+        };
+      }
+    }
     if (spec.weather.includes("mist")) add(mist({ floor, tint: night ? "#8090b8" : "#ffffff" }));
     const ownLight = spec.setting === "moonpond"; // its fireflies and glow are its own
     if (spec.effects.includes("shimmer") && !ownLight) {
@@ -958,6 +1126,82 @@ export function createGiftWorld(host: HTMLElement, options: {
       const object = extraAir.points;
       add({ object, update: t => extraAir.update(t), dispose: () => { object.removeFromParent(); extraAir.dispose(); } });
       airGroup.add(object);
+    }
+    // Floating 3D dandelion seed parachutes: explicitly requested ("flying dandelions", "dandelion feathers", "blowing in the wind"),
+    // wind-detaching stream directly off any dandelion head (single, meadow, bouquet, vase, beach, window, toon, night),
+    // OR gently drifting through an outdoor dandelion meadow (never underwater, boxed, or inside enclosed rooms).
+    const dandelionMeadow = spec.setting === "meadow" && !spec.popup && spec.flowers.some(f => f.form === "dandelion");
+    const liveShedding = Boolean(arrangement.group.userData.liveSheddingDandelion);
+    const explicitStream = arrangement.group.userData.dandelionStream as { origin: THREE.Vector3; direction: 1 | -1 } | undefined;
+    const wantSeeds = spec.effects.includes("seeds") || dandelionMeadow || liveShedding || !!explicitStream;
+    if (wantSeeds && spec.setting !== "underwater" && !spec.popup) {
+      const explicit = spec.effects.includes("seeds");
+      const dandelionEntry = spec.flowers.find(f => f.form === "dandelion");
+      const customColor = dandelionEntry
+        ? (dandelionEntry.colors?.[0] ?? (spec.colors.length ? spec.colors[0] : undefined))
+        : (spec.colors.length === 1 && spec.colors[0] === "lavender" ? "lavender" : undefined);
+      const seedTint = customColor && customColor !== "white" ? toneFor(customColor, spec.shade, "daisy").body : undefined;
+      // Resolve stream origin in `holder` local space so it stays 100% locked to the dandelion head in EVERY scene
+      // (meadow, bouquet, vase, beach, window, toon, night). Live shedding solo dandelions peel their own 104 seeds directly!
+      let resolvedStream: { origin: THREE.Vector3; direction: 1 | -1 } | null = explicitStream
+        ? { origin: explicitStream.origin.clone(), direction: explicitStream.direction }
+        : null;
+      if (!resolvedStream && !liveShedding && explicit && arrangement.blooms.length) {
+        const dandBlooms = arrangement.blooms.filter(b => b.userData?.isDandelion);
+        if (dandBlooms.length) {
+          const prevScale = holder.scale.x;
+          holder.scale.setScalar(1);
+          holder.updateMatrixWorld(true);
+          let bestPos: THREE.Vector3 | null = null;
+          const tmpW = new THREE.Vector3();
+          for (const b of dandBlooms) {
+            b.getWorldPosition(tmpW);
+            holder.worldToLocal(tmpW);
+            if (!bestPos || tmpW.y > bestPos.y) bestPos = tmpW.clone();
+          }
+          holder.scale.setScalar(prevScale);
+          if (bestPos) {
+            resolvedStream = {
+              origin: bestPos.add(new THREE.Vector3(-0.05, 0.08, 0.04)),
+              direction: -1,
+            };
+          }
+        }
+      }
+      if (resolvedStream) {
+        // Continuous sweeping wind-ribbon of 3D parachutes peeling right off the dandelion blowball (parented to `holder`!).
+        const stream = makeDandelionStream({
+          origin: resolvedStream.origin,
+          count: hero ? 48 : 32,
+          sky: spec.sky,
+          tint: seedTint,
+          featherMap: kit.pappusFeather,
+          seed: spec.seed + 521,
+          direction: resolvedStream.direction,
+        });
+        add({ object: stream.object, update: t => stream.update(t), dispose: () => stream.dispose() });
+        holder.add(stream.object);
+      }
+      if (!liveShedding && (!explicitStream || spec.sky === "night")) {
+        const airScale = Math.max(0.55, Math.min(1, arrangement.view.distance / 4.2));
+        const airBaseY = spec.bare ? floor + arrangement.view.above + 0.25 : 0;
+        const targetWorldY = spec.bare ? floor + arrangement.view.above + 0.35 : holder.position.y + Math.max(0.75, arrangement.view.above * 1.05);
+        const localCenterY = (targetWorldY - airBaseY) / airScale;
+        const localMinY = (floor + 0.58 - airBaseY) / airScale;
+        const seedsLayer = makeDandelionSeeds({
+          count: resolvedStream ? (hero ? 18 : 12) : explicit ? (hero ? 56 : 38) : (hero ? 36 : 24),
+          sky: spec.sky,
+          tint: seedTint,
+          spread: spec.bare ? new THREE.Vector3(4.6, 2.2, 3.2) : new THREE.Vector3(5.4, 2.2, 3.4),
+          centerY: localCenterY,
+          minY: localMinY,
+          featherMap: kit.pappusFeather,
+          seed: spec.seed + 313,
+        });
+        const object = seedsLayer.object;
+        add({ object, update: t => seedsLayer.update(t), dispose: () => seedsLayer.dispose() });
+        airGroup.add(object);
+      }
     }
 
     // Creatures: perched on the arrangement, sitting in it, or circling around it.
@@ -1040,12 +1284,13 @@ export function createGiftWorld(host: HTMLElement, options: {
       // The models load in the background, and come in once their shaders have compiled (in the background too, or
       // the scene would stall the moment they appeared); a scene that only draws on demand redraws then.
       if (machines.length) {
+        const doneMachines = trackLoad();
         machineCast = robotCast({
           wallE: robots.includes("WALL-E"), eve: robots.includes("EVE"), flower: spec.holder && spec.holder !== "Snowman" ? heldFlower(spec, kit) : null,
-          moves: spec.moves, room: spec.bare ? 1 : 0.6, facing: lone ? 0.3 : undefined,
+          moves: spec.moves, room: spec.bare ? 1 : 0.6, facing: lone ? 0.3 : undefined, festive: spec.robotFestive,
         }, () => {
           const cast = machineCast?.object;
-          const appear = () => { if (cast) cast.visible = true; if (!motion) render(); };
+          const appear = () => { if (cast) cast.visible = true; doneMachines(); if (!motion) render(); };
           if (!cast?.parent) return appear();
           Promise.race([finish.precompile(cast), new Promise(done => setTimeout(done, 4000))]).then(appear, appear);
         }, motion);
@@ -1064,12 +1309,13 @@ export function createGiftWorld(host: HTMLElement, options: {
         const beside = spec.setting === "christmas" && !machines.length ? besidePresent(spec, arrangement.group, arrangement.stage ?? new THREE.Vector3())
           // (Beside a vase, a box or a bouquet on its stand, too: in front of the glass he'd look as if he were inside it.)
           : standAside(spec) ? { ...standAside(spec)!, gift: 0 } : null;
+        const doneSnowman = trackLoad();
         const snowman = snowmanCast({
           flower: spec.holder === "Snowman" && !bunch ? heldFlower(spec, kit) : null, bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Snowman").map(m => m.move), facing: machines.length ? -0.3 : beside ? beside.gift * 0.22 : 0,
           flurry: spec.flurry, friend: () => friend, watch: () => flutter,
           knit: knitFor(spec.setting === "christmas" ? spec.present : undefined, spec.wrap?.hex, spec.ribbon?.hex), gift: beside ? beside.gift : 0,
-        }, () => { if (!motion) render(); }, motion);
+        }, () => { doneSnowman(); if (!motion) render(); }, motion);
         snowman.object.position.set(snowmanAt.x + (beside?.x ?? 0), 0, snowmanAt.z + (beside?.z ?? 0));
         stand.add(snowman.object);
         critters.push(snowman);
@@ -1183,11 +1429,12 @@ export function createGiftWorld(host: HTMLElement, options: {
             : undefined;
           // The walking cat strolls out toward you and a little to its side, away from the flowers, and back.
           const wander = "walker" in look && !spec.bare && !clingTo ? new THREE.Vector3((Math.sign(x) || 1) * 0.45, 0, 0.9).normalize() : undefined;
+          const doneCat = trackLoad();
           const cat = catCast({
             ...look, seed, watch: () => flutter, blooms: arrangement.blooms, friend: () => cats.find(o => o !== spot) ?? null, wander, cling: clingTo,
             // (What it walks round on its way to them and back: read as it sets off, when everything's in place.)
             keepOff: clingTo ? (low, high) => standingDiscs(arrangement.group, low, high) : undefined,
-          }, () => { if (!motion) render(); }, motion);
+          }, () => { doneCat(); if (!motion) render(); }, motion);
           const spot = new THREE.Group();
           spot.position.set(x * wide, 0, z);
           // On the characters' bare stage (no flowers, a close camera) a cat is cat-sized beside them, in their row.
@@ -1413,11 +1660,28 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (collage && collageInside) { collage.dispose(); collage = null; }
     if (current) { holder.remove(current.group); disposeArrangement(current.group, kit); }
     clearSurroundings();
-    current = gift === "roses" ? buildArrangement(spec, kit, (hero || reveal) && !coarse) : keepsake(gift);
+    const look = skyFor(spec);
+    const inBook = gift === "roses" && !!spec.popup;
+    const allDandelionsPre = !spec.bare && spec.flowers.length > 0 && spec.flowers.every(f => f.form === "dandelion");
+    const meadowHasPath = gift === "roses" && spec.setting === "meadow" && !inBook && !allDandelionsPre && spec.style !== "toon" && spec.style !== "sketch" && !(spec.count === 1 && !spec.heartStems);
+    const meadowPathClear = meadowHasPath ? (spec.heartStems ? 2.05 : 2.55) : 0;
+    const meadowPathFn = meadowHasPath ? createFieldPath(look, spec.seed, meadowPathClear, 1.5, false) : undefined;
+    const avoidPath = meadowPathFn ? (x: number, z: number) => meadowPathFn(x, z, 0.55) > 0.02 : undefined;
+    current = gift === "roses" ? buildArrangement(spec, kit, (hero || reveal) && !coarse, avoidPath) : keepsake(gift);
     holder.add(current.group);
+    if (current.ready) {
+      const doneLoad = trackLoad();
+      const mounted = current;
+      current.ready.then(() => {
+        if (current === mounted) {
+          if (toon) toonSweep(mounted.group);
+          if (!motion) render();
+        }
+        doneLoad();
+      }, () => doneLoad());
+    }
     // In a pop-up book it stands on the book's paper floor, on a plain ground the color of the page, looked down on the
     // way an illustrator draws a little room.
-    const inBook = gift === "roses" && !!spec.popup;
     const wildBook = inBook && ["pond", "meadow", "waterfall"].includes(spec.setting);
     if (inBook) Object.assign(current, { pedestal: false, floats: false, studio: spec.room ? ROOM_BACKDROP : wildBook ? NATURE_BACKDROP : BOOK_PAPER, pitch: 0.5 });
     // The book's other rooms, and the flowers copied as they're grown now (before anything perches on them), for their close-up.
@@ -1440,15 +1704,40 @@ export function createGiftWorld(host: HTMLElement, options: {
     sketch = spec.style === "sketch" ? 1 : 0;
     clean = inBook && spec.room && toon ? 1 : 0;
     wash = spec.style === "watercolor" ? 1 : 0;
-    // Painted when the words ask for it ("painted", "oil painting", "gouache"), and always in the robots' open field
-    // (unless toon or watercolor was asked): gouache by day, oil as the sun goes down, unless the medium was named.
-    painted = spec.style === "painted" || spec.style === "oil" || spec.style === "gouache" || (robotsOutdoors(spec) && !toon && !wash);
+    artMode = spec.style === "ascii" || spec.style === "pixel" || spec.style === "asciiPixel" ? spec.style : "none";
+    brokenGlass = spec.effects.includes("glass");
+    if (brokenGlass) resetGlassShatter(GLASS_DELAY); else { glassStart = null; glassSoundPlayed = false; }
+    cinemaLook = spec.cinema;
+    lensFlareOn = spec.effects.includes("lensflare");
+    overcastSky = !spec.effects.includes("aurora") && spec.weather.some(w => w === "rain" || w === "clouds" || w === "snow");
+    // Reactive botanical optics (zero extra draw calls): photosynthesis SSS, Fresnel rim, crystal dew, prism, biolum & lantern glow!
+    kit.photoBoost.value = spec.effects.includes("photosynthesis") ? 1 : (spec.sky === "sunset" || spec.sky === "dawn" ? 0.28 : 0.12);
+    kit.fresnelBoost.value = spec.effects.includes("fresnel") ? 1 : (cinemaLook === "golden" ? 0.35 : 0);
+    kit.nightMode.value = spec.sky === "night" ? 1 : 0;
+    kit.crystalBoost.value = spec.effects.includes("crystaldew") ? 1 : 0;
+    kit.prismBoost.value = spec.effects.includes("prism") ? 1 : 0;
+    kit.biolumBoost.value = spec.effects.includes("biolum") ? 1 : 0;
+    kit.fluorescentBoost.value = spec.fluorescent ? 1 : 0;
+    kit.fluorescentTintBoost.value = spec.fluorescent && !spec.fluorescentSelf ? 1 : 0;
+    kit.lanternBoost.value = spec.setting === "lanternhill" ? 1 : 0;
+    if (spec.fluorescent) {
+      kit.luminousHue.value.set(spec.fluorescent);
+    } else if (spec.effects.includes("aurora") && spec.effects.includes("biolum") && !spec.colors.length) {
+      kit.luminousHue.value.copy(auroraPaletteFor(spec).mid);
+    } else {
+      kit.luminousHue.value.copy(luminousHueFor(current.accent, spec.effects.includes("crystaldew") ? "#7dbdff" : "#9c6eff"));
+    }
+    const targetFov = cinemaLook === "film" ? 20 : cinemaLook ? 22 : baseFov;
+    if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
+    // Painted ONLY when the prompt explicitly asks for "painted", "oil painting", "gouache", "impressionist", or "brushstrokes"
+    // (never forcibly smearing realistic 3D WALL-E, EVE, or Christmas snow scenes with oil/watercolor brushstrokes!).
+    painted = spec.style === "painted" || spec.style === "oil" || spec.style === "gouache";
     paintMedium = spec.style === "oil" ? 1 : spec.style === "gouache" ? 0 : undefined;
     finish.useAO(!current.noAO && !toon);
     if (toon) { toonSweep(scene); toonSweepIn = 20; }
     if (!motion) current.bloom?.settle();
-    // Petals fall only when asked for, around the subject, landing on the floor (or on the water, where there is some).
-    const asked = motion && gift === "roses" && spec.effects.includes("petals");
+    // Petals fall only when asked for, around the subject (skipped when a solo blowing flower drives its own live wind-peeling petal stream).
+    const asked = motion && gift === "roses" && spec.effects.includes("petals") && !current.group.userData.liveSheddingPetals;
     petalArea.top = current.view.above + 1.7; petalArea.radius = current.view.radius * 0.95;
     // Petals and floating hearts are sized for flowers. WALL-E and EVE alone are framed about three times closer, where
     // the same petal is as big as EVE's head and the hearts float out of frame: there both come in close and small.
@@ -1473,40 +1762,84 @@ export function createGiftWorld(host: HTMLElement, options: {
     // In the toon room a plush toy is one smooth soft shape, like its furniture: its hair-by-hair coat would only sparkle.
     floorGroup.traverse(o => { if (o.userData.furCoat) o.visible = !clean; });
     // Sky, haze and ground follow the recipe; the sun (or moon) in the sky becomes the key light.
-    const look = skyFor(spec);
     const first = !lookSet;
     sky.set(look, !motion || first); lookSet = true;
     fogTarget.copy(hazeOf(look));
     groundTarget.copy(groundFor(spec, look));
     if (toon && !clean) groundTarget.lerp(fogTarget, spec.bare || !["pond", "meadow", "waterfall"].includes(spec.setting) ? 0.6 : 0.15); // (a floor of paper)
-    const natural = !toon && !inBook && (spec.bare ? robotsOutdoors(spec) : ["pond", "meadow", "waterfall"].includes(spec.setting)); // (toon grass is flat paint)
+    const allDandelions = !spec.bare && spec.flowers.length > 0 && spec.flowers.every(f => f.form === "dandelion");
+    const singleDandelionOutdoor = (spec.setting === "single" || spec.setting === "spray") && allDandelions && !spec.surface && !inBook;
+    const isSingleOrSpray = spec.setting === "single" || spec.setting === "spray";
+    const singleShoreOutdoor = isSingleOrSpray && !allDandelions && (spec.effects.includes("aurora") || spec.sky === "night" || spec.effects.includes("crystaldew")) && !spec.surface && !inBook && !toon;
+    const singleWindFlowerOutdoor = isSingleOrSpray && !allDandelions && !singleShoreOutdoor && !spec.surface && !inBook && !toon;
+    const isPapercraftDiorama = spec.setting === "diorama" && !!spec.diorama?.startsWith("papercraft") && !inBook;
+    const isCozyPaperHouse = isPapercraftDiorama && spec.diorama === "papercraftCozyHome";
+    const isBakerIndoorHouse = spec.setting === "diorama" && spec.diorama === "gingerbreadBaker" && !inBook;
+    const isDioramaOutdoor = spec.setting === "diorama" && !isBakerIndoorHouse && !isPapercraftDiorama && !inBook;
+    const isBeach = current.surface === "beach" && !inBook;
+    const natural = (!toon || isDioramaOutdoor) && !inBook && !isBakerIndoorHouse && !isPapercraftDiorama && !isBeach && (spec.bare ? robotsOutdoors(spec) : (["pond", "meadow", "waterfall", "diorama", "lanternhill"].includes(spec.setting) || singleDandelionOutdoor || singleWindFlowerOutdoor)); // (toon grass is flat paint; Christmas dioramas stay grounded in the snowy landscape even in Mesh toon!)
     if ((groundMaterial.map !== null) !== natural) { groundMaterial.map = natural ? groundNoise : null; groundMaterial.needsUpdate = true; }
     patchy.value = natural ? 1 : 0;
     const sun = new THREE.Vector3(...look.glowDir).normalize();
     keyBase.set(sun.x * 8, Math.max(sun.y, 0.42) * 8, Math.max(sun.z, -0.2) * 8 + 4);
     // In the studio: its own wall and floor color, the haze the same, and a soft key from the upper left.
     const inStudio = !!current.studio;
-    studioSet.visible = fill.visible = inStudio; ground.visible = !inStudio;
+    studioSet.visible = fill.visible = inStudio; ground.visible = !inStudio && spec.setting !== "portrait";
     fill.color.set("#fff8f2"); fill.intensity = 0.95;
     // The painted field: the sun or moon is behind them, so a soft light from the viewer's side keeps their faces (and
     // the meadow at their feet) lit, gentle by day and moonlit blue by night, never dark silhouettes.
     // (The open field outdoors: WALL-E, EVE and the snowman, the meadow, the pond and the waterfall.)
     field = natural;
-    if (field && (painted || spec.sky === "night")) { fill.visible = true; fill.color.set(spec.sky === "night" ? "#b4c4ff" : "#fff0e0"); fill.intensity = spec.sky === "night" ? (spec.bare ? 1.1 : 0.7) : 0.4; }
+    if ((field || isBeach) && (painted || spec.sky === "night")) { fill.visible = true; fill.color.set(spec.sky === "night" ? "#b4c4ff" : "#fff0e0"); fill.intensity = spec.sky === "night" ? (spec.bare ? 1.1 : 0.72) : 0.4; }
     // Set down somewhere real: its room (indoors, the wall's color all round and the light from the window's side), or
     // the sand or lawn under it outdoors.
+    placeDispose?.(); placeDispose = undefined; placeSetSun = undefined;
+    if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
     disposeArrangement(placeGroup, kit); placeGroup.clear(); placeUpdate = undefined;
     // (WALL-E, EVE and the snowman outdoors, when a time of day or weather is said: an open field under that sky.)
-    const fieldOptions = { night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", snow: spec.weather.includes("snow"), overcast: spec.weather.length > 0, seed: spec.seed, sky: look, lite: coarse, painted };
+    const dandelionColor = allDandelions ? colorFor(spec, "daisy", 0, spec.flowers[0]) : undefined;
+    const fieldDandelionTint = allDandelions
+      ? (spec.fluorescent && !spec.fluorescentSelf
+          ? spec.fluorescent
+          : dandelionColor && dandelionColor !== "white"
+            ? mix(toneFor(dandelionColor, spec.shade, "daisy").body, "#ffffff", spec.fluorescent ? 0.14 : 0.35)
+            : "#ffffff")
+      : spec.effects.includes("seeds") ? "#fbf7ef" : undefined;
+    const fieldOptions = {
+      night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", snow: spec.weather.includes("snow") || isDioramaOutdoor,
+      overcast: spec.weather.length > 0 && !isDioramaOutdoor && !spec.effects.includes("aurora"), seed: spec.seed, sky: look, lite: coarse, painted,
+      ...(allDandelions && !singleDandelionOutdoor ? { dandelionsOnly: true } : {}),
+      ...(singleDandelionOutdoor || singleWindFlowerOutdoor || spec.setting === "lanternhill" ? { noWildflowers: true, noPath: true } : {}),
+      ...(spec.setting === "lanternhill" || (spec.effects.includes("aurora") && (singleDandelionOutdoor || spec.setting === "meadow")) ? { openHorizon: true } : {}),
+      ...(isDioramaOutdoor ? { winterFlowers: true, noPath: true } : {}),
+      ...(fieldDandelionTint ? { dandelionTint: fieldDandelionTint } : {}),
+    };
     // (How big the scene is next to the robots, who are framed close: the field's grass, flowers and trees grow with it.)
     const fieldScale = THREE.MathUtils.clamp(current.view.distance / 3.6, 1, 2.2);
-    // Outdoors on open land (the robots, a meadow, a pond, a waterfall): the open field, kept clear of the scene's own
-    // ground. (A pond has its water already: no sea beyond it, which would make the pond look pointless.) A picnic blanket or a garden bench: the field all round it too, on the lawn below.
+    // Outdoors on open land (the robots, a meadow, a pond, a waterfall, a Christmas winter scene, or a single blowing flower): the open field, kept clear of the scene's own
+    // ground. Pure dandelion fields & solo blowing flowers roll into gentle grassy hills + treeline (no sea cutting across the horizon).
     // Under the sea: the sand, the water, the light through the waves and the fish all round.
     sea = gift === "roses" && spec.setting === "underwater" && !inBook;
-    let place = current.surface ? surroundings(current.surface, { sky: look, night: spec.sky === "night", kit })
+    // Meadows and solo outdoor blowing flowers sit directly in one continuous, seamless rolling sea of grass (`clear: 0`),
+    // eliminating every artificial circular patch! Dioramas clear their entire footprint (`3.45`) so ZERO flowers or trees ever clip any building.
+    const fieldClear = singleDandelionOutdoor || singleWindFlowerOutdoor || spec.setting === "meadow" || spec.setting === "lanternhill"
+      ? 0
+      : isDioramaOutdoor
+        ? Math.max(3.68, footprint(current.group) + 0.35)
+        : footprint(current.group) + 0.1;
+    let place = isBakerIndoorHouse
+      ? buildProceduralChristmasHouse({ night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", seed: spec.seed })
+      : current.surface ? surroundings(current.surface, {
+          sky: look,
+          night: spec.sky === "night",
+          sunset: spec.sky === "sunset" || spec.sky === "dawn",
+          biolum: spec.effects.includes("biolum") || spec.effects.includes("crystaldew"),
+          seed: spec.seed,
+          lite: coarse,
+          kit,
+        })
       : sea ? undersea({ sky: spec.sky, seed: spec.seed, lite: coarse, clear: footprint(current.group), top: flowersTop, ...(spec.fish ? { fish: spec.fish } : {}) })
-      : natural ? openField(kit, { ...fieldOptions, ...(spec.bare ? {} : { clear: footprint(current.group) + 0.3, scale: fieldScale, sea: spec.setting !== "pond" }) }) : undefined;
+      : natural ? openField(kit, { ...fieldOptions, ...(spec.bare ? {} : { clear: fieldClear, ...(meadowPathClear ? { pathClear: meadowPathClear } : {}), scale: fieldScale, sea: !spec.effects.includes("aurora") && spec.setting !== "pond" && spec.setting !== "lanternhill" && !allDandelions && !singleWindFlowerOutdoor }) }) : undefined;
     if (place && !toon && (current.surface === "picnic" || current.surface === "bench")) {
       field = true;
       const lawn = openField(kit, { ...fieldOptions, clear: current.surface === "picnic" ? 3.3 : 2.7, scale: fieldScale });
@@ -1516,12 +1849,77 @@ export function createGiftWorld(host: HTMLElement, options: {
       place = { ...place, land: true, update: t => { own?.(t); lawn.update?.(t); } };
     }
     ground.position.y = floor - 0.002 - (place?.groundDrop ?? 0);
+    indoor = Boolean(place?.indoor);
     if (place) {
-      placeGroup.add(place.object); placeUpdate = place.update;
-      if (place.indoor) { ground.visible = false; fill.visible = true; groundTarget.set(place.wall!); fogTarget.set(place.wall!); }
+      placeGroup.add(place.object); placeUpdate = place.update; placeSetSun = place.setSun; placeDispose = place.dispose;
+      if (place.ready) {
+        const donePlace = trackLoad();
+        const mountedPlace = place.object;
+        place.ready.then(() => {
+          if (mountedPlace.parent === placeGroup) {
+            if (toon) toonSweep(mountedPlace);
+            if (!motion) render();
+          }
+          donePlace();
+        }, () => donePlace());
+      }
+      if (toon) toonSweep(place.object);
+      if (place.indoor) { ground.visible = false; fill.visible = true; fill.intensity = 0.32; groundTarget.set(place.wall!); fogTarget.set(place.wall!); }
       else { groundTarget.set(place.ground!); patchy.value = 1; }
       if (place.land) ground.visible = false; // (its own land, hills and all, turning with the scene)
       if (place.indoor || place.key.z < 0) keyBase.copy(place.key);
+    }
+    // Mount real volumetric ray-marched Aurora Borealis sky canopy across ALL outdoor scenes (including outdoor winter papercraft dioramas!),
+    // while strictly staying out of enclosed indoor rooms (Cozy Paper House, Baker House, pop-up books, underwater)!
+    if (spec.effects.includes("aurora") && !inBook && !sea && !indoor && !isCozyPaperHouse && !isBakerIndoorHouse) {
+      const isAuroraShore = singleShoreOutdoor;
+      const wantsMountains = !isPapercraftDiorama && (natural || spec.setting === "pond" || spec.setting === "moonpond" || spec.setting === "waterfall" || spec.setting === "single" || spec.setting === "spray" || spec.setting === "bouquet" || spec.setting === "vase");
+      const wantsLake = !isPapercraftDiorama && (natural || spec.setting === "single" || spec.setting === "spray" || spec.setting === "bouquet" || spec.setting === "vase") && !isBeach && spec.setting !== "pond" && spec.setting !== "moonpond" && spec.setting !== "waterfall";
+      auroraLayer = createAuroraSky(spec, {
+        lite: coarse,
+        withMountains: wantsMountains,
+        withLake: wantsLake,
+        lakeInnerRadius: isAuroraShore ? 1.85 : undefined,
+      });
+      auroraLayer.object.position.y = floor;
+      scene.add(auroraLayer.object);
+      if (isAuroraShore) ground.visible = false; // Sandy shore spit + mirror aurora lake replace the flat green fallback plane!
+      // Subtle artistic aurora bounce fill (kept restrained so red/colored flowers stay richly saturated under a green aurora!)
+      fill.visible = true;
+      fill.color.copy(auroraPaletteFor(spec).ambient).lerp(new THREE.Color("#ffffff"), spec.fluorescentSelf ? 0.52 : 0.38);
+      fill.intensity = spec.fluorescentSelf ? 0.28 : spec.fluorescent ? 0.38 : 0.54;
+    } else if (singleShoreOutdoor) {
+      // Non-aurora moonlit/crystal single shore sits cleanly in a dark midnight-water basin (no flat green floor!)
+      groundTarget.set("#06111c");
+      fogTarget.set(spec.sky === "night" ? "#0b1930" : fogTarget);
+    }
+    if (isPapercraftDiorama) {
+      // Papercraft worlds bring their own continuous printed fibrous cardstock ground page;
+      // raking side key casts long colored soft shadows across the paper, with gentle frontal fill!
+      ground.visible = false;
+      indoor = true; // keeps macro printed page crisp from fog while shadows fall cleanly across the cardstock
+      fill.visible = true;
+      const isCozyHome = spec.diorama === "papercraftCozyHome";
+      fill.color.set(spec.sky === "night" ? (isCozyHome ? "#ffdfb0" : "#c2d0f0") : "#fff2dc");
+      fill.intensity = isCozyHome ? (spec.sky === "night" ? 0.56 : 0.32) : (spec.sky === "night" ? 0.55 : 0.45);
+      keyBase.set(isCozyHome ? -6.4 : -5.8, isCozyHome ? 5.8 : 7.6, isCozyHome ? 3.8 : 5.2);
+      if (isCozyHome) {
+        // Warm interior backup backdrop so ZERO blue sky ever leaks even on ultra-fast resize frames!
+        const wallFallback = spec.sky === "night" ? "#3a2518" : spec.sky === "sunset" ? "#9e704c" : "#b8a388";
+        groundTarget.set(wallFallback);
+        fogTarget.set(wallFallback);
+      }
+    }
+    // Enforce any strict indoor camera limits immediately when switching into an enclosed room!
+    if (current.cameraLimits) {
+      zoomTarget = zoomTo(zoomTarget);
+      zoom = zoomTo(zoom);
+      turnY = turnTo(turnY);
+      turnNow = turnTo(turnNow);
+      tiltY = tiltTo(tiltY);
+      tiltNow = tiltTo(tiltNow);
+      clampPan(panTarget);
+      clampPan(pan);
     }
     if (inStudio) {
       groundTarget.set(current.studio!); fogTarget.set(current.studio!);
@@ -1557,7 +1955,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       studioSet.scale.z = Math.max(1, (2.5 - book.deepest) / 3.7); // (behind every room, whichever faces the viewer)
       if (!motion) book.pose(99, 99);
     }
-    const reach = book ? Math.max(4.6, -book.frame.minX, book.frame.maxX, -book.frame.back) * 1.05 : inStudio ? 4.6 : 3.2;
+    const reach = book ? Math.max(4.6, -book.frame.minX, book.frame.maxX, -book.frame.back) * 1.05 : isPapercraftDiorama ? 9.8 : isBeach ? 6.8 : inStudio ? 4.6 : 3.2;
     if (key.shadow.camera.right !== reach) {
       key.shadow.camera.left = key.shadow.camera.bottom = -reach; key.shadow.camera.right = key.shadow.camera.top = reach;
       key.shadow.camera.updateProjectionMatrix();
@@ -1566,6 +1964,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     // The light all round, from this scene's own world: its sky, its ground (or studio wall) and its sun or moon.
     scene.environment = skyLight.capture(look, groundTarget, { indoor: (!natural && !spec.bare && !(place && !place.indoor)) || !!place?.indoor, studio: current.studio ?? (place?.indoor ? place.wall : undefined), sunlight: spec.sky === "night" ? 6 : 14 });
     current.setSun?.(sun, new THREE.Color(look.glow));
+    place?.setSun?.(sun, new THREE.Color(look.glow));
     current.setRipple?.(spec.weather.includes("rain") ? 2.4 : 1);
     if (!motion || first) { (scene.fog as THREE.Fog).color.copy(fogTarget); groundMaterial.color.copy(groundTarget); }
     // Where the flowers (and anything on the floor with them) really reach to the left and right, measured from their
@@ -1608,9 +2007,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (current.frame) { flowerLeft = current.frame.minX; flowerRight = current.frame.maxX; flowerFront = current.frame.front; flowerLeftAt = []; }
     // Photos shown the arrangement's own way are grown again in it, and moving between that and the usual collage
     // rebuilds them the other way.
-    // Photos built around the flowers are fitted to them again, and rise in again once the new flowers have grown.
+    // Photos built around the flowers (or whose scene palette/style changed) are rebuilt to match the new flowers.
     const around = Boolean(collageInput && !current.memories && aroundFlowers(collageInput.layout));
-    if (collageInput && (Boolean(current.memories) !== collageInside || (current.memories && !collage) || around || collageAround)) {
+    const themeChanged = Boolean(collageInput && !current.memories && JSON.stringify(collageTheme()) !== collageThemeKey);
+    if (collageInput && (Boolean(current.memories) !== collageInside || (current.memories && !collage) || around || collageAround || themeChanged)) {
       buildCollage();
       if (around && collageStart !== null && motion) collageStart = boxNow() + 0.55;
       collage?.update(collageStart === null ? -1 : motion ? boxNow() - collageStart : 99, clock, camera);
@@ -1623,17 +2023,21 @@ export function createGiftWorld(host: HTMLElement, options: {
   // scene froze the page for a second or two (the grow-in was over before it showed, and the frame-rate watchdog took
   // the stall for a slow device). So the whole scene, hidden parts included (a bouquet inside a closed box, the pond's
   // bud), is compiled in the background first, and drawing waits for it (at most a few seconds).
+  let holdPromise: Promise<void> = Promise.resolve();
   const holdForShaders = () => {
     const token = ++holdToken;
     holding = true;
-    const release = () => {
-      if (token !== holdToken || !holding) return;
-      holding = false;
-      slowFrames.sum = 0; slowFrames.count = 0;
-      if (!motion) render();
-    };
-    finish.precompile().then(release, release);
-    setTimeout(release, 4000);
+    holdPromise = new Promise<void>(resolve => {
+      const release = () => {
+        if (token !== holdToken || !holding) { resolve(); return; }
+        holding = false;
+        slowFrames.sum = 0; slowFrames.count = 0;
+        if (!motion) render();
+        resolve();
+      };
+      finish.precompile().then(release, release);
+      setTimeout(release, 4000);
+    });
   };
   const setMood = (spec: FlowerSpec) => {
     const next = atmosphereFor(spec);
@@ -1660,21 +2064,80 @@ export function createGiftWorld(host: HTMLElement, options: {
   scene.add(collageGroup);
   let collageBounds = new THREE.Box3(new THREE.Vector3(-1, 0, -0.5), new THREE.Vector3(1, 2, 0.5));
   let collageShape: [number, number][] = [], collageDepth = 0.5;
-  let collage: CollageScene | null = null, collageKey = "", collageStart: number | null = null, collageInput: CollageInput | null = null, narrow = false;
+  let collage: CollageScene | null = null, collageKey = "", collageThemeKey = "", collageStart: number | null = null, collageInput: CollageInput | null = null, narrow = false;
   /** The photos live inside the arrangement (the moonlit pond's little flowers), not on a collage beside it. */
   let collageInside = false;
   /** The photos are built around the flowers (tucked in, or a halo), riding with them in their holder. */
   let collageAround = false;
+  const collageTheme = (): CollageTheme => {
+    const first = latest.flowers[0];
+    const accentName = first ? colorFor(latest, first.kind, 0, first) : themeColor(latest);
+    const accent = accentName ? toneFor(accentName, latest.shade, first?.kind ?? "rose").body : "#e07b97";
+    const ribbon = latest.ribbon?.hex ?? accent;
+    const style = latest.style === "toon" ? "toon" : latest.style === "watercolor" ? "watercolor" : latest.style === "painted" ? "painted" : "realistic";
+    return { accent, ribbon, style, night: latest.sky === "night" };
+  };
+  const isWideScene = () =>
+    latest.count !== 1 && !latest.heartStems && (
+      latest.setting === "meadow" ||
+      latest.setting === "pond" ||
+      latest.setting === "waterfall" ||
+      (bodyRight - bodyLeft > 2.55) ||
+      (flowerRight - flowerLeft > 2.85)
+    );
+  /** Dedicated behind-the-heart photo slots for 1 or many prints framed cleanly behind the living heart arch. */
+  const heartBackSlots = (count: number): PhotoSlot[] => {
+    if (count <= 1) {
+      return [{ x: 0, y: 0.78, z: -0.36, tilt: 0, scale: 0.76, stick: 0.80 }];
+    }
+    if (count <= 3) {
+      const scale = count === 2 ? 0.64 : 0.58;
+      const spacing = 0.62 * scale * 1.24;
+      return Array.from({ length: count }, (_, i) => {
+        const u = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2);
+        const y = 0.80 + (1 - u * u) * 0.10;
+        return {
+          x: (i - (count - 1) / 2) * spacing,
+          y,
+          z: -0.40 - Math.abs(u) * 0.08,
+          tilt: -u * 0.08,
+          scale,
+          stick: y + 0.04,
+        };
+      });
+    }
+    const most = narrow ? 3 : 5;
+    const perRow = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
+    const rows = Math.ceil(count / perRow);
+    const scale = rows === 1 ? Math.max(0.46, 0.62 - (count - 3) * 0.04) : Math.max(0.40, 0.52 - (rows - 2) * 0.05);
+    const cw = 0.62 * scale, ch = 0.74 * scale, spacing = cw * 1.18;
+    return Array.from({ length: count }, (_, i) => {
+      const row = Math.floor(i / perRow), k = i % perRow, inRow = Math.min(perRow, count - row * perRow);
+      const u = inRow === 1 ? 0 : (k - (inRow - 1) / 2) / ((inRow - 1) / 2);
+      const y = 0.74 + row * ch * 1.16 + (1 - u * u) * 0.07;
+      return {
+        x: (k - (inRow - 1) / 2) * spacing,
+        y,
+        z: -0.44 - row * 0.14 - Math.abs(u) * 0.08,
+        tilt: -u * 0.07,
+        scale,
+        stick: y + 0.04,
+      };
+    });
+  };
   /** Builds the collage for the current screen shape (taller on a narrow one). */
   const buildCollage = () => {
     if (collage) { collage.object.removeFromParent(); collage.dispose(); collage = null; }
     collageInside = false; collageAround = false;
     if (!collageInput) return;
     if (current?.memories) { collage = current.memories(collageInput.photos, narrow); collageInside = true; return; }
+    const theme = collageTheme();
+    collageThemeKey = JSON.stringify(theme);
     if (aroundFlowers(collageInput.layout)) {
       // In the flowers' own holder, its floor on the scene's floor: it bobs, turns and grows with them, and rises out
       // of a gift box with them.
       const layout = collageInput.layout;
+      const wide = isWideScene();
       // Tucked photos stand on stakes planted in the ground, clear of the flowers, the characters and whatever stands
       // on the floor: all read at full size (the flowers may be shrunk to nothing, waiting to grow in) and in the
       // photos' own space (floor at 0).
@@ -1686,25 +2149,38 @@ export function createGiftWorld(host: HTMLElement, options: {
       current?.blooms.forEach(b => { if (typeof b.userData.scale === "number") b.scale.setScalar(b.userData.scale); });
       pivot.updateMatrixWorld(true);
       try {
-        collage = createCollage(collageInput.photos, layout, {
-          seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow,
-          around: { top: measuredTop > 0.2 ? measuredTop : 2.2, left: bodyLeft, right: bodyRight, front: flowerFront },
-          ground: current && layout === "tucked"
-            ? groundProbe([current.group, companions, floorGroup, ...(pedestal.visible ? [pedestal] : [])], probe, isGround)
-            : undefined,
-        });
+        if (latest.heartStems && layout === "tucked") {
+          collage = createCollage(collageInput.photos, layout, {
+            seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
+            slots: heartBackSlots(collageInput.photos.length),
+          });
+        } else {
+          collage = createCollage(collageInput.photos, layout, {
+            seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
+            around: {
+              top: measuredTop > 0.2 ? measuredTop : 2.2,
+              left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
+              right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
+              front: latest.heartStems ? -0.42 : flowerFront,
+              wide,
+            },
+            ground: current && layout === "tucked" && !wide && !latest.heartStems
+              ? groundProbe([current.group, companions, floorGroup, ...(pedestal.visible ? [pedestal] : [])], probe, isGround)
+              : undefined,
+          });
+        }
       } finally {
         current?.blooms.forEach((b, i) => b.scale.setScalar(wasBlooms[i]));
         holder.scale.setScalar(wasHolder);
         holder.remove(probe);
         pivot.updateMatrixWorld(true);
       }
-      collage.object.position.y = floor - holderY;
+      collage.object.position.set(0, floor - holderY, latest.heartStems && layout !== "tucked" ? -0.34 : 0);
       holder.add(collage.object);
       collageAround = true;
       return;
     }
-    collage = createCollage(collageInput.photos, collageInput.layout, { seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow });
+    collage = createCollage(collageInput.photos, collageInput.layout, { seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme });
     // Its own size and footprint, measured fully arrived (in its own space, before it's placed).
     collage.update(99, 0);
     collage.object.updateMatrixWorld(true);
@@ -1714,7 +2190,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     const p = new THREE.Vector3(), m = new THREE.Matrix4(), sphere = new THREE.Sphere();
     collage.object.traverse(o => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.visible) return;
+      if (!mesh.isMesh || !mesh.visible || mesh.userData?.noFrame) return;
       const geometry = mesh.geometry as THREE.BufferGeometry;
       if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
         const many = mesh as THREE.InstancedMesh;
@@ -1750,7 +2226,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     root.updateMatrixWorld(true);
     root.traverse(o => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.visible) return;
+      if (!mesh.isMesh || !mesh.visible || mesh.userData?.noFrame) return;
       const geometry = mesh.geometry as THREE.BufferGeometry;
       if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
         const many = mesh as THREE.InstancedMesh;
@@ -1808,6 +2284,54 @@ export function createGiftWorld(host: HTMLElement, options: {
       Object.assign(viewTarget, {
         minX: Math.min(flowerLeft, f.minX), maxX: Math.max(flowerRight, f.maxX), front: Math.max(flowerFront, f.front),
         top: Math.max(measuredTop, f.top), radius: Math.max(current.view.radius, ((f.maxX - f.minX) / 2) * 1.04),
+      });
+      return;
+    }
+    // Heart-bending flowers: frame 1 or many photos cleanly BEHIND the living floral heart arch so the curving
+    // stems and blooms form a romantic foreground frame around the keepsake display (never blocked or clipped!).
+    if (latest.heartStems) {
+      const tall = Math.min(Math.max(measuredTop * 1.24, 1.82), 2.35);
+      const size = Math.min(tall / collage.height, (narrow ? 2.2 : 3.05) / collage.width);
+      collageGroup.scale.setScalar(size);
+      const h = collage.height * size;
+      const halfW = (collage.width * size) / 2;
+      const z = -0.82;
+      Object.assign(collageAt, { x: 0, z, turn: 0 });
+      placeCollage();
+      const minX = Math.min(flowerLeft, -halfW - 0.12);
+      const maxX = Math.max(flowerRight, halfW + 0.12);
+      Object.assign(viewTarget, {
+        shift: 0,
+        minX, maxX,
+        front: Math.max(flowerFront, 0.4),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * 1.04),
+        top: Math.max(measuredTop, h),
+        above: Math.max(current.view.above, h * 0.48),
+      });
+      return;
+    }
+    // Wide outdoor scenes (meadows, multi-dandelion fields, ponds, waterfalls): place the grouped collage cleanly
+    // IN FRONT of the wide blooms, proportioned to the flowers so blooms stay the star and photos stay sharp!
+    if (isWideScene()) {
+      const tall = Math.min(Math.max(measuredTop * 0.88, 1.45), 2.1);
+      const size = Math.min((tall * (narrow ? 0.76 : 0.82)) / collage.height, (narrow ? 1.9 : 2.55) / collage.width);
+      const turn = narrow ? 0.04 : 0.12;
+      collageGroup.scale.setScalar(size);
+      const h = collage.height * size;
+      const halfW = (collage.width * size) / 2;
+      const z = Math.max(0.55, Math.min(flowerFront * 0.45 + 0.38, 1.28));
+      const x = narrow ? 0 : -Math.min(0.88, Math.max(0.32, (flowerRight - flowerLeft) * 0.13));
+      Object.assign(collageAt, { x, z, turn });
+      placeCollage();
+      const minX = Math.min(flowerLeft * 0.88, x - halfW - 0.15);
+      const maxX = Math.max(flowerRight * 0.88, x + halfW + 0.15);
+      Object.assign(viewTarget, {
+        shift: (maxX + minX) * 0.22,
+        minX, maxX,
+        front: Math.max(flowerFront, z + collageDepth * size + 0.35),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * 0.94),
+        top: Math.max(measuredTop, h),
+        above: Math.max(current.view.above, h * 0.48),
       });
       return;
     }
@@ -2110,7 +2634,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   /** `fresh`: a newly built gift, at its full size now (a replay keeps the sizes it measured the first time). */
   const growIn = (fresh: boolean) => {
     if (!current) return;
-    holder.scale.setScalar(0.001);
+    const isPapercraft = latest.setting === "diorama" && !!latest.diorama?.startsWith("papercraft");
+    holder.scale.setScalar(isPapercraft ? 1 : 0.001);
     current.blooms.forEach(b => { if (fresh || b.userData.scale === undefined) b.userData.scale = b.scale.x; b.scale.setScalar(0.001); });
     standing = [...floorGroup.children];
     standing.forEach(o => { if (fresh) delete o.userData.restScale; sizeTo(o, "restScale", 0); });
@@ -2132,7 +2657,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   applyAtmosphere(1);
   placeCamera();
 
-  const sunDir = new THREE.Vector3(), sunPoint = new THREE.Vector3(), sunScreen = new THREE.Vector2();
+  const sunDir = new THREE.Vector3(), camForward = new THREE.Vector3(), sunPoint = new THREE.Vector3(), sunScreen = new THREE.Vector2();
   const render = () => {
     if (!width || !height || holding) return;
     sky.mesh.position.copy(camera.position);
@@ -2150,19 +2675,100 @@ export function createGiftWorld(host: HTMLElement, options: {
         : { strength: toon, color: inkColor.copy(sketch ? inkDrawn : night ? inkNight : inkDay), fadeNear: fog.near * 0.85, fadeFar: fog.far, paper: fog.color, drawn: sketch };
     }
     // The lens: focused on the subject, its sharp zone as deep as the subject is wide; the sun's rays by day, strongest
-    // when it's low (dawn, sunset), and only while the sun is in front of the camera.
-    sunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y);
-    sunPoint.copy(camera.position).addScaledVector(sunDir, 50).project(camera);
-    const sunAhead = sunPoint.z < 1 && Math.abs(sunPoint.x) < 1.6 && Math.abs(sunPoint.y) < 1.6 && !night && !studioSet.visible;
+    // when it's low (dawn, sunset), and only while the sun is truly in front of the camera (smoothly fading to 0 as it
+    // glides past the screen edge so the flare never sticks or teleports when orbiting!).
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(camForward);
+    sunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y).normalize();
+    const sunDot = camForward.dot(sunDir);
+    const realOutdoor = field || Boolean(placeUpdate && !indoor) || latest.setting === "meadow" || latest.setting === "pond" || latest.setting === "waterfall";
+    const outdoorAir = realOutdoor && !studioSet.visible && !indoor && !sea && !book && !toon && wash < 0.05;
+    const allowSunOptics = (realOutdoor || lensFlareOn || cinemaLook === "golden") && !studioSet.visible && !indoor && !sea && !book;
+    const horizonFade = THREE.MathUtils.smoothstep(sunDir.y, -0.05, 0.03);
+    let sunVis = 0;
+    let rayVis = 0;
+    if (sunDot > 0.02 && allowSunOptics) {
+      sunPoint.copy(camera.position).addScaledVector(sunDir, 50).project(camera);
+      if (sunPoint.z < 1) {
+        const u = sunPoint.x * 0.5 + 0.5;
+        const v = sunPoint.y * 0.5 + 0.5;
+        sunScreen.set(u, v);
+        const offX = Math.max(0, -u, u - 1);
+        const offY = Math.max(0, -v, v - 1);
+        const offDist = Math.hypot(offX, offY);
+        // Tight visibility for camera aperture flare & iris ghosts (fades smoothly as sun/moon exits the frame).
+        const angleFade = THREE.MathUtils.smoothstep(sunDot, 0.16, 0.48);
+        const edgeFade = 1 - THREE.MathUtils.smoothstep(offDist, 0.0, 0.32);
+        sunVis = angleFade * edgeFade * horizonFade;
+        // Wider oblique visibility for screen-space crepuscular silhouette shafts streaming from an off-screen sun/moon!
+        const rayAngle = THREE.MathUtils.smoothstep(sunDot, 0.04, 0.36);
+        const rayEdge = 1 - THREE.MathUtils.smoothstep(offDist, 0.05, 0.92);
+        rayVis = rayAngle * rayEdge * horizonFade;
+      }
+    }
+    const sunAhead = rayVis > 0.002;
     const low = 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.05, 0.45);
+    const weatherDim = overcastSky ? 0.32 : 1;
+    // 360-degree world-space volumetric shafts + atmospheric GI bounce: stays alive at EVERY camera angle (including
+    // 90-degree sideways and night moonlight!) so rays and atmospheric GI never vanish when orbiting!
+    const volStrength = outdoorAir && horizonFade > 0.01
+      ? (night
+          ? (cinemaLook === "golden" || lensFlareOn ? 0.92 : 0.58)
+          : (cinemaLook === "golden" || lensFlareOn ? 1.08 : 0.36 + 0.48 * low))
+        * horizonFade * weatherDim
+      : 0;
+    // Optical multi-element camera/eye lens flare: works in both daylight/sunset AND moonlit night!
+    const flareStrength = (lensFlareOn
+      ? (night ? 0.82 : 1.05)
+      : cinemaLook === "golden"
+        ? (night ? 0.56 : 0.78)
+        : sunAhead && !toon && (low > 0.35 || night)
+          ? (night ? 0.24 : 0.26 * low)
+          : 0) * weatherDim;
+    const flareOrigin = (sunVis > 0.002 || rayVis > 0.002) ? sunScreen : null;
+    // When 3D photos are present, extend the sharp depth-of-field zone across both the hero blooms AND all photos so
+    // the sender's memories stay tack-sharp while distant background trees, hills, and sky keep creamy telephoto bokeh!
+    const collageSpan = collage
+      ? Math.max(latest.heartStems ? 2.15 : 1.55, viewTarget.front * 1.1 + 0.95)
+      : 0;
+    const auroraHeroDof = latest.effects.includes("aurora") && (latest.setting === "single" || latest.setting === "spray") && !collage;
+    const baseRange = cinemaLook
+      ? viewTarget.radius * (cinemaLook === "film" ? 0.28 : 0.4)
+      : auroraHeroDof
+        ? viewTarget.radius * 0.44
+        : viewTarget.radius;
+    let glassProgress = 1;
+    if (brokenGlass && motion && glassStart !== null) {
+      const elapsed = boxNow() - glassStart;
+      if (elapsed < 0) {
+        glassProgress = 0;
+      } else {
+        if (!glassSoundPlayed && !holding) {
+          glassSoundPlayed = true;
+          playGlassShatterSound(0.72);
+        }
+        glassProgress = THREE.MathUtils.clamp(elapsed / GLASS_DUR, 0, 1);
+      }
+    }
     finish.render(clock, {
       night, glow: current?.glow, ink: ink ?? (wash ? { strength: 0.3, color: inkColor.set("#6b5440"), fadeNear: 14, fadeFar: 30, paper: (scene.fog as THREE.Fog).color } : undefined),
       light: sky.uniforms.glow.value, wash,
-      lens: { focus: camDistance, range: viewTarget.radius, blur: !painted, // (a painting has no lens blur)
-        sun: sunAhead ? sunScreen.set(sunPoint.x * 0.5 + 0.5, sunPoint.y * 0.5 + 0.5) : null,
-        sunColor: sky.uniforms.glow.value, rays: (0.1 + 0.22 * low) * (painted ? 1.6 : 1) },
+      lens: {
+        focus: camDistance,
+        range: Math.max(baseRange, collageSpan),
+        blur: !painted && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
+        aperture: cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
+        bokehPop: cinemaLook ? 0.75 : auroraHeroDof ? 0.55 : 0,
+        sun: sunAhead ? sunScreen : null,
+        sunColor: sky.uniforms.glow.value,
+        rays: (night ? 0.16 : 0.1 + 0.22 * low) * rayVis * (painted ? 1.5 : 1) * (cinemaLook === "golden" || lensFlareOn ? 1.35 : 1) * weatherDim,
+      },
       // (Gouache while the sun is high, turning to oil as it sinks: tied to the sun's height, so it changes with it.)
       paint: painted ? { oil: paintMedium ?? 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.12, 0.38) } : undefined,
+      cinema: (cinemaLook || volStrength > 0.005 || (flareStrength * Math.max(sunVis, rayVis)) > 0.005)
+        ? { mode: cinemaLook, flare: flareStrength, volumetric: volStrength, sun: flareOrigin, sunVis, rayVis, sunDirWorld: sunDir, sunColor: sky.uniforms.glow.value }
+        : undefined,
+      art: artMode !== "none" || brokenGlass ? { mode: artMode, glass: brokenGlass, glassProgress } : undefined,
     });
     if (!shown) { shown = true; options.onShown?.(); }
   };
@@ -2172,6 +2778,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     const nextWidth = host.clientWidth, nextHeight = host.clientHeight;
     if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
     width = nextWidth; height = nextHeight;
+    pixelRatio = targetPixelRatio(width, height);
     renderer.setSize(width, height, false);
     finish.setSize(width, height, pixelRatio);
     camera.aspect = width / height;
@@ -2202,9 +2809,20 @@ export function createGiftWorld(host: HTMLElement, options: {
   let pinchFrom = 0, pinchZoom = 1, pinchMid = { x: 0, y: 0 }, tap: { x: number; y: number; at: number } | null = null;
   const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const midpoint = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-  const turnTo = (y: number) => THREE.MathUtils.clamp(y, -MAX_TURN, MAX_TURN);
-  const tiltTo = (y: number) => THREE.MathUtils.clamp(y, TILT_MIN, TILT_MAX);
-  const zoomTo = (z: number) => THREE.MathUtils.clamp(z, 0.54, 1.35);
+  const turnTo = (y: number) => {
+    const lim = current?.cameraLimits?.maxTurn ?? MAX_TURN;
+    return THREE.MathUtils.clamp(y, -lim, lim);
+  };
+  const tiltTo = (y: number) => THREE.MathUtils.clamp(
+    y,
+    current?.cameraLimits?.minTilt ?? TILT_MIN,
+    current?.cameraLimits?.maxTilt ?? TILT_MAX,
+  );
+  const zoomTo = (z: number) => THREE.MathUtils.clamp(
+    z,
+    current?.cameraLimits?.minZoom ?? 0.54,
+    current?.cameraLimits?.maxZoom ?? 1.35,
+  );
   /** Radians of orbit per pixel dragged: about the whole range across the canvas, whatever its size. */
   const orbitPerPixel = () => 2.6 / Math.max(320, Math.min(width || 800, 1400));
   /** Shows a turn or slide straight away when nothing animates (reduced motion). */
@@ -2212,7 +2830,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (motion) return;
     Object.assign(pan, panTarget);
     zoom = zoomTarget; turnNow = turnY; tiltNow = tiltY;
-    pivot.rotation.set(0, turnY, 0); floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = turnY;
+    pivot.rotation.set(0, turnY, 0); floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = turnY;
     carousel(turnY);
     if (collage) placeCollage();
     sky.mesh.rotation.y = scene.environmentRotation.y = turnY; key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(turnY));
@@ -2459,15 +3077,33 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (holding) { last = time; return; } // (see holdForShaders)
     const dt = Math.min(0.05, (time - (last || time)) / 1000); last = time;
     clock += dt * mood.speed;
-    // Frame-rate watchdog: if the device averages under ~40 fps over the last ~40 frames, step quality down (shading
-    // off, then fewer pixels, then fewer still), two steps at once when it's far behind. Decides within a second or two.
-    if (dt > 0) { slowFrames.sum += dt; slowFrames.count++; }
-    if (slowFrames.count >= 40) {
+    // Adaptive FPS & Thermal Watchdog (ZERO flicker — NEVER turns off bloom/postprocessing!):
+    // Ignores transient tab/compile spikes (dt >= 0.048). On sustained load (< 35 fps over 60 frames), first drops heavy GTAO,
+    // then smoothly scales internal resolution down (1.0 -> 0.82 -> 0.68) so hot/throttled laptops & 4K screens stay silky smooth!
+    if (dt > 0 && dt < 0.048) { slowFrames.sum += dt; slowFrames.count++; }
+    if (slowFrames.count >= 60) {
       const average = slowFrames.sum / slowFrames.count;
-      for (let steps = average > 0.04 ? 2 : average > 0.025 ? 1 : 0; steps > 0 && quality > 0; steps--) {
-        quality--;
-        if (quality === 2) finish.dropAO();
-        else { pixelRatio = Math.max(0.85, pixelRatio * 0.8); finish.setSize(width, height, pixelRatio); }
+      const slowThreshold = gpuProfile.targetFrameMs / 1000;
+      if (average > slowThreshold) {
+        slowFrames.fastCount = 0;
+        if (quality > 2) {
+          quality = 2;
+          finish.dropAO();
+        } else if (resScale > gpuProfile.minResScale + 0.01 && width && height) {
+          resScale = resScale > 0.85 ? 0.82 : gpuProfile.minResScale;
+          pixelRatio = targetPixelRatio(width, height);
+          finish.setSize(width, height, pixelRatio);
+        }
+      } else if (average < 0.0155 && resScale < 1.0 && width && height) {
+        slowFrames.fastCount++;
+        if (slowFrames.fastCount >= 3) {
+          slowFrames.fastCount = 0;
+          resScale = resScale < 0.78 ? 0.82 : 1.0;
+          pixelRatio = targetPixelRatio(width, height);
+          finish.setSize(width, height, pixelRatio);
+        }
+      } else {
+        slowFrames.fastCount = 0;
       }
       slowFrames.sum = 0; slowFrames.count = 0;
     }
@@ -2487,8 +3123,9 @@ export function createGiftWorld(host: HTMLElement, options: {
         else growIn(true);
       }
     } else if (phase === "in" && current) {
+      const isPapercraft = latest.setting === "diorama" && !!latest.diorama?.startsWith("papercraft");
       const p = (boxNow() - phaseStart) / GROW;
-      holder.scale.setScalar(Math.max(0.001, easeOutCubic(p)));
+      holder.scale.setScalar(isPapercraft ? 1 : Math.max(0.001, easeOutCubic(p)));
       let done = p >= 1;
       current.blooms.forEach((b, i) => {
         const q = (boxNow() - phaseStart - 0.12 - i * 0.05) / 0.8;
@@ -2553,6 +3190,9 @@ export function createGiftWorld(host: HTMLElement, options: {
     placeCamera();
     applyAtmosphere(ease);
     sky.ease(ease); sky.uniforms.time.value = t;
+    kit.luminousTime.value = clock;
+    kit.pointer.value.set(steer.x, steer.y);
+    kit.pointerActive.value += ((following ? 1 : 0) - kit.pointerActive.value) * (1 - Math.exp(-dt * 5.5));
     (scene.fog as THREE.Fog).color.lerp(fogTarget, ease);
     groundMaterial.color.lerp(groundTarget, ease);
 
@@ -2568,23 +3208,32 @@ export function createGiftWorld(host: HTMLElement, options: {
     // seconds after it rests. With photos beside the flowers there is none: they only turn when looked around.
     const resting = !dragging && performance.now() - lastSteer > 2500;
     idle += ((resting ? 1 : 0) - idle) * (1 - Math.exp(-dt * (resting ? 0.6 : 3)));
-    const swayNow = collage ? 0 : Math.sin(t * 0.3) * 0.1 * idle;
+    // Grounded landscapes, water ponds, beaches, undersea reefs and pop-up books stay rock-solid (never swaying on a turntable);
+    // only standalone floating gifts gently breathe when idle, while world layers stay locked to `viewTurn` with the sky.
+    const groundedWorld = Boolean(sea || current?.water || placeGroup.children.length > 0 || book || latest?.setting === "lanternhill");
+    const swayNow = collage || groundedWorld ? 0 : Math.sin(t * 0.3) * 0.1 * idle;
     turnNow += (turnY - turnNow) * (1 - Math.exp(-dt * (dragging ? 14 : 6)));
     // Looking around turns the scene, its sky and its light together, as if the viewer stepped around it; the sway is
     // the gift turning on its own, so the sky stays put for that. Never more than ±15° from facing the viewer.
     const viewTurn = turnTo(turnNow + steer.x * LOOK_TURN);
     pivot.rotation.y = turnTo(viewTurn + swayNow);
     sky.mesh.rotation.y = scene.environmentRotation.y = viewTurn;
+    if (auroraLayer) { auroraLayer.object.rotation.y = viewTurn; auroraLayer.update(t, viewTurn); }
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));
     const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 : 0;
     pivot.position.y = lift;
     contact.scale.setScalar(1 - lift * 0.9);
     contactMaterial.opacity = 0.85 - lift * 2;
     current?.animate?.(t, camera);
-    floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = pivot.rotation.y;
+    floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = viewTurn;
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
     if (collage && !collageInside && !collageAround) placeCollage();
     for (const critter of critters) critter.update(t);
+    // Lock ocean/beach specular glitter strictly to the live world-space sun or moon disc in the sky at every orbit angle!
+    if (placeSetSun) {
+      liveSunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y).normalize();
+      placeSetSun(liveSunDir, sky.uniforms.glow.value);
+    }
     placeUpdate?.(t);
     if (pokeHearts.length) pokeHearts = pokeHearts.filter(h => {
       if (boxNow() < h.at) return true;
@@ -2634,6 +3283,42 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (!motion) { show(spec); air.update(0); Object.assign(view, viewTarget); applyAtmosphere(1); placeCamera(); render(); return; }
       pending = spec; fadeOut();
     },
+    async renderAt(spec: FlowerSpec, timeSec = 3.2) {
+      asyncLoads = [];
+      specKey = JSON.stringify(spec);
+      latest = spec;
+      setMood(spec);
+      show(spec);
+      arrive(spec);
+      Object.assign(view, viewTarget);
+      applyAtmosphere(1);
+      placeCamera();
+      await Promise.race([
+        Promise.all([holdPromise, ...asyncLoads]),
+        new Promise<void>(done => setTimeout(done, 7000)),
+      ]);
+      holding = false;
+      clock = timeSec;
+      sky.uniforms.time.value = timeSec;
+      Object.assign(view, viewTarget);
+      applyAtmosphere(1);
+      placeCamera();
+      current?.animate?.(timeSec, camera);
+      if (placeSetSun) {
+        liveSunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y).normalize();
+        placeSetSun(liveSunDir, sky.uniforms.glow.value);
+      }
+      if (auroraLayer) { auroraLayer.object.rotation.y = sky.mesh.rotation.y; auroraLayer.update(timeSec); }
+      placeUpdate?.(timeSec);
+      critters.forEach(c => c.update(timeSec));
+      layers.forEach(l => l.update(timeSec, 0.016));
+      air.update(timeSec);
+      for (const p of drifting) if (p.mesh.visible) stepPetal(p, 0.42);
+      if (toon) toonSweep(scene);
+      render();
+      render();
+      return canvas.toDataURL("image/png");
+    },
     setCollage,
     setInsetRight(px: number) {
       insetRight = Math.max(0, px);
@@ -2647,6 +3332,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     replay() {
       if (!motion || gift !== "roses" || !current || phase === "out") return;
       clearSprays();
+      if (brokenGlass) resetGlassShatter(1.8);
       if (latest.popup && book) { packBook(); phase = "idle"; return; }
       if (latest.unbox) { packBox(latest); phase = "idle"; return; }
       // A flower that opened from a bud folds its petals back and opens again.
@@ -2656,7 +3342,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       growIn(false); burstAt = boxNow() + 0.15;
     },
     dispose() {
+      worldDisposed = true;
       renderer.setAnimationLoop(null);
+      placeDispose?.(); placeDispose = undefined;
+      if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
       airToken++; holdToken++; // (nothing waiting on a compile comes in now)
       clearBox(); clearSprays(); scene.remove(boxGroup);
       if (collage) { collage.object.removeFromParent(); collage.dispose(); collage = null; }

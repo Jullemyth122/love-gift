@@ -5,6 +5,9 @@ import { getGoogleAccessToken } from "./google-auth.ts";
 import { cleanGiftId, extendGift, readGiftPhotos, readGiftStatus, readGiftWords, unlockGift } from "./gift-store.ts";
 import { findPaidPayment, type CheckoutSession } from "./paymongo.ts";
 import { fetchPaypalOrder, findCapture } from "./paypal.ts";
+import { formatPolarAmount, isPolarCheckoutPaid, isPolarOrderPaid, planFromPolarProductId, type PolarCheckout, type PolarOrder } from "./polar.ts";
+import { formatHitpayAmount, hitpayConfigured, isHitpayAmountValid, isHitpayPaid, parseHitpayReference, type HitpayPaymentRequest } from "./hitpay.ts";
+import { getLiveUsdRates, usdToPolarMinor } from "./fx.ts";
 import { passMinimum, readPassOrder } from "./price-quote.ts";
 import { DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type TierId } from "../plans.ts";
 
@@ -89,7 +92,7 @@ async function remove(path: string) {
 type Pass = { plan: PlanId; until: number };
 /** The current stretch of sending: when its first gift went out, and how many have gone out since. */
 type Usage = { since: number; count: number };
-type Account = { email: string; createdAt: number; trialEndsAt: number; passUntil: number; passes?: Pass[]; usage?: Usage };
+type Account = { email: string; createdAt: number; trialEndsAt: number; passUntil: number; passes?: Pass[]; usage?: Usage; priceNoticeSeenAt?: number };
 const accountPath = (uid: string) => `accounts/${encodeURIComponent(cleanGiftId(uid))}`;
 const usagePath = (uid: string) => `${accountPath(uid)}/usage`;
 
@@ -128,6 +131,7 @@ export function statusOf(account: Account, now = Date.now()): AccountStatus {
     sendsLeft,
     sendsResetAt: running ? resetAt : 0,
     canSend: tier !== null && sendsLeft > 0,
+    priceNotice: Boolean((account.passUntil || 0) > 0 && tier !== "lifetime" && !account.priceNoticeSeenAt),
   };
 }
 
@@ -173,7 +177,7 @@ async function extendOpenGifts(uid: string, giftDays: number) {
  * when their current time ends (free trial or earlier pass), so nothing they had is lost, and gifts they've already
  * sent stay open as long as the pass allows.
  */
-export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo"; ref: string; amount: string }) {
+export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo" | "polar" | "hitpay"; ref: string; amount: string }) {
   const claimPath = `passClaims/${encodeURIComponent(cleanGiftId(`${p.provider}_${p.ref}`))}`;
   const claim = { uid: p.uid, plan: p.plan, provider: p.provider, ref: p.ref, amount: p.amount, createdAt: Date.now() };
   if (!(await writeIf(claimPath, NO_RECORD, claim))) {
@@ -187,7 +191,13 @@ export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypa
       const account: Account = value ?? { email: "", createdAt: now, trialEndsAt: now + TRIAL_MS, passUntil: 0 };
       const from = Math.max(now, account.trialEndsAt || 0, account.passUntil || 0);
       const until = from + planMs(p.plan);
-      const next: Account = { ...account, passUntil: until, passes: [...(account.passes ?? []), { plan: p.plan, until }] };
+      const next: Account = {
+        ...account,
+        passUntil: until,
+        passes: [...(account.passes ?? []), { plan: p.plan, until }],
+        // Anyone buying a pass at the new prices already knows them; only earlier paid users see the one-time notice.
+        priceNoticeSeenAt: account.priceNoticeSeenAt ?? now,
+      };
       if (await writeIf(accountPath(p.uid), etag, next)) {
         const status = statusOf(next);
         await extendOpenGifts(p.uid, status.giftDays).catch(() => {});
@@ -202,13 +212,66 @@ export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypa
   }
 }
 
+/** Marks the one-time price-update thank-you notice as seen on this account so it never opens again. */
+export async function dismissPriceNotice(uid: string): Promise<AccountStatus | null> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { value, etag } = await read<Account>(accountPath(uid));
+    if (!value) return null;
+    if (value.priceNoticeSeenAt) return statusOf(value);
+    const next: Account = { ...value, priceNoticeSeenAt: Date.now() };
+    if (await writeIf(accountPath(uid), etag, next)) return statusOf(next);
+  }
+  return null;
+}
+
 /** A paid PayMongo pass session: adds its time to the buyer's account. Null while unpaid. */
 export async function grantPaidPass(session: CheckoutSession) {
   const { uid = "", plan = "" } = session.attributes.metadata || {};
   if (!uid || !isPlanId(plan)) return null;
-  const paid = findPaidPayment(session, PLANS[plan].centavos);
+  const { rates } = await getLiveUsdRates();
+  const liveCentavos = usdToPolarMinor("PHP", Number(PLANS[plan].usd), rates);
+  // Allow slight FX drift between checkout and webhook while still blocking underpayment.
+  const minCentavos = Math.min(PLANS[plan].centavos, Math.round(liveCentavos * 0.90));
+  const paid = findPaidPayment(session, minCentavos);
   if (!paid) return null;
   return grantPass({ uid, plan: planForPayment(plan, { centavos: paid.attributes.amount }), provider: "paymongo", ref: paid.id, amount: `${(paid.attributes.amount / 100).toFixed(2)} PHP` });
+}
+
+/** A succeeded Polar checkout session: adds its time to the buyer's account once. Null while unpaid. */
+export async function grantPolarCheckoutPass(checkout: PolarCheckout, expectedUid?: string) {
+  if (!isPolarCheckoutPaid(checkout)) return null;
+  const meta = checkout.metadata || {};
+  const uid = String(meta.uid || checkout.external_customer_id || "").trim();
+  const plan = String(meta.plan || planFromPolarProductId(checkout.product_id) || "").trim();
+  if ((meta.kind && meta.kind !== "pass") || !uid || !isPlanId(plan)) return null;
+  if (expectedUid && uid !== expectedUid) return null;
+  const amount = formatPolarAmount(checkout.total_amount ?? checkout.amount, checkout.currency, plan);
+  return grantPass({ uid, plan, provider: "polar", ref: checkout.id, amount });
+}
+
+/** A paid Polar order (from webhook): uses checkout_id as claim ref when present so return + webhook never double-grant. */
+export async function grantPolarOrderPass(order: PolarOrder) {
+  if (!isPolarOrderPaid(order)) return null;
+  const meta = order.metadata || {};
+  const uid = String(meta.uid || order.customer?.external_id || "").trim();
+  const plan = String(meta.plan || planFromPolarProductId(order.product_id) || "").trim();
+  if ((meta.kind && meta.kind !== "pass") || !uid || !isPlanId(plan)) return null;
+  const ref = String(order.checkout_id || order.id);
+  const amount = formatPolarAmount(order.total_amount ?? order.amount, order.currency, plan);
+  return grantPass({ uid, plan, provider: "polar", ref, amount });
+}
+
+/** A completed HitPay payment request: adds its time to the buyer's account once. Null while disabled, unpaid, or underpaid. */
+export async function grantHitpayPass(pr: HitpayPaymentRequest, expectedUid?: string) {
+  if (!hitpayConfigured()) return null;
+  if (!isHitpayPaid(pr)) return null;
+  const parsed = parseHitpayReference(pr.reference_number);
+  if (!parsed) return null;
+  if (expectedUid && parsed.uid !== expectedUid) return null;
+  const { rates } = await getLiveUsdRates();
+  if (!isHitpayAmountValid(pr, parsed.plan, rates)) return null;
+  const amount = formatHitpayAmount(pr, parsed.plan);
+  return grantPass({ uid: parsed.uid, plan: parsed.plan, provider: "hitpay", ref: pr.id, amount });
 }
 
 /**

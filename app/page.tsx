@@ -4,10 +4,10 @@ import Link from "next/link";
 import { AccountButton, SignInButtons, accessLabel } from "@/components/account-button";
 import { PassCheckout, PlanCards } from "@/components/pass-checkout";
 import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } from "@/lib/account-store";
-import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, PLANS, sendBlockedMessage, sendCostLine, TRIAL, type PlanId } from "@/lib/plans";
+import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, planSalePct, PLANS, sendBlockedMessage, sendCostLine, timedPlanIds, TRIAL, type PlanId } from "@/lib/plans";
 import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import GiftScene from "@/components/gift-scene";
@@ -56,22 +56,27 @@ const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } a
  * phrase is one the studio understands (the full list is in docs/vocabulary.md).
  */
 const promptGuide: { label: string; hint: string; examples: string[] }[] = [
-  { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies"] },
-  { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single stem", "in a heart box", "in a hat box"] },
+  { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies", "dandelions"] },
+  { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single red rose in a meadow", "two red roses bending into a heart", "a single stem", "in a heart box", "in a hat box"] },
   { label: "Sky", hint: "The time of day and the weather.", examples: ["at sunset", "by moonlight", "at dawn", "in the rain", "in falling snow", "in the mist"] },
-  { label: "Life", hint: "Something alive in the scene.", examples: ["with butterflies", "with koi fish", "with a frog", "with lovebirds", "with fireflies", "with floating hearts", "with falling petals", "with morning dew"] },
+  { label: "Life", hint: "Something alive in the scene.", examples: ["with butterflies", "with koi fish", "with a frog", "with lovebirds", "with fireflies", "with floating hearts", "with falling petals", "with flying dandelions", "with dandelion feathers", "with morning dew"] },
   { label: "Gifts", hint: "Something to give with the flowers.", examples: ["with a box of chocolates", "with chocolate strawberries", "with pink macarons", "with a teddy bear", "with candles", "with a love letter", "with an engagement ring", "with champagne", "with heart balloons", "with a birthday cake", "with perfume"] },
-  { label: "Places", hint: "Where the flowers are set down.", examples: ["on a wooden table", "by the window", "on the bed", "at a café", "on a picnic blanket", "at the beach", "on a garden bench"] },
+  { label: "Places", hint: "Where the flowers are set down.", examples: ["on a wooden table", "by the window", "on the bed", "at a café", "on a picnic blanket", "at the beach", "on the beach with ocean waves and coastal rocks", "on a garden bench"] },
+  { label: "Ocean & Beach", hint: "Coastal Swash beach with breaking ocean waves, lacy seafoam, wet mirror sand & granite boulders — works day, sunset, dawn, or bioluminescent night.", examples: ["on the beach with ocean waves and coastal rocks", "on a sandy beach with seafoam", "on the beach at golden hour", "on the beach at sunset", "on the beach by moonlight", "on the beach at night with glowing seafoam"] },
+  { label: "Luminous", hint: "Glowing crystal dew petals, prismatic rainbow aura dispersion, fluorescent neon flowers, bioluminescent spider lilies, or a lantern-lit twilight meadow.", examples: ["with crystal dew glowing from within", "with rainbow aura dispersion", "fluorescent green flowers", "bioluminescent spider lilies", "lantern-lit on a twilight hillside"] },
+  { label: "Aurora", hint: "Volumetric dancing northern lights sky curtains, snow-dusted arctic peaks & aurora-reflecting lake — adapts its colors to your flowers across fields, ponds, beaches, and WALL-E & EVE.", examples: ["under the aurora borealis", "under the northern lights", "fluorescent green flowers under the aurora", "in a meadow under the northern lights", "on a still pond under the aurora", "with flying dandelions under the aurora"] },
   { label: "Wrapping", hint: "The paper and the ribbon, with their colors.", examples: ["in black paper with a gold ribbon", "in kraft paper", "in soft pink tissue", "with a navy bow", "in pink gingham", "in polka dot paper", "in navy and white stripes", "in frosted paper", "in clear cellophane", "a slim bouquet", "laid on its side", "Korean style", "with a diamond fold", "in a paper cone", "in gathered paper", "paper to the bottom", "against a pink wall", "with eucalyptus", "with just greenery", "tied with twine", "a long, trailing ribbon"] },
-  { label: "Characters", hint: "WALL-E, EVE or the snowman, and what they do or feel.", examples: ["Wall-E giving Eve a rose", "Eve flying around", "robots dancing", "a snowman holding a sunflower", "a snowman hugging a bouquet", "warm hugs", "blowing a kiss", "shy", "in love"] },
+  { label: "Characters", hint: "WALL-E, EVE or the snowman, and what they do or feel.", examples: ["Wall-E giving Eve a rose", "Eve flying around", "Wall-E and Eve with flying dandelions", "robots dancing", "a snowman holding a sunflower", "a snowman hugging a bouquet", "warm hugs", "blowing a kiss", "shy", "in love"] },
   { label: "Cats", hint: "A cat or a kitten, by its coat or breed. Say small or big.", examples: ["with a kitten", "with a ginger cat", "with a calico cat", "with a tuxedo cat", "with a Siamese cat", "with a Persian cat", "with a Maine Coon", "with a small white kitten", "with a big gray cat"] },
   { label: "Blocky friends", hint: "Our own pixel people, in a costume. Say small or big.", examples: ["with a blocky couple", "with a blocky boy", "with a blocky girl", "with a blocky knight", "with a blocky bunny", "with a blocky puppy", "with a blocky bear", "with a blocky frog", "with a blocky witch", "with a blocky astronaut", "with a blocky strawberry girl", "with a big blocky boy"] },
   { label: "Surprise", hint: "Optional: the gift arrives in a box that pops open.", examples: ["unboxing a surprise gift box", "a red and gold gift box", "an explosion of petals", "a burst of confetti", "bubbles", "a shower of hearts"] },
   { label: "Toon", hint: "Optional: the same scene, inked and hand-painted.", examples: ["mesh toon", "cartoon", "storybook"] },
   { label: "Watercolor", hint: "Optional: the same scene, painted in soft watercolor.", examples: ["watercolor", "hand-painted", "aquarelle"] },
   { label: "Painted", hint: "Optional: the same scene as a painting, gouache by day and oil at sunset.", examples: ["painted", "impressionist", "an oil painting", "in gouache", "oil on canvas"] },
+  { label: "ASCII & glass", hint: "Optional: draw any scene in living ASCII art, retro pixel art, both combined, or shattered glass shards on every flower.", examples: ["ASCII art", "pixel art", "ASCII pixel art", "with broken glass", "in shattered glass"] },
+  { label: "Cinematic & film", hint: "Optional: telephoto shallow bokeh, golden sunflare & god rays, 35mm analog film grain & halation, or dark moody editorial color grading.", examples: ["cinematic view", "with lens flare", "with dreamy bokeh", "with Fresnel glow", "with sunlit leaves", "with photosynthesis", "35mm analog film", "with film grain", "dark moody editorial"] },
   { label: "Paper & origami", hint: "Optional: a pop-up paper book, drawn in ink, with origami gifts.", examples: ["in a pop-up book", "in a toon room", "a dollhouse", "a waterfall in a pop-up book", "hand-drawn", "with paper cranes", "with origami hearts", "with a paper boat", "with a jar of lucky stars"] },
-  { label: "Christmas", hint: "Optional: a Christmas gift on a plate of snow. The boxes open full of flowers.", examples: ["a snowflake Christmas gift", "a tartan tower", "a candy stripe hat box", "a starry night gift", "a gingerbread house", "Santa’s sack", "a snowman gift"] },
+  { label: "Christmas", hint: "Optional: Cozy inside-the-house papercraft living room (day or night) with couple, pets & glowing tree, flying papercraft Santa sleigh over WALL-E & EVE or flower meadows, cozy snow dioramas, Santa hats & capes, or Christmas gift boxes.", examples: ["Sunny day papercraft cozy Christmas house with a couple", "Papercraft cozy Christmas house with pets", "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh", "Papercraft flying reindeer with Santa", "Papercraft Santa flowers", "Papercraft Christmas village at night", "Cozy snowy cabin", "Santa’s sleigh", "a snowflake Christmas gift", "a gingerbread house"] },
 ];
 /** Phrases that read on from what's already written ("…roses in a glass vase"); anything else joins with a comma. */
 const CONNECTS = /^(in|on|at|by|with|beneath|under|over|inside|from)\b/i;
@@ -100,59 +105,214 @@ const ROTATE_HINT_KEY = "aphrodite_rotate_hint";
 
 const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with baby blue wrapping and a navy satin ribbon";
 
-/** Ready-made scenes. Only the `featured` few show as chips; the rest are in “More prompt ideas” (lib/samples.ts, Favorites). */
+/** Ready-made scenes. The `featured` highlights show directly as chips on the page (all Christmas for the holiday season); the rest are in “More prompt ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (First: WALL-E and EVE in their painted world, gouache by day and oil paint at sunset.)
+  // (9 curated Christmas highlights — shown exclusively on the front page for the holiday season.)
+  {
+    label: "Cozy paper house & pets",
+    featured: true,
+    swatch: "christmas",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft cozy Christmas house inside with a person, pet cat, dog, glowing tree and red roses",
+  },
+  {
+    label: "Sunny paper house couple",
+    featured: true,
+    swatch: "gold",
+    occasion: "Merry Christmas",
+    prompt: "Sunny day papercraft cozy Christmas house with a couple, pet cat, dog, glowing tree and red roses",
+  },
+  {
+    label: "WALL-E, EVE & Santa sleigh",
+    featured: true,
+    swatch: "red",
+    occasion: "Merry Christmas",
+    prompt: "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh",
+  },
+  {
+    label: "Flying Santa sleigh & roses",
+    featured: true,
+    swatch: "christmas",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft flying reindeer with Santa and red roses",
+  },
+  {
+    label: "Santa’s flower courtyard",
+    featured: true,
+    swatch: "pink",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft Santa flowers with pink peonies",
+  },
+  {
+    label: "Christmas village at night",
+    featured: true,
+    swatch: "night",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft Christmas village at night with blue roses",
+  },
+  {
+    label: "Floral Christmas tree",
+    featured: true,
+    swatch: "pine",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft floral Christmas tree with golden stars",
+  },
+  {
+    label: "WALL-E & EVE Christmas",
+    featured: true,
+    swatch: "red",
+    occasion: "Merry Christmas",
+    prompt: "Wall-E and Eve with Santa hats, velvet capes and Christmas stockings",
+  },
+  {
+    label: "Cozy snowy cabin",
+    featured: true,
+    swatch: "snow",
+    occasion: "Merry Christmas",
+    prompt: "Cozy snowy cabin with red roses at sunset",
+  },
+  {
+    label: "Santa’s sleigh & robots",
+    featured: true,
+    swatch: "gold",
+    occasion: "Merry Christmas",
+    prompt: "Santa's sleigh with Wall-E and Eve in Santa hats",
+  },
+  {
+    label: "Snowflake Christmas box",
+    featured: true,
+    swatch: "blue",
+    occasion: "Merry Christmas",
+    prompt: "A mesh toon snowflake Christmas gift",
+  },
+  // (Classic year-round scenes, browsable by group inside “More prompt ideas”.)
+  {
+    label: "Two roses as a heart",
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "Two red roses bending into a heart in a meadow at sunset with golden sunflare and optical lens flare — I love you",
+  },
+  {
+    label: "Wish upon a dandelion",
+    swatch: "orange",
+    occasion: "I miss you",
+    prompt: "A single dandelion at sunset with flying dandelion feathers and golden sunflare — I miss you",
+  },
+  {
+    label: "Still thinking of you",
+    swatch: "red",
+    occasion: "I miss you",
+    prompt: "A single red rose in a meadow at sunset with optical lens flare and falling petals — still thinking of you",
+  },
+  {
+    label: "Through shattered glass",
+    swatch: "night",
+    occasion: "I’m sorry",
+    prompt: "Dark moody editorial crimson roses in a meadow in the rain with shattered glass and shallow bokeh — I’m sorry",
+  },
+  {
+    label: "Golden hour wildflowers",
+    swatch: "orange",
+    occasion: "Just because",
+    prompt: "Cinematic pink cosmos and wildflowers in a meadow at sunset with golden sunflare, optical lens flare and dreamy bokeh — just because",
+  },
+  {
+    label: "Mesh toon peonies & bear",
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "A mesh toon bouquet of pink peonies and roses with pink bear and pink butterflies",
+  },
+  {
+    label: "Photo bouquet",
+    swatch: "photo",
+    occasion: "I love you",
+    prompt: "A photo bouquet of our memories with red roses",
+  },
+  {
+    label: "Aegean blue bouquet",
+    swatch: "blue",
+    occasion: "Just because",
+    prompt: DEFAULT_PROMPT,
+  },
+  {
+    label: "Glowing lotus pond",
+    swatch: "night",
+    occasion: "I love you",
+    prompt: "A lotus pond with fireflies and red butterflies",
+  },
+  {
+    label: "Under the sea",
+    swatch: "sea",
+    occasion: "Just because",
+    prompt: "Ocean blue and turquoise lotuses under the sea with fish and bubbles",
+  },
+  // (Additional ready-made scenes, browsable by group inside “More prompt ideas”.)
+  {
+    label: "Dandelion field at sunset",
+    swatch: "orange",
+    occasion: "Just because",
+    prompt: "A field of dandelions at sunset with flying dandelion feathers",
+  },
+  {
+    label: "Single dandelion in the wind",
+    swatch: "white",
+    occasion: "Just because",
+    prompt: "A single dandelion blowing in the wind",
+  },
+  {
+    label: "Moonlit wish dandelion",
+    swatch: "night",
+    occasion: "I miss you",
+    prompt: "A single dandelion by moonlight under the stars",
+  },
+  {
+    label: "Violet moonlit dandelions",
+    swatch: "lavender",
+    occasion: "I miss you",
+    prompt: "Violet dandelions in a meadow by moonlight with flying feathers",
+  },
+  {
+    label: "WALL-E & EVE with flying dandelions",
+    swatch: "night",
+    occasion: "I love you",
+    prompt: "Wall-E and Eve with flying dandelions by moonlight",
+  },
+  {
+    label: "Kitten & orange stripes",
+    swatch: "orange",
+    occasion: "Just because",
+    prompt: "A big kitten with orange roses in orange stripes",
+  },
+  {
+    label: "Watercolor sunflowers",
+    swatch: "yellow",
+    occasion: "Let’s celebrate",
+    prompt: "Watercolor sunflowers in a meadow",
+  },
+  // (Additional ready-made scenes, also available in “More prompt ideas”.)
   {
     label: "Painted sunset with EVE",
-    featured: true,
     swatch: "orange",
     occasion: "Just because",
     prompt: "Eve waving at sunset",
   },
   {
     label: "WALL-E & EVE by moonlight",
-    featured: true,
     swatch: "night",
     occasion: "I love you",
     prompt: "Wall-E giving Eve a red rose under the stars",
   },
-  // (Our own blocky pixel people with a kitten: a couple in the sunflowers, and the pink bunny-hoodie girl.)
   {
     label: "Blocky couple & kitten",
-    featured: true,
     swatch: "blocky",
     occasion: "I love you",
     prompt: "A blocky couple and a kitten in a meadow of sunflowers",
   },
   {
     label: "Kawaii bunny & kitten",
-    featured: true,
     swatch: "bunny",
     occasion: "Just because",
     prompt: "A blocky bunny and a kitten with pink tulips in a glass vase",
-  },
-  // (Below the water: clear sunlit sea, caustics and light shafts, schools of fish round a floating bouquet.)
-  {
-    label: "Under the sea",
-    featured: true,
-    swatch: "sea",
-    occasion: "Just because",
-    prompt: "Pink roses under the sea with a school of fish",
-  },
-  {
-    label: "Aegean blue bouquet",
-    featured: true,
-    swatch: "blue",
-    occasion: "Just because",
-    prompt: DEFAULT_PROMPT,
-  },
-  {
-    label: "Photo bouquet",
-    featured: true,
-    swatch: "photo",
-    occasion: "I love you",
-    prompt: "A photo bouquet of our memories with red roses in red paper with a red satin ribbon",
   },
   {
     label: "Paper cone bouquet",
@@ -202,32 +362,26 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "Just because",
     prompt: "Three white daisies on one branching stem",
   },
-  // (A big teddy bear and a heart box of fine chocolates with the roses.)
   {
     label: "Teddy bear & chocolates",
-    featured: true,
     swatch: "teddy",
     occasion: "I love you",
     prompt: "Red roses with a teddy bear and chocolates",
   },
-  // (The pop-up books: a hand-drawn paper room, a mesh toon dollhouse room, a painted nature room.)
   {
     label: "Pop-up paper book",
-    featured: true,
     swatch: "book",
     occasion: "Just because",
     prompt: "Pink tulips in a pop-up book with paper cranes",
   },
   {
     label: "Toon dollhouse room",
-    featured: true,
     swatch: "room",
     occasion: "I love you",
     prompt: "Red roses in a toon room with a teddy bear",
   },
   {
     label: "Waterfall pop-up book",
-    featured: true,
     swatch: "nature",
     occasion: "Just because",
     prompt: "White roses beneath a waterfall in a pop-up book",
@@ -257,13 +411,6 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "White lilies by moonlight with fireflies and stars",
   },
   {
-    label: "Glowing lotus pond",
-    featured: true,
-    swatch: "night",
-    occasion: "I love you",
-    prompt: "A pink lotus opening on a moonlit pond",
-  },
-  {
     label: "Waterfall sanctuary",
     swatch: "lavender",
     occasion: "Get well soon",
@@ -271,7 +418,6 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
   },
   {
     label: "Sunflower meadow",
-    featured: true,
     swatch: "yellow",
     occasion: "Let’s celebrate",
     prompt: "Golden sunflowers and daisies in a meadow with butterflies",
@@ -423,6 +569,7 @@ export default function Home() {
   const stageSlotRef = useRef<HTMLDivElement>(null);
   const stageTimer = useRef<number | null>(null);
   const isFullscreen = stageMode !== "inline";
+  const [cleanView, setCleanView] = useState(false);
   const [rotateHint, setRotateHint] = useState(false);
   const stageModeRef = useRef(stageMode);
   useEffect(() => { stageModeRef.current = stageMode; }, [stageMode]);
@@ -458,7 +605,7 @@ export default function Home() {
     const first = all.slice(0, FIRST_OCCASIONS);
     return first.includes(mood) ? first : [...first, mood];
   }, [forWhom, allOccasions, mood]);
-  const surprise = Boolean(spec.unbox || spec.bursts?.length);
+  const surprise = Boolean(spec.unbox || spec.bursts?.length || spec.effects.includes("glass"));
   // The photo step sits between the note and wrapping, only for a gift with photos.
   const withPhotos = contents === "collage";
   const PHOTOS_STEP = withPhotos ? 2 : -1, WRAP_STEP = withPhotos ? 3 : 2;
@@ -638,7 +785,7 @@ export default function Home() {
       }
 
       // Back from buying a pass with a gift waiting: bring the gift back; it sends once the pass is confirmed.
-      if (params.has("paymongo_pass") || params.has("paymongo_pass_cancel")) {
+      if (params.has("paymongo_pass") || params.has("paymongo_pass_cancel") || params.has("polar_pass") || params.has("polar_pass_cancel") || params.has("hitpay_pass")) {
         const saved = JSON.parse(window.localStorage.getItem(PASS_GIFT_KEY) || "null") as { txId?: string; encoded?: string; senderEmail?: string; recipientEmail?: string } | null;
         window.localStorage.removeItem(PASS_GIFT_KEY);
         if (saved?.txId && saved.encoded) {
@@ -652,7 +799,7 @@ export default function Home() {
           setTxId(saved.txId);
           setLink(buildRecipientUrl(window.location.href, saved.txId));
           setWrapped(true);
-          if (params.has("paymongo_pass_cancel")) setPaymentError(t("Checkout was cancelled. Your gift is saved here; you can choose a pass again."));
+          if (params.has("paymongo_pass_cancel") || params.has("polar_pass_cancel") || (params.has("hitpay_pass") && params.get("status") === "canceled")) setPaymentError(t("Checkout was cancelled. Your gift is saved here; you can choose a pass again."));
         }
       }
     } catch { /* localStorage optional */ }
@@ -821,6 +968,7 @@ export default function Home() {
   function closeFullscreen() {
     if (stageTimer.current) window.clearTimeout(stageTimer.current);
     setRotateHint(false);
+    setCleanView(false);
     leaveImmersive();
     const el = stageSlotRef.current;
     if (el && motion) {
@@ -843,6 +991,12 @@ export default function Home() {
       if (e.key === "Escape" && !ideasOpen && !preview && !wrapped) {
         e.preventDefault();
         closeFullscreen();
+      } else if ((e.key === "h" || e.key === "H") && !ideasOpen && !preview && !wrapped) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA") {
+          e.preventDefault();
+          setCleanView(v => !v);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1150,15 +1304,15 @@ export default function Home() {
                 <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
               </button>
               <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
-                <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("More prompt ideas")}
+                <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
               </button>
             </div>
-            <div className="hero-meta"><button className="example-button" onClick={() => setPreview("example")}><span><Play size={11} fill="currentColor" /></span> {t("See a full example with note")}</button><span className="hero-footnote"><Heart size={13} strokeWidth={1.6} /> {t("Free to design ·")}{" "}{sendCostLine(t, pricing)}</span></div>
+            <div className="hero-meta"><button className="example-button" onClick={() => setPreview("example")}><span><Play size={11} fill="currentColor" /></span> {t("See a full example with note")}</button><span className="hero-footnote"><Heart size={13} strokeWidth={1.6} /> {t("Free to design ·")}{" "}{pricing.sale.active ? <span className="hero-sale-inline"><em className="sale-mini-pill">{pricing.sale.label}</em>{" "}<span>Passes from <s className="price-strike">${pricing.regularUsd.month}</s> <strong>${pricing.usd.month}</strong>{pricing.local && <> or <s className="price-strike">{pricing.local.regularPrices.month}</s> <strong>{pricing.local.prices.month}</strong></>}</span></span> : sendCostLine(t, pricing)}</span></div>
           </div>
           <div className="hero-stage-slot" ref={stageSlotRef}>
             {isFullscreen && <div className={`stage-scrim${stageMode === "fullscreen" ? " is-active" : ""}`} onClick={closeFullscreen} aria-hidden="true" />}
             <div
-              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""} is-${stageMode}`}
+              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""}${cleanView ? " is-clean-view" : ""} is-${stageMode}`}
               data-mood={backdrop}
               style={slotRect && isFullscreen ? ({
                 "--slot-top": `${slotRect.top}px`,
@@ -1185,6 +1339,16 @@ export default function Home() {
                     {t("Write your love note")}{" "}<ArrowRight size={15} />
                   </button>
                 )}
+                <button
+                  type="button"
+                  className={`stage-expand-btn glass stage-eye-btn${cleanView ? " is-active" : ""}`}
+                  onClick={() => setCleanView(v => !v)}
+                  aria-pressed={cleanView}
+                  aria-label={cleanView ? t("Show controls") : t("Hide controls")}
+                  title={cleanView ? t("Show controls") : t("Hide controls")}
+                >
+                  {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
+                </button>
                 <button
                   type="button"
                   className="stage-expand-btn glass"
@@ -1231,7 +1395,7 @@ export default function Home() {
                           <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
                         </button>
                         <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
-                          <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("More ideas")}
+                          <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
                         </button>
                       </div></ScrollHint>
                     </div>
@@ -1258,7 +1422,7 @@ export default function Home() {
                   <X size={14} strokeWidth={2} aria-hidden="true" />
                 </button>
               )}
-              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{t("Tap the flowers and friends to say hi")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
+              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
             </div>
           </div>
         </section>
@@ -1274,17 +1438,28 @@ export default function Home() {
 
         <section className="pricing-section page-width" id="pricing" aria-labelledby="pricing-title">
           <div className="pricing-heading">
-            <p className="eyebrow">{t("SIMPLE PRICING")}</p>
+            <p className="eyebrow">
+              {pricing.sale.active
+                ? <span className="pricing-sale-eyebrow"><Sparkles size={12} strokeWidth={2} aria-hidden="true" /> CHRISTMAS SALE · UP TO {Math.max(...timedPlanIds.map(id => planSalePct(id, pricing.usd, pricing.regularUsd)))}% OFF</span>
+                : t("SIMPLE PRICING")}
+            </p>
             {FREE_GIFT_ENABLED ? (
               <>
                 <h2 id="pricing-title">{t("Your first gift is free.")}<br /><em>{t("Then keep the love going.")}</em></h2>
-                <p>{t("Designing is always free. Sign in for one free gift per account. Its link stays open for")}{" "}{TRIAL.giftDays} {t("days from sending. After that one gift, choose a pass from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>} {t("to send more. Bigger passes keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</p>
+                <p>{t("Designing is always free. Sign in for one free gift per account. Its link stays open for")}{" "}{TRIAL.giftDays} {t("days from sending. After that one gift, choose a pass from $")}{pricing.usd.month}{pricing.local && <> {t("or")}{" "}{pricing.local.prices.month}</>} {t("to send more. Bigger passes keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</p>
               </>
             ) : (
               <>
-                <h2 id="pricing-title">{t("Choose your pass.")}<br /><em>{t("Keep the love going.")}</em></h2>
+                <h2 id="pricing-title">{t("Choose your pass.")}<br /><em>{pricing.sale.active ? "Holiday prices are live." : t("Keep the love going.")}</em></h2>
                 {/* (On a phone, the short version: each pass card below says the rest.) */}
-                <p><span className="pricing-intro-long">{t("Designing is always free. To send a gift, choose a pass from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>}{t(", with room for")}{" "}{formatWords(PLANS.month.words)} {t("words in every note. Bigger passes hold up to")}{" "}{formatWords(MESSAGE_WORDS_MAX)} {t("words and keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</span><span className="pricing-intro-short">{t("Designing is always free. Pay once to send, from $")}{pricing.usd.month}{pricing.peso && <> {t("or")}{" "}{PLANS.month.php}</>}{t(". No subscriptions.")}</span></p>
+                <p>
+                  <span className="pricing-intro-long">
+                    {t("Designing is always free. To send a gift, choose a pass from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(", with room for")}{" "}{formatWords(PLANS.month.words)} {t("words in every note. Bigger passes hold up to")}{" "}{formatWords(MESSAGE_WORDS_MAX)} {t("words and keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}
+                  </span>
+                  <span className="pricing-intro-short">
+                    {t("Designing is always free. Pay once to send, from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(". No subscriptions.")}
+                  </span>
+                </p>
               </>
             )}
           </div>
@@ -1300,7 +1475,13 @@ export default function Home() {
               </div>
             )}
             <PlanCards value={pricingPlan} onChange={setPricingPlan} />
-            <button type="button" className="primary-button pricing-cta" onClick={() => openPlans(pricingPlan)}>{pricingPlan === "lifetime" ? t("Become a lifetime supporter") : t("Get the {0} pass", { 0: t(PLANS[pricingPlan].label) })} · ${pricing.usd[pricingPlan]} <ArrowRight size={16} /></button>
+            <button type="button" className="primary-button pricing-cta" onClick={() => openPlans(pricingPlan)}>
+              {pricingPlan === "lifetime" ? t("Become a lifetime supporter") : t("Get the {0} pass", { 0: t(PLANS[pricingPlan].label) })}
+              {" · "}
+              {pricing.sale.active && planSalePct(pricingPlan, pricing.usd, pricing.regularUsd) > 0 && <s className="pricing-cta-strike">${pricing.regularUsd[pricingPlan]}</s>}
+              {" "}${pricing.usd[pricingPlan]}
+              <ArrowRight size={16} />
+            </button>
             <details className="support-note">
               <summary><Heart size={15} strokeWidth={1.6} aria-hidden="true" /><strong>{t("Aphrodite is a small, independent project.")}</strong><span className="support-note-more">{t("Why passes?")}<ChevronDown size={14} aria-hidden="true" /></span></summary>
               <p>{t("Growing your flowers and keeping your links open costs real money in servers every month. Every pass is really a donation that keeps the site alive for everyone, and the lifetime pass most of all. If Aphrodite made someone smile, thank you for helping it stay.")}</p>
@@ -1416,7 +1597,7 @@ export default function Home() {
                             {t(recipe.label)}
                           </button>
                         ))}
-                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("More ideas")}</button>
+                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("Describe Ideas")}</button>
                       </div>
                     </div>
                   </div>}
@@ -1653,7 +1834,7 @@ export default function Home() {
                   </div>}
                   {error && !wrapped && <p className="form-error" role="alert">{error}</p>}
                   <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
-                  <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
+                  <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via Card · Apple Pay · Google Pay · Alipay · PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
                 </form>
               </div>
             </div>

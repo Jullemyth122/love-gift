@@ -9,6 +9,11 @@ outputs/
 work/
 tsconfig.tsbuildinfo
 
-# The original Sketchfab downloads the cats are built from (kept in the project, not deployed).
+# The original Sketchfab downloads and local Blender outputs (kept locally, not deployed).
 blender/cats/source/
 blender/fish/source/
+blender/out/
+
+# Local marketing renders and promo videos (kept locally, not deployed).
+marketing/
+iframe,

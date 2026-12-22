@@ -59,35 +59,214 @@ export function petalTexture(tone: Tone) {
   });
 }
 
-/** Shared grayscale relief for petal veins. */
+/** Shared 512x512 grayscale relief for crisp silk petal veins & velvety epidermal sheen. */
 export function petalRelief() {
   const rnd = random(11);
-  return paint(256, (g, s) => {
+  return paint(512, (g, s) => {
     g.fillStyle = "#808080"; g.fillRect(0, 0, s, s);
-    veins(g, s, rnd, 46, "#b4b4b455", 1.2);
+    veins(g, s, rnd, 64, "#c2c2c260", 1.7);
+    veins(g, s, rnd, 38, "#56565638", 1.1);
+    for (let i = 0; i < 4500; i++) {
+      g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+      g.fillRect(rnd() * s, rnd() * s, 1.8, 1.8);
+    }
   }, false);
 }
 
+/**
+ * High-resolution 512x512 macro botanical leaf texture:
+ * rich chlorophyll lamina gradient, subtle sun-blushed edges, prominent pale central midrib,
+ * arched branching secondary veins, fine reticulated tertiary vein web, and organic cellular grain.
+ */
 export function leafTexture() {
   const rnd = random(3);
-  return paint(256, (g, s) => {
+  return paint(512, (g, s) => {
+    // Deep velvety chlorophyll body: darker lush emerald along outer margins, sunlit olive-emerald along the inner blade.
     const body = g.createLinearGradient(0, 0, s, 0);
-    body.addColorStop(0, "#386328"); body.addColorStop(0.5, "#548a36"); body.addColorStop(1, "#386328");
-    g.fillStyle = body; g.fillRect(0, 0, s, s);
+    body.addColorStop(0, "#274a1c");
+    body.addColorStop(0.18, "#396726");
+    body.addColorStop(0.46, "#558c34");
+    body.addColorStop(0.54, "#5a9337");
+    body.addColorStop(0.82, "#396726");
+    body.addColorStop(1, "#274a1c");
+    g.fillStyle = body;
+    g.fillRect(0, 0, s, s);
+
+    // Longitudinal chlorophyll gradient: deeper shade near petiole base, fresh sunlit chartreuse sheen near apex.
     const lengthTone = g.createLinearGradient(0, s, 0, 0);
-    lengthTone.addColorStop(0, "#1d381433"); lengthTone.addColorStop(0.55, "#7ab34400"); lengthTone.addColorStop(1, "#9ed15824");
-    g.fillStyle = lengthTone; g.fillRect(0, 0, s, s);
-    g.strokeStyle = "#a6cf6eaa"; g.lineWidth = 3.2;
-    g.beginPath(); g.moveTo(s / 2, s); g.lineTo(s / 2, 0); g.stroke();
-    g.strokeStyle = "#94bf5e5c"; g.lineWidth = 1.5;
-    for (let y = s * 0.92; y > s * 0.06; y -= s * 0.085) {
+    lengthTone.addColorStop(0, "rgba(18, 40, 12, 0.36)");
+    lengthTone.addColorStop(0.42, "rgba(96, 152, 52, 0.06)");
+    lengthTone.addColorStop(0.78, "rgba(148, 202, 78, 0.16)");
+    lengthTone.addColorStop(1, "rgba(176, 220, 96, 0.24)");
+    g.fillStyle = lengthTone;
+    g.fillRect(0, 0, s, s);
+
+    // Subtle organic chlorophyll mottling (real leaves have soft mottled light/dark pockets between veins).
+    for (let i = 0; i < 65; i++) {
+      const cx = rnd() * s, cy = rnd() * s, r = 14 + rnd() * 34;
+      const rad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const bright = rnd() > 0.48;
+      rad.addColorStop(0, bright ? "rgba(155, 208, 86, 0.11)" : "rgba(18, 42, 14, 0.12)");
+      rad.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = rad;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Subtle delicate sun-kissed russet-olive tint along serrated outer margin.
+    const marginTint = g.createLinearGradient(0, 0, s, 0);
+    marginTint.addColorStop(0, "rgba(104, 62, 34, 0.22)");
+    marginTint.addColorStop(0.06, "rgba(104, 62, 34, 0)");
+    marginTint.addColorStop(0.94, "rgba(104, 62, 34, 0)");
+    marginTint.addColorStop(1, "rgba(104, 62, 34, 0.22)");
+    g.fillStyle = marginTint;
+    g.fillRect(0, 0, s, s);
+
+    // Reticulated tertiary vein web (fine cross-veins connecting secondary ribs like real macro foliage).
+    g.strokeStyle = "rgba(166, 212, 108, 0.20)";
+    g.lineWidth = 0.85;
+    for (let y = s * 0.94; y > s * 0.05; y -= s * 0.045) {
       for (const dir of [-1, 1]) {
-        g.beginPath(); g.moveTo(s / 2, y);
-        g.quadraticCurveTo(s / 2 + dir * s * 0.22, y - s * 0.05, s / 2 + dir * s * 0.48, y - s * 0.16); g.stroke();
+        for (let b = 0; b < 3; b++) {
+          const sx = s * 0.5 + dir * s * (0.08 + b * 0.13 + (rnd() - 0.5) * 0.04);
+          const sy = y - b * s * 0.032 + (rnd() - 0.5) * 8;
+          g.beginPath();
+          g.moveTo(sx, sy);
+          g.quadraticCurveTo(sx + dir * (10 + rnd() * 14), sy - (12 + rnd() * 14), sx + dir * (22 + rnd() * 18), sy - (4 + rnd() * 16));
+          g.stroke();
+        }
       }
     }
-    for (let i = 0; i < 1800; i++) { g.fillStyle = rnd() > 0.5 ? "#ffffff0e" : "#00000010"; g.fillRect(rnd() * s, rnd() * s, 2, 2); }
+
+    // Arched branching secondary veins (soft shadow crease underneath + crisp luminous pale-chartreuse vein on top).
+    for (let y = s * 0.94; y > s * 0.06; y -= s * 0.078) {
+      const t = 1 - y / s;
+      const reach = s * (0.47 - 0.08 * t * t);
+      for (const dir of [-1, 1]) {
+        const yOff = dir > 0 ? 0 : s * 0.032; // slight natural alternation along midrib
+        const sy = y - yOff;
+        if (sy < s * 0.04 || sy > s * 0.96) continue;
+        const cpx = s * 0.5 + dir * reach * 0.52;
+        const cpy = sy - s * (0.045 + 0.025 * (1 - t));
+        const ex = s * 0.5 + dir * reach;
+        const ey = sy - s * (0.145 + 0.04 * (1 - t));
+
+        // Subtle dark interveinal shadow alongside each secondary rib for 3D depth
+        g.strokeStyle = "rgba(16, 38, 12, 0.28)";
+        g.lineWidth = 3.2 - t * 1.1;
+        g.beginPath();
+        g.moveTo(s * 0.5, sy + 1.5);
+        g.quadraticCurveTo(cpx, cpy + 2.0, ex, ey + 1.5);
+        g.stroke();
+
+        // Crisp luminous secondary rib
+        g.strokeStyle = `rgba(176, 218, 114, ${(0.56 - t * 0.14).toFixed(2)})`;
+        g.lineWidth = 2.0 - t * 0.7;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(s * 0.5, sy);
+        g.quadraticCurveTo(cpx, cpy, ex, ey);
+        g.stroke();
+
+        // Fine forked veinlet branching off each secondary vein near outer third
+        const fx = s * 0.5 + dir * reach * 0.62;
+        const fy = sy - s * 0.082;
+        g.strokeStyle = "rgba(164, 208, 104, 0.34)";
+        g.lineWidth = 1.05;
+        g.beginPath();
+        g.moveTo(fx, fy);
+        g.quadraticCurveTo(fx + dir * 18, fy - 18, fx + dir * 32, fy - 34);
+        g.stroke();
+      }
+    }
+
+    // Prominent tapered central midrib (thick creamy-sage at base, tapering finely to leaf tip).
+    for (let k = 0; k < 24; k++) {
+      const t0 = k / 24, t1 = (k + 1) / 24;
+      const y0 = s * (1 - t0), y1 = s * (1 - t1);
+      const w = (7.2 * (1 - t0 * 0.76));
+      g.strokeStyle = "rgba(22, 46, 16, 0.34)";
+      g.lineWidth = w + 3.0;
+      g.lineCap = "round";
+      g.beginPath(); g.moveTo(s * 0.5, y0); g.lineTo(s * 0.5, y1); g.stroke();
+
+      g.strokeStyle = "rgba(192, 228, 126, 0.88)";
+      g.lineWidth = w;
+      g.beginPath(); g.moveTo(s * 0.5, y0); g.lineTo(s * 0.5, y1); g.stroke();
+    }
+
+    // Fine waxy epidermal micro-grain & stomata flecks.
+    for (let i = 0; i < 6500; i++) {
+      g.fillStyle = rnd() > 0.5 ? "rgba(255,255,240,0.055)" : "rgba(0,18,0,0.065)";
+      g.fillRect(rnd() * s, rnd() * s, 1.5, 1.5);
+    }
   });
+}
+
+/**
+ * Matching 512x512 grayscale bump/height relief for `leafTexture()`:
+ * sculpted raised central midrib, arched secondary vein ridges, recessed interveinal cushions,
+ * and waxy epidermal cellular micro-relief so sunlight and moonlight rake realistically across every leaf!
+ */
+export function leafRelief() {
+  const rnd = random(31);
+  return paint(512, (g, s) => {
+    g.fillStyle = "#7c7c7c";
+    g.fillRect(0, 0, s, s);
+
+    // Raised pillowed interveinal lamina panels + sculpted recessed/raised secondary veins
+    for (let y = s * 0.94; y > s * 0.06; y -= s * 0.078) {
+      const t = 1 - y / s;
+      const reach = s * (0.47 - 0.08 * t * t);
+      for (const dir of [-1, 1]) {
+        const yOff = dir > 0 ? 0 : s * 0.032;
+        const sy = y - yOff;
+        if (sy < s * 0.04 || sy > s * 0.96) continue;
+        const cpx = s * 0.5 + dir * reach * 0.52;
+        const cpy = sy - s * (0.045 + 0.025 * (1 - t));
+        const ex = s * 0.5 + dir * reach;
+        const ey = sy - s * (0.145 + 0.04 * (1 - t));
+
+        // Soft recessed vascular groove
+        g.strokeStyle = "rgba(42, 42, 42, 0.52)";
+        g.lineWidth = 6.2 - t * 2.0;
+        g.lineCap = "round";
+        g.beginPath();
+        g.moveTo(s * 0.5, sy);
+        g.quadraticCurveTo(cpx, cpy, ex, ey);
+        g.stroke();
+
+        // Crisp raised central vein ridge inside the groove
+        g.strokeStyle = "rgba(226, 226, 226, 0.72)";
+        g.lineWidth = 2.4 - t * 0.8;
+        g.beginPath();
+        g.moveTo(s * 0.5, sy);
+        g.quadraticCurveTo(cpx, cpy, ex, ey);
+        g.stroke();
+      }
+    }
+
+    // Tapered raised central midrib spine
+    for (let k = 0; k < 24; k++) {
+      const t0 = k / 24, t1 = (k + 1) / 24;
+      const y0 = s * (1 - t0), y1 = s * (1 - t1);
+      g.strokeStyle = "rgba(38, 38, 38, 0.45)";
+      g.lineWidth = 11.0 * (1 - t0 * 0.72);
+      g.lineCap = "round";
+      g.beginPath(); g.moveTo(s * 0.5, y0); g.lineTo(s * 0.5, y1); g.stroke();
+
+      g.strokeStyle = "rgba(242, 242, 242, 0.88)";
+      g.lineWidth = 6.4 * (1 - t0 * 0.75);
+      g.beginPath(); g.moveTo(s * 0.5, y0); g.lineTo(s * 0.5, y1); g.stroke();
+    }
+
+    // Fine reticulated epidermal cell relief
+    for (let i = 0; i < 6000; i++) {
+      g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
+      g.fillRect(rnd() * s, rnd() * s, 1.8, 1.8);
+    }
+  }, false);
 }
 
 /**
@@ -123,6 +302,93 @@ export function stemRelief() {
       g.fillRect(0, rnd() * s, s, 0.6 + rnd() * 2.2);
     }
   }, false);
+}
+
+/**
+ * A realistic living botanical branch / rose-cane skin: olive-moss woody fibres running lengthwise, warm sun-blushed
+ * russet mottling, fine dark bark micro-fissures, and pale corky lenticel flecks.
+ */
+export function branchTexture() {
+  const rnd = random(37);
+  const tex = paint(512, (g, s) => {
+    const around = g.createLinearGradient(0, 0, 0, s);
+    around.addColorStop(0, "#2f4722");
+    around.addColorStop(0.22, "#46632e");
+    around.addColorStop(0.46, "#5a7639");
+    around.addColorStop(0.68, "#565831");
+    around.addColorStop(0.84, "#3f582a");
+    around.addColorStop(1, "#2f4722");
+    g.fillStyle = around; g.fillRect(0, 0, s, s);
+
+    // Warm sun-blushed russet-bronze cane mottling (classic garden rose & woody shoot character)
+    for (let i = 0; i < 28; i++) {
+      const x = rnd() * s, y = rnd() * s, rx = 38 + rnd() * 110, ry = 14 + rnd() * 44;
+      const blush = g.createRadialGradient(x, y, 2, x, y, rx);
+      const warm = rnd() > 0.35;
+      blush.addColorStop(0, warm ? `rgba(116, 62, 42, ${0.14 + rnd() * 0.16})` : `rgba(38, 56, 22, ${0.18 + rnd() * 0.16})`);
+      blush.addColorStop(1, "rgba(0, 0, 0, 0)");
+      g.save();
+      g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y);
+      g.fillStyle = blush; g.fillRect(x - rx, y - rx, rx * 2, rx * 2);
+      g.restore();
+    }
+
+    // Fine longitudinal vascular ridges & woody bark grain
+    for (let i = 0; i < 110; i++) {
+      const y = rnd() * s, light = rnd() > 0.48;
+      g.fillStyle = light
+        ? `rgba(176, 198, 118, ${0.09 + rnd() * 0.16})`
+        : `rgba(22, 34, 14, ${0.14 + rnd() * 0.24})`;
+      g.fillRect(0, y, s, 0.7 + rnd() * 2.6);
+    }
+
+    // Subtle organic bark striations & micro-crevices
+    for (let i = 0; i < 280; i++) {
+      const x = rnd() * s, y = rnd() * s, len = 18 + rnd() * 88;
+      g.fillStyle = rnd() > 0.52 ? "rgba(26, 36, 16, 0.18)" : "rgba(182, 196, 132, 0.11)";
+      g.fillRect(x, y, len, 0.8 + rnd() * 1.5);
+    }
+
+    // Tiny pale corky lenticel pores characteristic of real rose canes & young branches
+    for (let i = 0; i < 190; i++) {
+      const x = rnd() * s, y = rnd() * s, w = 2.5 + rnd() * 6.5, h = 1.1 + rnd() * 2.2;
+      g.fillStyle = rnd() > 0.28 ? `rgba(196, 184, 142, ${0.18 + rnd() * 0.22})` : `rgba(88, 54, 34, ${0.22 + rnd() * 0.2})`;
+      g.beginPath(); g.ellipse(x, y, w * 0.5, h * 0.5, 0, 0, Math.PI * 2); g.fill();
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 2);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Tactile bark-and-cane relief map matching `branchTexture` (linear heightmap for physical bump shading). */
+export function branchRelief() {
+  const rnd = random(37);
+  const tex = paint(512, (g, s) => {
+    g.fillStyle = "#808080"; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 110; i++) {
+      const y = rnd() * s, light = rnd() > 0.48;
+      g.fillStyle = light
+        ? `rgba(255, 255, 255, ${0.18 + rnd() * 0.28})`
+        : `rgba(0, 0, 0, ${0.22 + rnd() * 0.3})`;
+      g.fillRect(0, y, s, 0.8 + rnd() * 2.8);
+    }
+    for (let i = 0; i < 280; i++) {
+      const x = rnd() * s, y = rnd() * s, len = 18 + rnd() * 88;
+      g.fillStyle = rnd() > 0.52 ? "rgba(0, 0, 0, 0.24)" : "rgba(255, 255, 255, 0.16)";
+      g.fillRect(x, y, len, 0.9 + rnd() * 1.6);
+    }
+    for (let i = 0; i < 190; i++) {
+      const x = rnd() * s, y = rnd() * s, w = 2.6 + rnd() * 6.5, h = 1.2 + rnd() * 2.2;
+      g.fillStyle = "rgba(255, 255, 255, 0.34)";
+      g.beginPath(); g.ellipse(x, y, w * 0.5, h * 0.5, 0, 0, Math.PI * 2); g.fill();
+    }
+  }, false);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 2);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 /** Tissue paper: soft fibres and crinkle shading, tinted by the material color. */
@@ -319,7 +585,10 @@ export function petalGeometry(o: PetalShape, su = 12, sv = 16) {
       const half = o.width * 0.5 * (base + (1 - base) * Math.pow(Math.sin(v * Math.PI * 0.8), 0.85)) * (1 - 0.94 * tip * Math.pow(smooth(0.4, 1, v), 1.3));
       const x = s * half * (1 - 0.25 * o.roll * top * edge * edge);
       let y = o.length * v * (1 - 0.15 * s * s * top * (1 - tip)) - (1 - tip) * o.length * 0.04 * Math.exp(-((s / 0.2) ** 2)) * smooth(0.85, 1, v);
-      if (o.frill) y -= o.frill * o.length * top * top * (0.5 + 0.5 * Math.sin(u * Math.PI * 5 + o.seed * 3));
+      if (o.frill) {
+        const notch = 0.55 * Math.sin(u * Math.PI * 5 + o.seed * 3) + 0.30 * Math.sin(u * Math.PI * 11 + o.seed * 5.3) + 0.15 * Math.cos(u * Math.PI * 17 + o.seed);
+        y -= o.frill * o.length * top * top * (0.45 + 0.55 * notch);
+      }
       const theta = x / o.cup;
       let z = -o.cup * (1 - Math.cos(theta));
       z += -o.curl * o.length * v * v + o.reflex * o.length * top * top;
@@ -352,9 +621,9 @@ export function petalGeometry(o: PetalShape, su = 12, sv = 16) {
  * A rose (or peony) head facing +y. `maxTilt` caps how far the outer petals lean out (radians from upright): a rose seen
  * side-on on its own stem needs it, or its outer petals fold past flat and hang like a wilting rose.
  */
-export function roseHeadGeometry(openness: number, seed: number, peony = false, maxTilt = Infinity) {
+export function roseHeadGeometry(openness: number, seed: number, peony = false, maxTilt = Infinity, customCount?: number) {
   const rnd = random(seed);
-  const count = peony ? Math.round(38 + openness * 14) : Math.round(17 + openness * 13);
+  const count = customCount ?? (peony ? Math.round(38 + openness * 14) : Math.round(17 + openness * 13));
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < count; i++) {
     const t = i / (count - 1), size = 0.38 + 0.82 * Math.pow(t, 0.85);
@@ -391,16 +660,19 @@ export function roseHeadGeometry(openness: number, seed: number, peony = false, 
 export function peonyHeadGeometry(openness: number, seed: number, open = false) {
   const rnd = random(seed), parts: THREE.BufferGeometry[] = [], o = openness;
   const jitter = (amount: number) => (rnd() - 0.5) * amount;
-  const radius = open ? 0.42 : 0.37, middle = open ? 0.1 : 0.23;
+  const radius = open ? 0.40 : 0.37, middle = open ? 0.08 : 0.23;
   const basis = new THREE.Matrix4(), up = new THREE.Vector3(), out = new THREE.Vector3(), side = new THREE.Vector3();
   // Rings from the bottom up: count, where their bases sit (radians from the crown), width, length, how far their tips
   // lift off the ball (radians), how crinkled they are (0–1).
   const rings: [number, number, number, number, number, number][] = open ? [
-    [5, 2.7, 0.5, 0.36, 0.35, 0],
-    [6, 2.4, 0.7, 0.5, 0.45, 0],
-    [7, 2.05, 0.66, 0.48, 0.42, 0.15],
-    [8, 1.72, 0.56, 0.42, 0.4, 0.35],
-    [9, 1.4, 0.42, 0.32, 0.46, 0.7],
+    // Wide open chalice silhouette matching Reference Image 1: broad, drooping/flaring outer guard petals cradling
+    // 5 lush ruffled cupped inner tiers that open cleanly at the top to reveal the luminous crystal-dew heart!
+    [6, 2.52, 0.72, 0.56, 0.96, 0.22],
+    [7, 2.22, 0.74, 0.58, 0.84, 0.32],
+    [8, 1.92, 0.64, 0.52, 0.66, 0.48],
+    [9, 1.60, 0.52, 0.46, 0.54, 0.64],
+    [10, 1.28, 0.42, 0.38, 0.44, 0.80],
+    [9, 0.98, 0.32, 0.30, 0.36, 0.94],
   ] : [
     [5, 2.8, 0.46, 0.34, 0.1, 0],
     [5, 2.5, 0.64, 0.52, 0.08 + 0.12 * o, 0],
@@ -418,10 +690,10 @@ export function peonyHeadGeometry(openness: number, seed: number, open = false) 
     for (let k = 0; k < count; k++) {
       const l = length * (0.9 + rnd() * 0.2);
       const petal = petalGeometry({
-        width: width * (0.9 + rnd() * 0.2), length: l, cup: ball * (0.75 - 0.25 * crinkle), curl: (0.5 * l) / ball, reflex: 0, roll: 0.04 + 0.08 * crinkle,
-        seed: rnd() * 10, shade: 0.98 - 0.12 * crinkle, tip: 0, baseWidth: 0.34 + 0.16 * crinkle, ripple: 0.03 + 0.09 * crinkle,
-        twist: jitter(0.7 * crinkle), frill: 0.03 * crinkle,
-      }, 16, 12);
+        width: width * (0.9 + rnd() * 0.2), length: l, cup: ball * (open ? (0.95 - 0.32 * crinkle) : (0.75 - 0.25 * crinkle)), curl: (open ? 0.30 : 0.5) * l / ball, reflex: open ? 0.26 * (1 - crinkle * 0.65) : 0, roll: 0.06 + 0.14 * crinkle,
+        seed: rnd() * 10, shade: open ? (0.96 - 0.10 * crinkle) : (0.98 - 0.12 * crinkle), tip: 0, baseWidth: 0.32 + 0.16 * crinkle, ripple: 0.042 + 0.095 * crinkle,
+        twist: jitter(0.68 * crinkle), frill: (open ? 0.088 : 0.03) * Math.max(open ? 0.45 : 0, crinkle),
+      }, open ? 18 : 16, open ? 14 : 12);
       petal.rotateX(lift + jitter(0.12 + 0.18 * crinkle));
       // Stand it on the ball: its length up the meridian toward the crown, its back facing out.
       const polar = Math.max(0.12, from + jitter(0.1)), turn = ((k + (r % 2) * 0.5) / count) * Math.PI * 2 + r * 0.6 + jitter(0.25);

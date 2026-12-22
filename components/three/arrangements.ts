@@ -3,10 +3,11 @@ import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type ColorName, type FlowerForm, type FlowerKind, type FlowerSpec, type Robot, type Surface, type Tone } from "@/lib/flower-spec";
 import {
-  crinkleTexture, leafTexture, marbleTexture, paint, paperTexture, petalGeometry, petalRelief, petalTexture, printTexture, stemRelief, stemTexture,
+  branchRelief, branchTexture, crinkleTexture, leafRelief, leafTexture, marbleTexture, paint, paperTexture, petalGeometry, petalRelief, petalTexture, printTexture, stemRelief, stemTexture,
   random, ribbonGeometry, roseLeafGeometry, toothedLeafGeometry, twineTexture, type Print,
 } from "./flora";
-import { budGeometry, daisyDiscRelief, daisyDiscTexture, flowerHead, FLOATING_BLOSSOMS, formScale, HERO_ROSE, headScale, headVariants, stemWeight, heartLeafGeometry, lilyPadTexture, seedHeadRelief, seedHeadTexture, strapLeafGeometry, waterNormal, type FlowerHead, type HeadPart } from "./heads";
+import { budGeometry, daisyDiscRelief, daisyDiscTexture, flowerHead, FLOATING_BLOSSOMS, formScale, HERO_ROSE, headScale, headVariants, makeLiveSheddingFlowerHead, stemWeight, heartLeafGeometry, lilyPadTexture, seedHeadRelief, seedHeadTexture, strapLeafGeometry, waterNormal, type FlowerHead, type HeadPart } from "./heads";
+import { createPappusMaterials, dandelionBudGeometry, dandelionLeafGeometry, makeLiveSheddingDandelionHead, pappusFeatherTexture, yellowDandelionHead } from "./dandelion";
 import { droplets, lilyPadGeometry, lilyPadSurface, shoreline, waterSurface } from "./water";
 import { moonPond } from "./moonpond";
 import { drench, reef } from "./undersea";
@@ -14,6 +15,9 @@ import { photoBouquet } from "./photo-bouquet";
 import { coneCup } from "./cone-cup";
 import { flowerBox } from "./flower-box";
 import { christmasGift } from "./christmas";
+import { christmasDioramaArrangement } from "./christmas-dioramas/dioramaRegistry";
+import { decorateLuminousBloom, luminousPortrait } from "./luminous";
+import { lanternHillside } from "./lanternHill";
 import type { CollageScene } from "./collage";
 import type { ShownPhoto } from "@/lib/collage";
 
@@ -62,6 +66,18 @@ export type Arrangement = {
   bloom?: { open(fast: boolean): void; waiting(): boolean; replay(): void; settle(): void };
   /** Shows the photos its own way (instead of the collage beside the flowers), inside the arrangement. */
   memories?: (photos: ShownPhoto[], narrow: boolean) => CollageScene;
+  /** Optional async readiness promise for GLB-backed scenes (awaited by GiftWorld.renderAt and toonSweep). */
+  ready?: Promise<void>;
+  /** Optional strict camera bounds (e.g. enclosed indoor rooms that keep the camera inside the walls). */
+  cameraLimits?: {
+    minZoom?: number;
+    maxZoom?: number;
+    maxTurn?: number;
+    minTilt?: number;
+    maxTilt?: number;
+    panScale?: number;
+    maxDistance?: number;
+  };
 };
 
 /** The ribbon a florist would tie on each color of flower when none is asked for. */
@@ -71,24 +87,208 @@ const themeRibbons: Record<Exclude<ColorName, "white">, string> = {
 
 /* ---------- Shared materials and geometry, reused across rebuilds ---------- */
 
+type OpticsUniforms = {
+  photo: { value: number };
+  fresnel: { value: number };
+  night: { value: number };
+  crystal: { value: number };
+  prism: { value: number };
+  biolum: { value: number };
+  fluorescent: { value: number };
+  fluorescentTint: { value: number };
+  lantern: { value: number };
+  time: { value: number };
+  glowHue: { value: THREE.Color };
+  pointer: { value: THREE.Vector2 };
+  pointerActive: { value: number };
+};
+
 /**
- * Light through a thin leaf or petal: where the sun (or moon) is behind it, it glows with its own color, brightest
- * looking toward the light, the way a backlit petal or leaf lights up. Added to the material's shading; the shadow it
- * stands in still dims it, through the ambient light it already has.
+ * Light through a thin leaf or petal (with zero extra draw calls!):
+ *  · Leaves: backlit chlorophyll photosynthesis subsurface scattering + optional crystal ice-blue moonlit rim!
+ *  · Petals: soft backlit translucency + Fresnel rim + 4 universal luminous modes:
+ *      - crystaldew: pearlescent-lilac inner heart radiance + cool electric sapphire rim on ruffled edges
+ *      - prism: spectral rainbow chromatic dispersion hugging curled petal rims, tips & throat veins
+ *      - biolum: self-luminous neon petals with velvety dark folds & electric glowing rims/veins
+ *      - lantern: warm golden candle-bulb glow pouring from inside each flower cup through translucent petals
  */
-function translucent<M extends THREE.MeshStandardMaterial>(material: M, strength: number) {
+function translucent<M extends THREE.MeshStandardMaterial>(
+  material: M,
+  strength: number,
+  kind: "leaf" | "petal" = "petal",
+  optics?: OpticsUniforms,
+) {
+  const photo = optics?.photo ?? { value: 0 };
+  const fresnel = optics?.fresnel ?? { value: 0 };
+  const night = optics?.night ?? { value: 0 };
+  const crystal = optics?.crystal ?? { value: 0 };
+  const prism = optics?.prism ?? { value: 0 };
+  const biolum = optics?.biolum ?? { value: 0 };
+  const fluorescent = optics?.fluorescent ?? { value: 0 };
+  const fluorescentTint = optics?.fluorescentTint ?? { value: 0 };
+  const lantern = optics?.lantern ?? { value: 0 };
+  const time = optics?.time ?? { value: 0 };
+  const glowHue = optics?.glowHue ?? { value: new THREE.Color("#a87aff") };
+  const pointer = optics?.pointer ?? { value: new THREE.Vector2(0, 0) };
+  const pointerActive = optics?.pointerActive ?? { value: 0 };
   material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-      #if NUM_DIR_LIGHTS > 0
+    shader.uniforms.uPhoto = photo;
+    shader.uniforms.uFresnel = fresnel;
+    shader.uniforms.uNightOpt = night;
+    shader.uniforms.uCrystal = crystal;
+    shader.uniforms.uPrism = prism;
+    shader.uniforms.uBiolum = biolum;
+    shader.uniforms.uFluorescent = fluorescent;
+    shader.uniforms.uFluorescentTint = fluorescentTint;
+    shader.uniforms.uLantern = lantern;
+    shader.uniforms.uOptTime = time;
+    shader.uniforms.uGlowHue = glowHue;
+    shader.uniforms.uPointer = pointer;
+    shader.uniforms.uPointerActive = pointerActive;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vOptUv;\nvarying vec3 vOptPos;\nvarying vec3 vOptWorldN;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvOptUv = uv;\nvOptPos = position;\nvOptWorldN = normalize( mat3( modelMatrix ) * objectNormal );");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uPhoto;\nuniform float uFresnel;\nuniform float uNightOpt;\nuniform float uCrystal;\nuniform float uPrism;\nuniform float uBiolum;\nuniform float uFluorescent;\nuniform float uFluorescentTint;\nuniform float uLantern;\nuniform float uOptTime;\nuniform vec3 uGlowHue;\nuniform vec2 uPointer;\nuniform float uPointerActive;\nvarying vec2 vOptUv;\nvarying vec3 vOptPos;\nvarying vec3 vOptWorldN;")
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
       {
-        vec3 toLight = directionalLights[ 0 ].direction;
-        float behind = saturate( dot( -geometryNormal, toLight ) );
-        float facing = pow( saturate( dot( -geometryViewDir, toLight ) ), 3.0 );
-        reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * behind * ( 0.25 + 0.75 * facing ) * ${strength.toFixed(3)};
-      }
-      #endif`);
+        vec3 optN = normalize( geometryNormal );
+        vec3 optV = normalize( geometryViewDir );
+        float ndv = abs( dot( optN, optV ) );
+        float rim = pow( clamp( 1.0 - ndv, 1e-4, 1.0 ), ${kind === "leaf" ? "2.3" : "2.0"} );
+        #if NUM_DIR_LIGHTS > 0
+          vec3 toLight = directionalLights[ 0 ].direction;
+          float behind = saturate( dot( -optN, toLight ) );
+          float facing = pow( clamp( dot( -optV, toLight ), 1e-4, 1.0 ), 2.6 );
+          ${kind === "leaf"
+            ? `vec3 chloro = mix( vec3( 0.52, 0.78, 0.22 ), vec3( 0.34, 0.78, 0.86 ), uNightOpt );
+               float sss = ( behind * 0.78 + 0.22 ) * ( 0.22 + 0.88 * facing );
+               reflectedLight.directDiffuse += mix( diffuseColor.rgb, chloro, 0.38 + 0.28 * uPhoto ) * directionalLights[ 0 ].color * sss * ( ${strength.toFixed(3)} + uPhoto * 0.52 );
+               reflectedLight.indirectDiffuse += chloro * rim * ( 0.1 + uPhoto * 0.28 + uFresnel * 0.38 );
+               if ( uCrystal > 0.01 && uLantern < 0.5 ) {
+                 float topSapphire = smoothstep( -0.10, 0.80, vOptWorldN.y );
+                 reflectedLight.directDiffuse *= mix( 1.0, 0.72, uCrystal );
+                 reflectedLight.indirectDiffuse += vec3( 0.08, 0.34, 0.92 ) * ( pow( rim, 1.85 ) * 0.52 + topSapphire * 0.16 ) * uCrystal;
+               }
+               if ( uLantern > 0.01 ) {
+                 float leafWarm = smoothstep( 0.25, 0.96, vOptUv.y );
+                 vec3 lanternRim = mix( vec3( 0.72, 0.46, 0.16 ), vec3( 0.16, 0.42, 0.84 ), uCrystal );
+                 reflectedLight.directDiffuse *= mix( 1.0, 0.78, uLantern );
+                 reflectedLight.indirectDiffuse += lanternRim * ( 0.08 + 0.22 * leafWarm + 0.36 * pow( rim, 1.8 ) ) * uLantern * 0.48;
+               }`
+            : `reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * behind * ( 0.28 + 0.78 * facing ) * ( ${strength.toFixed(3)} + uFresnel * 0.42 );
+               vec3 irid = mix( vec3( 1.0, 0.96, 0.88 ), 0.55 + 0.45 * cos( vec3( 0.0, 2.1, 4.2 ) + rim * 4.5 ), uFresnel * 0.55 );
+               reflectedLight.indirectDiffuse += mix( diffuseColor.rgb, irid, 0.55 ) * rim * ( 0.12 + uFresnel * 0.78 );`
+          }
+        #else
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * rim * ( 0.08 + uFresnel * 0.55 );
+        #endif
+        ${kind === "petal" ? `
+          // 1. Crystal Dew Fine-Art Studio Lighting (Reference Image 1!): dramatic electric cobalt-sapphire outer-petal wash,
+          //    rich sculptural midnight-pearl shadow folds, and intense warm white-lilac radiance deep inside the crystal chalice!
+          if ( uCrystal > 0.01 ) {
+            float rXZ = length( vOptPos.xz );
+            float innerMask = smoothstep( 0.34, 0.03, rXZ ) * smoothstep( 0.06, 0.44, vOptPos.y + 0.10 );
+            float coreBloom = pow( innerMask, 1.55 );
+            // Vivid electric cobalt-sapphire rim & grazing wash across upper-left & upper-right ruffled margins (Reference 1!)
+            vec3 sapDirA = normalize( vec3( -0.78 + uPointer.x * 0.24, 0.66 + uPointer.y * 0.12, -0.14 ) );
+            vec3 sapDirB = normalize( vec3( 0.80 + uPointer.x * 0.18, 0.48, -0.22 ) );
+            float sapWrap = max( saturate( dot( vOptWorldN, sapDirA ) ), saturate( dot( vOptWorldN, sapDirB ) ) * 0.82 );
+            float outerPetal = smoothstep( 0.15, 0.48, rXZ );
+            float tipFrill = smoothstep( 0.36, 1.0, vOptUv.y );
+            vec3 electricSapphire = vec3( 0.04, 0.42, 1.65 ) * ( pow( rim, 1.35 ) * ( 0.45 + 0.95 * tipFrill ) + pow( sapWrap, 1.6 ) * outerPetal * 0.72 * ( 0.3 + 0.7 * tipFrill ) );
+            vec3 pearlHeart = mix( vec3( 1.24, 0.92, 1.26 ), vec3( 1.52, 1.38, 1.58 ), innerMask ) * coreBloom * 1.45;
+            // Subtle warm blush-rose reflection on drooping underside guard petals against deep velvety shadows
+            float underWarm = smoothstep( 0.18, -0.50, vOptWorldN.y ) * outerPetal * ( 1.0 - tipFrill * 0.55 );
+            vec3 underTint = vec3( 0.38, 0.22, 0.28 ) * underWarm * 0.44;
+            reflectedLight.directDiffuse *= mix( 1.0, 0.42, uCrystal );
+            reflectedLight.indirectDiffuse *= mix( 1.0, 0.38, uCrystal );
+            totalEmissiveRadiance += ( pearlHeart + electricSapphire + underTint ) * uCrystal;
+          }
+          // 2. Prismatic Optical Dispersion Mode (Reference Image 2!): pure velvety matte alabaster petals with
+          //    RAZOR-VIVID saturated spectral rainbow ribbons strictly hugging curled margins, fluted midrib & flaring tips!
+          if ( uPrism > 0.01 ) {
+            float edgeDist = abs( vOptUv.x * 2.0 - 1.0 );
+            // Tight, razor-crisp chromatic dispersion ribbon strictly along petal margins (leaves interior silky pure white!)
+            float sideRibbon = smoothstep( 0.74, 0.985, edgeDist );
+            float tipFlame = smoothstep( 0.80, 1.0, vOptUv.y ) * smoothstep( 0.32, 0.96, edgeDist + 0.28 );
+            float midrib = exp( -pow( ( vOptUv.x - 0.5 ) * 11.5, 2.0 ) ) * smoothstep( 0.88, 0.04, vOptUv.y ) * smoothstep( 0.04, 0.18, vOptUv.y );
+            float throatGlow = smoothstep( 0.19, 0.0, vOptUv.y );
+            float dispersionMask = clamp( sideRibbon * ( 0.88 + 0.65 * rim ) + tipFlame * 1.05 + midrib * 0.75 + pow( rim, 3.0 ) * 0.35, 0.0, 1.25 );
+            // High-purity spectral dispersion across the narrow edge (red -> orange -> gold -> emerald -> cyan -> blue -> violet!)
+            float angleShift = uPointer.x * 1.35 + uPointer.y * 0.55;
+            float specCoord = ( 1.0 - edgeDist ) * 7.8 + vOptUv.y * 2.4 + ( 1.0 - ndv ) * 1.8 + angleShift - uOptTime * 0.16;
+            vec3 spectrum = 0.5 + 0.5 * cos( vec3( 0.0, 2.09439, 4.18879 ) + specCoord * 1.55 );
+            // Steep contrast curve keeps every rainbow band vivid & pure without washing into pastel white!
+            spectrum = pow( clamp( spectrum, 0.0, 1.0 ), vec3( 2.15 ) ) * 2.15;
+            vec3 chartreuseThroat = vec3( 0.58, 1.28, 0.22 ) * throatGlow * 0.72;
+            // Suppress default pale-petal warm emissive in prism mode so the alabaster body stays sculptural cool-silver white!
+            totalEmissiveRadiance *= mix( 1.0, 0.12, uPrism );
+            reflectedLight.directDiffuse *= mix( 1.0, 0.66, uPrism );
+            reflectedLight.indirectDiffuse *= mix( 1.0, 0.52, uPrism );
+            totalEmissiveRadiance += ( spectrum * dispersionMask * 0.95 + chartreuseThroat ) * uPrism;
+          }
+          // 3. Sculptural Bioluminescent & Fluorescent Botanical Radiance:
+          //    Preserves 100% of deep 3D velvety shadow folds between petals! Light pours ONLY from the deep inner chalice,
+          //    delicate glowing botanical veins, and thin translucent grazing rims — ZERO chalky flat white-out fog!
+          if ( uBiolum > 0.01 ) {
+            float breath = 0.94 + 0.06 * sin( uOptTime * 1.45 + vOptPos.y * 2.1 + uPointer.x * 1.1 );
+            float rCenter = length( vOptPos.xz );
+            // Deep throat luminescence tucked inside the cupped chalice (lets outer petals cast dramatic 3D shadows!)
+            float innerHeart = smoothstep( 0.36, 0.02, rCenter ) * smoothstep( -0.04, 0.30, vOptPos.y + 0.06 );
+            // Fine translucent botanical veins branching along each petal
+            float veinWave = abs( sin( ( vOptUv.x - 0.5 ) * 24.0 + sin( vOptUv.y * 5.5 ) * 0.55 ) );
+            float veins = pow( clamp( 1.0 - veinWave, 0.0, 1.0 ), 5.5 ) * smoothstep( 0.96, 0.14, vOptUv.y ) * smoothstep( 0.02, 0.16, vOptUv.y );
+            float velvetRim = pow( rim, 2.65 ) * mix( 0.48, 0.68, uFluorescent );
+            float tipEdge = smoothstep( 0.72, 1.0, vOptUv.y ) * pow( rim, 1.55 ) * mix( 0.16, 0.26, uFluorescent );
+
+            // Per-petal fluorescence: preserve EACH flower's own true petal pigment when uFluorescentTint < 0.5
+            // (so "Fluorescent red roses and wildflowers under the green aurora" glows BLAZING RED on roses
+            //  and vivid yellow/pink/violet on wildflowers!) and only tint pale/neutral petals toward uGlowHue
+            // when uFluorescentTint > 0.5 (e.g. "fluorescent green flowers")!
+            float maxC = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+            float minC = min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
+            float petalSat = ( maxC - minC ) / max( maxC, 0.001 );
+            float petalLuma = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );
+            vec3 selfNeon = clamp( mix( vec3( petalLuma ), diffuseColor.rgb, 1.65 ) * 1.38, 0.0, 1.95 );
+            float useGlobalTint = clamp( uFluorescentTint + ( 1.0 - smoothstep( 0.06, 0.22, petalSat ) ) * mix( 0.42, 0.22, uFluorescent ), 0.0, 1.0 );
+            vec3 targetFluoro = mix( selfNeon, uGlowHue, useGlobalTint );
+
+            vec3 deepBody = mix( diffuseColor.rgb, targetFluoro * 0.34, mix( 0.26, 0.78, uFluorescent ) );
+            vec3 coreHue = mix( diffuseColor.rgb, targetFluoro, mix( 0.58, 0.94, uFluorescent ) );
+            vec3 rimHue = mix( coreHue, mix( vec3( 0.86, 0.94, 1.0 ), clamp( targetFluoro * 1.22 + vec3( 0.06 ), 0.0, 1.9 ), uFluorescent ), 0.28 );
+
+            // Suppress flat diffuse over-exposure so every folded petal curve reads with crisp macro contrast!
+            float shadePreserve = mix( 1.0, mix( 0.62, 0.42, uFluorescent ), uBiolum );
+            totalEmissiveRadiance *= mix( 1.0, mix( 0.24, 0.06, uFluorescent ), uBiolum );
+            reflectedLight.directDiffuse = mix( reflectedLight.directDiffuse, reflectedLight.directDiffuse * deepBody * 1.35, uFluorescent * uBiolum ) * shadePreserve;
+            reflectedLight.indirectDiffuse *= mix( 1.0, mix( 0.52, 0.24, uFluorescent ), uBiolum );
+            reflectedLight.indirectDiffuse += deepBody * ( 0.08 + 0.14 * ndv ) * uFluorescent * uBiolum;
+
+            // Focused artistic radiance: dark folded outer petals + glowing inner heart + glowing veins + crisp luminous rim!
+            vec3 artGlow = coreHue * ( innerHeart * mix( 0.58, 0.88, uFluorescent ) + veins * mix( 0.14, 0.34, uFluorescent ) )
+                         + rimHue * ( velvetRim + tipEdge ) * mix( 0.42, 0.56, uFluorescent );
+            totalEmissiveRadiance += artGlow * breath * uBiolum;
+          }
+          // 4. Lantern-Lit Twilight Mode (Reference Image 4!): intense warm incandescent fairy-bulb radiance shining
+          //    from deep inside the open cup bowl, while outer rounded petal backs stay crisp cool blue-hour ivory!
+          if ( uLantern > 0.01 ) {
+            float innerFace = gl_FrontFacing ? 0.28 : 1.0;
+            float cupDepth = pow( clamp( 1.0 - vOptUv.y * 1.32, 0.0, 1.0 ), 1.95 );
+            float hotCore = pow( clamp( 1.0 - vOptUv.y * 1.85, 0.0, 1.0 ), 2.4 ) * innerFace;
+            float flicker = 0.96 + 0.04 * sin( uOptTime * 2.4 + vOptPos.x * 7.0 + vOptPos.z * 5.0 );
+            vec3 warmBulb = vec3( 1.45, 0.94, 0.36 ) * ( cupDepth * 0.78 * ( 0.36 + 0.64 * innerFace ) ) + vec3( 1.65, 1.28, 0.64 ) * hotCore * 0.72;
+            // Cool blue-hour twilight moonlight grazing the upper curved tulip lips!
+            vec3 duskTip = vec3( 0.24, 0.34, 0.54 ) * smoothstep( 0.44, 1.0, vOptUv.y ) * ( 0.18 + 0.45 * pow( rim, 1.7 ) );
+            totalEmissiveRadiance *= mix( 1.0, 0.22, uLantern );
+            reflectedLight.directDiffuse *= mix( 1.0, 0.52, uLantern );
+            reflectedLight.indirectDiffuse *= mix( 1.0, 0.58, uLantern );
+            totalEmissiveRadiance += ( warmBulb * flicker + duskTip ) * uLantern;
+          }
+        ` : ""}
+      }`);
   };
-  material.customProgramCacheKey = () => `translucent:${strength}`;
+  material.customProgramCacheKey = () => `translucent-v3:${kind}:${strength}`;
   return material;
 }
 
@@ -168,14 +368,16 @@ export function groundSkin<M extends THREE.MeshStandardMaterial>(material: M, am
  * drop reads as water rather than as a white fleck.
  */
 function waterDrop() {
-  const material = new THREE.MeshPhysicalMaterial({ color: "#3a444e", roughness: 0.03, metalness: 0, ior: 1.33, clearcoat: 1, clearcoatRoughness: 0, transparent: true, depthWrite: false, envMapIntensity: 3.2 });
+  const material = new THREE.MeshPhysicalMaterial({ color: "#28343e", roughness: 0.02, metalness: 0, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, depthWrite: false, envMapIntensity: 3.2 });
   material.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
-      float rim = 1.0 - saturate( dot( normalize( normal ), normalize( vViewPosition ) ) );
-      float shine = max( max( outgoingLight.r, outgoingLight.g ), outgoingLight.b );
-      gl_FragColor = vec4( outgoingLight + vec3( 0.06 ), clamp( 0.18 + pow( rim, 1.1 ) * 0.85 + smoothstep( 0.3, 0.9, shine ), 0.0, 1.0 ) );`);
+      float ndv = saturate( dot( normalize( normal ), normalize( vViewPosition ) ) );
+      float fresnel = 0.02 + 0.98 * pow( clamp( 1.0 - ndv, 1e-4, 1.0 ), 3.4 );
+      vec3 safeLight = clamp( outgoingLight, vec3( 0.0 ), vec3( 8.0 ) );
+      float shine = max( max( safeLight.r, safeLight.g ), safeLight.b );
+      gl_FragColor = vec4( safeLight, clamp( 0.06 + fresnel * 0.78 + smoothstep( 0.42, 1.1, shine ) * 0.85, 0.0, 0.96 ) );`);
   };
-  material.customProgramCacheKey = () => "water-drop";
+  material.customProgramCacheKey = () => "water-drop-v3";
   return material;
 }
 
@@ -210,10 +412,10 @@ function bedew(bloom: THREE.Object3D, drop: THREE.BufferGeometry, material: THRE
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), size = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < drops.count; i++) {
     const { at: p, n: normal } = places[Math.floor(rnd() * places.length)];
-    // (Sized to the flower: a drop is a few percent of a petal's length, on a big rose head or a small daisy alike.)
-    const r = (0.03 + rnd() * 0.035) * bloomScale;
+    // Delicate realistic micro-dewdrop sitting flush with surface tension on the petal (never oversized!)
+    const r = (0.015 + rnd() * 0.019) * bloomScale;
     q.setFromUnitVectors(up, normal);
-    m.compose(p.addScaledVector(normal, r * 0.15), q, size.set(r, r * 0.6, r)).premultiply(toBloom);
+    m.compose(p.addScaledVector(normal, r * 0.06), q, size.set(r, r * 0.54, r)).premultiply(toBloom);
     drops.setMatrixAt(i, m);
   }
   drops.userData.noAO = true; // (too small to shade, and see-through)
@@ -226,11 +428,13 @@ export function createKit() {
   const cached = new Map<string, THREE.BufferGeometry>();
   const heads = new Map<string, FlowerHead>();
   const petals = new Map<string, THREE.MeshPhysicalMaterial>();
+  const pappuses = new Map<string, { rays: THREE.MeshStandardMaterial; pappus: THREE.MeshStandardMaterial }>();
   const textures = {
-    leaf: leafTexture(), paper: paperTexture(), relief: petalRelief(), marble: marbleTexture(),
+    leaf: leafTexture(), leafRelief: leafRelief(), paper: paperTexture(), relief: petalRelief(), marble: marbleTexture(),
     water: waterNormal(), pad: lilyPadTexture(), seeds: seedHeadTexture(), seedsRelief: seedHeadRelief(),
     daisy: daisyDiscTexture(), daisyRelief: daisyDiscRelief(), stem: stemTexture(), stemRelief: stemRelief(),
-    crinkle: crinkleTexture(), twine: twineTexture(),
+    branch: branchTexture(), branchRelief: branchRelief(),
+    crinkle: crinkleTexture(), twine: twineTexture(), pappus: pappusFeatherTexture(),
   };
   textures.water.repeat.set(3, 3);
   Object.values(textures).forEach(t => { t.userData.shared = true; });
@@ -239,23 +443,44 @@ export function createKit() {
   const grassMap = grassTexture(); grassMap.userData.shared = true;
   const petalMaps: THREE.Texture[] = [];
   const wind = { value: 0 };
+  const photoBoost = { value: 0 }, fresnelBoost = { value: 0 }, nightMode = { value: 0 };
+  const crystalBoost = { value: 0 }, prismBoost = { value: 0 }, biolumBoost = { value: 0 }, fluorescentBoost = { value: 0 }, fluorescentTintBoost = { value: 0 }, lanternBoost = { value: 0 };
+  const luminousTime = { value: 0 }, luminousHue = { value: new THREE.Color("#a87aff") };
+  const pointer = { value: new THREE.Vector2(0, 0) }, pointerActive = { value: 0 };
+  const optics: OpticsUniforms = {
+    photo: photoBoost, fresnel: fresnelBoost, night: nightMode,
+    crystal: crystalBoost, prism: prismBoost, biolum: biolumBoost, fluorescent: fluorescentBoost, fluorescentTint: fluorescentTintBoost, lantern: lanternBoost,
+    time: luminousTime, glowHue: luminousHue, pointer, pointerActive,
+  };
 
-  // (Leaves let the light through too, a little: a backlit leaf glows yellow-green.)
-  const green = keep(translucent(new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: textures.leaf, vertexColors: true, roughness: 0.48, clearcoat: 0.25, clearcoatRoughness: 0.45, side: THREE.DoubleSide }), 0.35));
+  // (Leaves let sunlight pass straight through chlorophyll — dressed with 512px botanical venation & 3D bump relief so every leaf catches light realistically!)
+  const green = keep(translucent(new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: textures.leaf, bumpMap: textures.leafRelief, bumpScale: 0.85, vertexColors: true, roughness: 0.44, clearcoat: 0.28, clearcoatRoughness: 0.38, side: THREE.DoubleSide }), 0.42, "leaf", optics));
   // A living stem: lengthwise ridges in greens, a little bump, and the faint gloss of a fresh stalk.
   const stemSkin = keep(new THREE.MeshPhysicalMaterial({
     color: "#ffffff", map: textures.stem, bumpMap: textures.stemRelief, bumpScale: 0.55, roughness: 0.5, clearcoat: 0.18, clearcoatRoughness: 0.5,
   }));
-  const parts: Record<Exclude<HeadPart, "petal">, THREE.Material> = {
+  // A realistic living rose cane / botanical branch: fibrous olive-moss bark with sun-blushed russet mottling & lenticels.
+  const branchSkin = keep(new THREE.MeshPhysicalMaterial({
+    color: "#ffffff", map: textures.branch, bumpMap: textures.branchRelief, bumpScale: 1.65, roughness: 0.64, clearcoat: 0.14, clearcoatRoughness: 0.52,
+  }));
+  // Sun-blushed crimson-russet rose prickle / thorn.
+  const thorn = keep(new THREE.MeshPhysicalMaterial({
+    color: "#6b2b22", roughness: 0.52, clearcoat: 0.2, clearcoatRoughness: 0.42,
+  }));
+  const parts: Record<Exclude<HeadPart, "petal" | "pappusRays" | "pappus">, THREE.Material> = {
     green, stem: stemSkin,
-    // A tree's flowering branch: grey-brown bark, a little rough, never the green of a fresh stalk.
-    bark: keep(new THREE.MeshStandardMaterial({ color: "#6d5444", bumpMap: textures.stemRelief, bumpScale: 0.9, roughness: 0.88 })),
+    // A tree's flowering branch: grey-brown bark with tactile woody bark relief, never the green of a fresh stalk.
+    bark: keep(new THREE.MeshStandardMaterial({ color: "#6d5444", bumpMap: textures.branchRelief, bumpScale: 1.75, roughness: 0.88 })),
     pod: keep(new THREE.MeshStandardMaterial({ color: "#c2c96d", roughness: 0.6 })),
     stamen: keep(new THREE.MeshStandardMaterial({ color: "#f0c64a", roughness: 0.5 })),
     anther: keep(new THREE.MeshStandardMaterial({ color: "#93451a", roughness: 0.7 })),
     // Florets read as raised and individual thanks to the relief map.
     disc: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", map: textures.seeds, bumpMap: textures.seedsRelief, bumpScale: 2.2, roughness: 0.82 })),
     center: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", map: textures.daisy, bumpMap: textures.daisyRelief, bumpScale: 1.6, roughness: 0.7 })),
+    // Dandelion seedhead anatomy: pitted ochre-sage receptacle, toasted brown achenes, and warm ivory capillary beaks.
+    dandelionCore: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.86 })),
+    achene: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.72 })),
+    beak: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.55, emissive: new THREE.Color("#f7efe0"), emissiveIntensity: 0.16 })),
   };
   const satin = keep(new THREE.MeshPhysicalMaterial({
     color: "#1d3765", roughness: 0.32, sheen: 1, sheenColor: new THREE.Color("#9fb9ee"), sheenRoughness: 0.28,
@@ -314,6 +539,8 @@ export function createKit() {
       });
     },
     stem: stemSkin,
+    branch: branchSkin,
+    thorn,
     floret: keep(new THREE.MeshPhysicalMaterial({
       color: "#ffffff", roughness: 0.55, sheen: 0.9, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.35,
       emissive: new THREE.Color("#f5f2eb"), emissiveIntensity: 0.14,
@@ -336,9 +563,11 @@ export function createKit() {
     fallsSheet: keep(new THREE.MeshStandardMaterial({ map: falls, color: "#e3eef9", emissive: new THREE.Color("#7fa6d4"), emissiveIntensity: 0.12, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, roughness: 0.15 })),
     foam: keep(new THREE.PointsMaterial({ color: "#ffffff", size: 0.05, transparent: true, opacity: 0.8, depthWrite: false })),
     ground: keep(groundSkin(new THREE.MeshStandardMaterial({ map: grassMap, color: "#ffffff", roughness: 0.95 }))),
-    blade: keep(swayingGrass(wind)),
+    blade: keep(swayingGrass(wind, photoBoost, nightMode, pointer, pointerActive)),
     /** Seconds of wind, shared by every blade of grass; an arrangement's animate() moves it on. */
     wind,
+    /** Reactive botanical optics & pointer uniforms (zero extra draw calls): photosynthesis SSS, Fresnel rim, crystal dew, prism, biolum, fluorescent, lantern glow & cursor breeze! */
+    photoBoost, fresnelBoost, nightMode, crystalBoost, prismBoost, biolumBoost, fluorescentBoost, fluorescentTintBoost, lanternBoost, luminousTime, luminousHue, pointer, pointerActive,
     earth: keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })),
     pebble: keep(new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.7, clearcoat: 0.25, clearcoatRoughness: 0.45 })),
     cattail: keep(new THREE.MeshStandardMaterial({ color: "#5a3a22", roughness: 0.9 })),
@@ -352,19 +581,29 @@ export function createKit() {
         // A white or ivory petal glows warm in its folds, where a colored one just deepens: shaded like the others, it
         // turns a dusty grey. Pale petals get a stronger warm glow so their shadows read cream.
         const body = new THREE.Color(tone.body), pale = body.r * 0.3 + body.g * 0.59 + body.b * 0.11 > 0.85;
-        // Thin petals let the light through: lit from behind, they glow in their own color.
+        // Thin petals let the light through and catch an optical Fresnel rim (iridescent when asked).
         const material = translucent(new THREE.MeshPhysicalMaterial({
           color: "#ffffff", map, bumpMap: textures.relief, bumpScale: 0.6, vertexColors: true,
           roughness: 0.6, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(tone.sheen), side: THREE.DoubleSide,
           // A faint glow of the petal's own color: the soft, lit-from-within look of real petals.
           emissive: pale ? new THREE.Color("#fff3dc") : body.clone().lerp(new THREE.Color("#ffffff"), 0.25), emissiveIntensity: pale ? 0.26 : 0.07,
-        }), 0.55);
+        }), 0.55, "petal", optics);
         material.userData.petal = true;
         petals.set(key, keep(material));
       }
       return petals.get(key)!;
     },
-    part: (part: Exclude<HeadPart, "petal">) => parts[part],
+    pappusFeather: textures.pappus,
+    dandelion(tone: Tone) {
+      const key = tone.body + tone.edge;
+      if (!pappuses.has(key)) {
+        const mats = createPappusMaterials(tone, textures.pappus, optics);
+        keep(mats.rays); keep(mats.pappus);
+        pappuses.set(key, mats);
+      }
+      return pappuses.get(key)!;
+    },
+    part: (part: Exclude<HeadPart, "petal" | "pappusRays" | "pappus">) => parts[part],
     head(kind: FlowerKind, variant: number, form?: FlowerForm) {
       const key = `${form ?? kind}:${variant}`;
       if (!heads.has(key)) {
@@ -392,32 +631,88 @@ export type Kit = ReturnType<typeof createKit>;
  * Grass that moves in the wind on the GPU: each blade bends from its root (which stays put) toward its tip, in gusts
  * that roll across the lawn by where the blade stands. Thousands of blades cost one draw and no work per frame.
  */
-function swayingGrass(wind: { value: number }) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
+/**
+ * Ghost-of-Tsushima / BOTW-inspired GPU instanced swaying grass material:
+ * - True world-space rolling diagonal wind waves (two interfering fronts + fine tip flutter) bending blades
+ *   parabolically with arc-length drop so blades bow smoothly instead of shearing stiffly.
+ * - Luminous wind-wave sun-shimmer crests + soft upward-biased normal shading + natural backlit chlorophyll glow.
+ * Tens of thousands of blades render in one GPU draw call with zero per-frame CPU work.
+ */
+function swayingGrass(
+  wind: { value: number },
+  photoBoost: { value: number } = { value: 0 },
+  nightMode: { value: number } = { value: 0 },
+  pointer: { value: THREE.Vector2 } = { value: new THREE.Vector2(0, 0) },
+  pointerActive: { value: number } = { value: 0 },
+) {
+  // Velvety matte roughness (0.86) stops 1px specular firefly flickering on swaying blades while sunlit diffuse wave crests carry the glow!
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide });
   // Mesh toon inks the flowers, not every blade of a lawn.
   material.userData.quietInk = true;
   material.onBeforeCompile = shader => {
     shader.uniforms.uWind = wind;
-    shader.vertexShader = `uniform float uWind;\nvarying vec3 vBlade;\n${shader.vertexShader}`.replace("#include <begin_vertex>", `#include <begin_vertex>
-      vBlade = vec3( 0.0, position.y * 14.0, 0.0 );
+    shader.uniforms.uPhoto = photoBoost;
+    shader.uniforms.uNightGrass = nightMode;
+    shader.uniforms.uGrassPointer = pointer;
+    shader.uniforms.uGrassPtrActive = pointerActive;
+    shader.vertexShader = `uniform float uWind;\nuniform vec2 uGrassPointer;\nuniform float uGrassPtrActive;\nvarying vec3 vBlade;\nvarying float vWave;\n${shader.vertexShader}`.replace("#include <begin_vertex>", `#include <begin_vertex>
+      float hFrac = clamp( position.y / 0.28, 0.0, 1.0 );
+      vBlade = vec3( 0.5, hFrac, 0.0 );
+      vWave = 0.35;
       #ifdef USE_INSTANCING
-        float bend = position.y * position.y * 18.0;
+        vec2 wPos = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xz;
         vec2 at = instanceMatrix[3].xz;
-        float gust = sin(uWind * 1.6 + at.x * 2.3 + at.y * 1.7) + 0.5 * sin(uWind * 2.9 + at.x * 5.1 - at.y * 3.7);
-        transformed.x += gust * 0.018 * bend;
-        transformed.z += cos(uWind * 1.2 + at.y * 2.1) * 0.012 * bend;
-        // Each blade its own shade: by where it grows, some fresher and yellower, some deeper.
-        vBlade.x = fract( sin( dot( at, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-        vBlade.z = sin( at.x * 0.9 + 1.3 ) * sin( at.y * 0.7 - 0.4 );
+        // Rolling diagonal wind-wave fronts sweeping smoothly across the entire meadow & hills
+        vec2 wDir = vec2( -0.841, 0.541 );
+        float warp = 0.62 * sin( wPos.x * 0.24 - wPos.y * 0.28 - uWind * 0.42 );
+        float w1 = sin( dot( wPos, wDir ) * 0.54 - uWind * 1.38 + warp );
+        float w2 = sin( dot( wPos, vec2( 0.46, 0.888 ) ) * 0.35 - uWind * 0.86 );
+        float wave = clamp( 0.5 + 0.36 * w1 + 0.16 * w2, 0.0, 1.0 );
+        // Spatially coherent breeze flutter (low enough spatial frequency that adjacent 1px blades sway together without strobing!)
+        float flutter = sin( uWind * 2.15 + wPos.x * 1.85 - wPos.y * 1.55 ) * 0.075;
+        // Mouse cursor breeze sweep: parting grass gently wherever the cursor glides!
+        vec2 ptrWorld = vec2( uGrassPointer.x * 3.6, -uGrassPointer.y * 2.4 + 0.6 );
+        vec2 fromPtr = wPos - ptrWorld;
+        float ptrDist = length( fromPtr );
+        float ptrPush = exp( -ptrDist * ptrDist * 0.38 ) * uGrassPtrActive * 0.14;
+        vec2 ptrDir = ptrDist > 0.01 ? fromPtr / ptrDist : vec2( 0.0, -1.0 );
+        float bend = hFrac * hFrac;
+        float push = ( 0.16 + 0.84 * wave * wave + flutter ) * 0.10;
+        // Project world wind + mouse breeze into instance local XZ without matrix inversion (fast & WebGL1/2-safe!)
+        vec3 wVec = vec3( wDir.x * push + ptrDir.x * ptrPush, 0.0, wDir.y * push + ptrDir.y * ptrPush );
+        float sx2 = max( dot( instanceMatrix[0].xyz, instanceMatrix[0].xyz ), 0.0001 );
+        float sz2 = max( dot( instanceMatrix[2].xyz, instanceMatrix[2].xyz ), 0.0001 );
+        transformed.x += ( dot( instanceMatrix[0].xyz, wVec ) / sx2 ) * bend;
+        transformed.z += ( dot( instanceMatrix[2].xyz, wVec ) / sz2 ) * bend;
+        // Arc-length preservation: blade bows smoothly downward as it leans into a gust
+        transformed.y -= ( abs( push ) + ptrPush ) * bend * 0.34;
+        vWave = wave;
+        // Precision-safe per-blade organic hue & sun-patch variation (no sin*43758 precision flicker)
+        vec3 hp = fract( vec3( at.xyx ) * 0.1031 );
+        hp += dot( hp, hp.yzx + 33.33 );
+        vBlade.x = fract( ( hp.x + hp.y ) * hp.z );
+        vBlade.z = sin( wPos.x * 0.52 + 1.3 ) * sin( wPos.y * 0.44 - 0.4 );
       #endif`);
-    shader.fragmentShader = `varying vec3 vBlade;\n${shader.fragmentShader}`.replace("#include <color_fragment>", `#include <color_fragment>
-      diffuseColor.rgb *= mix( vec3( 0.82, 0.86, 0.8 ), vec3( 1.12, 1.1, 0.86 ), vBlade.x ) * ( 0.92 + 0.12 * vBlade.z );
-      diffuseColor.rgb *= 0.72 + 0.4 * smoothstep( 0.0, 1.0, vBlade.y );`).replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+    shader.fragmentShader = `uniform float uPhoto;\nuniform float uNightGrass;\nvarying vec3 vBlade;\nvarying float vWave;\n${shader.fragmentShader}`.replace("#include <color_fragment>", `#include <color_fragment>
+      // Rich botanical hue variation + root ambient occlusion so blades melt naturally into the terrain
+      float rootAO = mix( 0.58, 1.08, smoothstep( 0.0, 0.42, vBlade.y ) );
+      diffuseColor.rgb *= mix( vec3( 0.80, 0.88, 0.78 ), vec3( 1.12, 1.10, 0.84 ), vBlade.x ) * ( 0.94 + 0.10 * vBlade.z ) * rootAO;`).replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
-        reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * pow( saturate( dot( -geometryViewDir, directionalLights[ 0 ].direction ) ), 3.0 ) * smoothstep( 0.3, 1.0, vBlade.y ) * 0.5;
+        {
+          float tip = smoothstep( 0.24, 1.0, vBlade.y );
+          float back = pow( clamp( dot( -geometryViewDir, directionalLights[ 0 ].direction ), 1e-4, 1.0 ), 2.4 );
+          vec3 chloro = mix( vec3( 0.50, 0.76, 0.24 ), vec3( 0.26, 0.62, 0.72 ), uNightGrass );
+          // Smooth rolling wind-wave sunlit glow across bent blade crests (softly bounded so tips never bloom-strobe)
+          float waveSheen = vWave * vWave * tip * ( 0.13 + 0.14 * uPhoto );
+          reflectedLight.directDiffuse += mix( diffuseColor.rgb, chloro, 0.26 + 0.26 * uPhoto ) * directionalLights[ 0 ].color * ( ( 0.1 + 0.9 * back ) * tip * ( 0.30 + uPhoto * 0.38 ) + waveSheen );
+          // Soft moonlit & nocturnal sky-bounce so grass in darkness stays lush velvety emerald instead of black triangles!
+          if ( uNightGrass > 0.01 ) {
+            reflectedLight.indirectDiffuse += mix( vec3( 0.035, 0.085, 0.065 ), vec3( 0.11, 0.21, 0.24 ), tip ) * uNightGrass * ( 0.65 + 0.35 * vWave );
+          }
+        }
       #endif`);
   };
-  material.customProgramCacheKey = () => "swaying-grass";
+  material.customProgramCacheKey = () => "swaying-grass-v3";
   return material;
 }
 
@@ -427,8 +722,8 @@ function swayingGrass(wind: { value: number }) {
  * blades they pass show the wind rolling across the field. The occlusion pass can't see the sway or the settling, so
  * the blades it draws are kept out of it (noAO).
  */
-export function fieldGrass(wind: { value: number }) {
-  const material = swayingGrass(wind), sway = material.onBeforeCompile;
+export function fieldGrass(wind: { value: number }, photoBoost?: { value: number }, nightMode?: { value: number }) {
+  const material = swayingGrass(wind, photoBoost, nightMode), sway = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     sway.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader.replace("void main() {", "varying float vGust;\nvoid main() {")
@@ -578,14 +873,23 @@ function clearSpots(candidates: THREE.Vector3[], taken: Disc[], count: number, c
 export function flower(kit: Kit, kind: FlowerKind, tone: Tone, variant: number, form?: FlowerForm) {
   const group = new THREE.Group(), shape = new THREE.Group();
   group.userData.kind = kind;
+  if (form === "dandelion") group.userData.isDandelion = true;
   // A flowering branch (cherry blossom, jasmine…) is itself stem: its stem runs straight on into it, with no flower base.
   group.userData.branching = form === "blossom" || form === "twig";
   if (form) shape.scale.setScalar(formScale[form]);
-  const special = (variant === HERO_ROSE && (kind === "rose" || kind === "peony") && !form) || (variant === FLOATING_BLOSSOMS && (form === "twig" || form === "blossom"));
-  const shown = special ? variant : Math.max(0, Math.min(headVariants[kind] - 1, variant));
+  const special = (variant === HERO_ROSE && (kind === "rose" || kind === "peony" || kind === "lily") && !form) || (variant === FLOATING_BLOSSOMS && (form === "twig" || form === "blossom"));
+  const shown = form === "dandelion" ? (variant % 3 + 3) % 3 : special ? variant : Math.max(0, Math.min(headVariants[kind] - 1, variant));
+  const dand = form === "dandelion" ? kit.dandelion(tone) : null;
   for (const { part, geometry } of kit.head(kind, shown, form)) {
-    const mesh = new THREE.Mesh(geometry, part === "petal" ? kit.petal(tone) : kit.part(part));
-    mesh.castShadow = true; mesh.receiveShadow = part === "petal";
+    const mat = part === "pappusRays" ? dand!.rays : part === "pappus" ? dand!.pappus : part === "petal" ? kit.petal(tone) : kit.part(part);
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.userData.headPart = part;
+    if (part === "pappus") {
+      mesh.castShadow = false; mesh.receiveShadow = false;
+      mesh.userData.noAO = true; mesh.userData.quietInk = true; mesh.renderOrder = 1;
+    } else {
+      mesh.castShadow = true; mesh.receiveShadow = part === "petal" || part === "pappusRays";
+    }
     shape.add(mesh);
   }
   group.add(shape);
@@ -603,7 +907,7 @@ export function picker(spec: FlowerSpec) {
 }
 
 /** The leaf a flower grows up its own stem, and how big: daisy-like flowers get a toothed leaf of their own. */
-function stemLeaf(kit: Kit, kind: FlowerKind) {
+export function stemLeaf(kit: Kit, kind: FlowerKind) {
   if (kind === "daisy" || kind === "peony") return { leaf: kit.geometry("leaf:toothed", () => toothedLeafGeometry()), size: 1.1, strap: false };
   const strap = kind === "tulip" || kind === "lily" || kind === "lotus";
   return { leaf: leafFor(kit, kind), size: strap ? 0.62 : kind === "sunflower" ? 0.85 : 0.72, strap };
@@ -619,7 +923,7 @@ export function leafFor(kit: Kit, kind: FlowerKind) {
  * A tube along a curve whose radius runs from r0 at its start to r1 at its end, as every real stem and branch narrows
  * toward its tip. Built as a unit tube and then sized ring by ring, so its texture still runs along it.
  */
-function taperedTube(curve: THREE.Curve<THREE.Vector3>, segments: number, r0: number, r1: number, radial = 8) {
+export function taperedTube(curve: THREE.Curve<THREE.Vector3>, segments: number, r0: number, r1: number, radial = 8) {
   const geometry = new THREE.TubeGeometry(curve, segments, 1, radial, false), pos = geometry.attributes.position;
   const ring = new THREE.Vector3(), point = new THREE.Vector3();
   for (let i = 0; i <= segments; i++) {
@@ -633,6 +937,62 @@ function taperedTube(curve: THREE.Curve<THREE.Vector3>, segments: number, r0: nu
   }
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/**
+ * A sculpted living botanical branch tube: smoothly tapers from r0 to r1 with subtle fibrous cane undulation and
+ * natural swollen leaf-node collars right where foliage emerges along `nodeTs`.
+ */
+function organicBranchTube(
+  curve: THREE.Curve<THREE.Vector3>,
+  segments: number,
+  r0: number,
+  r1: number,
+  radial = 12,
+  nodeTs: readonly number[] = [],
+  organic = true,
+) {
+  const geometry = new THREE.TubeGeometry(curve, segments, 1, radial, false);
+  const pos = geometry.attributes.position;
+  const ring = new THREE.Vector3(), point = new THREE.Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    curve.getPointAt(t, ring);
+    let nodeSwell = 0;
+    for (const nt of nodeTs) {
+      const d = (t - nt) / 0.022;
+      nodeSwell += 0.22 * Math.exp(-d * d);
+    }
+    const baseR = THREE.MathUtils.lerp(r0, r1, t) * (1 + nodeSwell);
+    for (let j = 0; j <= radial; j++) {
+      const angle = (j / radial) * Math.PI * 2;
+      const rib = organic ? (1 + 0.032 * Math.sin(t * 29 + angle * 3) + 0.022 * Math.cos(t * 53 - angle * 2)) : 1;
+      const k = i * (radial + 1) + j;
+      point.fromBufferAttribute(pos, k).sub(ring).multiplyScalar(baseR * rib).add(ring);
+      pos.setXYZ(k, point.x, point.y, point.z);
+    }
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** A realistic recurved botanical rose prickle / thorn: flared oval base tapering into a gently hooked sharp point along +Y, hooking toward -Z. */
+function thornGeometry() {
+  const geo = new THREE.ConeGeometry(0.011, 0.056, 7, 6);
+  geo.translate(0, 0.028, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const v = THREE.MathUtils.clamp(y / 0.056, 0, 1);
+    // Elongate the base slightly lengthwise along the cane (Z) and hook the tip gracefully backward (-Z)
+    const zScale = 1.65 - 0.75 * v;
+    const xScale = 0.72 + 0.28 * v;
+    const hook = -0.026 * v * v;
+    pos.setXYZ(i, x * xScale, y, z * zScale + hook);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /** A stem along `points`, `radius` thick at its first point and `endRadius` at its last. */
@@ -649,7 +1009,7 @@ function stem(kit: Kit, points: THREE.Vector3[], radius = 0.02, endRadius = radi
  * stands and how it turns (the head itself, or a stand-in with the same position and rotation, in the stem's space).
  * Returns the stem's last points, from below the neck up into the head, and the receptacle to add beside the head.
  */
-function neckOf(kit: Kit, pose: { position: THREE.Vector3; quaternion: THREE.Quaternion; userData?: Record<string, unknown> }, radius: number, length = 0.16) {
+export function neckOf(kit: Kit, pose: { position: THREE.Vector3; quaternion: THREE.Quaternion; userData?: Record<string, unknown> }, radius: number, length = 0.16) {
   const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(pose.quaternion).normalize(), base = pose.position;
   const receptacle = new THREE.Mesh(kit.geometry("receptacle", () => {
     const g = new THREE.SphereGeometry(1, 14, 10).scale(1, 1.25, 1);
@@ -914,7 +1274,7 @@ export function studioWall(spec: FlowerSpec) {
  * A satin bow: two loops lying back, a knot and two tails, drawn facing +z at the origin. `long`: its tails trail down
  * well past the stems, swaying gently apart (the "long ribbon" a florist leaves to fall from a bridal bouquet).
  */
-export function satinBow(kit: Kit, satin: THREE.Material, long = false) {
+export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture = false) {
   const bow = new THREE.Group();
   for (const side of [-1, 1]) {
     // Each loop is drawn in the picture plane with its width running into depth, its far end turned toward the viewer
@@ -923,8 +1283,17 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false) {
       new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.1, 0.09, 0), new THREE.Vector3(side * 0.24, 0.14, 0),
       new THREE.Vector3(side * 0.33, 0.08, 0), new THREE.Vector3(side * 0.31, -0.02, 0), new THREE.Vector3(side * 0.17, -0.035, 0),
     ], true);
-    const loopMesh = new THREE.Mesh(ribbonGeometry(loop, 0.085, new THREE.Vector3(0, 0, 1)), satin);
+    const loopMesh = new THREE.Mesh(ribbonGeometry(loop, couture ? 0.095 : 0.085, new THREE.Vector3(0, 0, 1)), satin);
     loopMesh.rotation.set(0.15, -side * 0.4, -side * 0.18); bow.add(loopMesh);
+    if (couture) {
+      // Full second tier of French couture loops fanned gently wider & lower behind the primary silk loops.
+      const outerLoop = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.01, -0.015), new THREE.Vector3(side * 0.13, 0.05, -0.02), new THREE.Vector3(side * 0.31, 0.07, -0.025),
+        new THREE.Vector3(side * 0.42, -0.01, -0.02), new THREE.Vector3(side * 0.36, -0.10, -0.015), new THREE.Vector3(side * 0.18, -0.08, -0.01),
+      ], true);
+      const outerMesh = new THREE.Mesh(ribbonGeometry(outerLoop, 0.102, new THREE.Vector3(0, 0, 1)), satin);
+      outerMesh.rotation.set(0.18, -side * 0.48, -side * 0.12); bow.add(outerMesh);
+    }
     const tail = new THREE.CatmullRomCurve3(long ? [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.06, -0.16, 0.045), new THREE.Vector3(side * 0.13, -0.42, 0.06),
       new THREE.Vector3(side * (side > 0 ? 0.1 : 0.12), -0.72, 0.075), new THREE.Vector3(side * (side > 0 ? 0.2 : 0.17), -1.0, 0.085),
@@ -932,10 +1301,10 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false) {
     ] : [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.05, -0.14, 0.04), new THREE.Vector3(side * 0.1, -0.29, 0.035), new THREE.Vector3(side * 0.16, -0.41, 0.05),
     ]);
-    bow.add(new THREE.Mesh(ribbonGeometry(tail, 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin));
+    bow.add(new THREE.Mesh(ribbonGeometry(tail, couture ? 0.095 : 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin));
   }
   const knot = new THREE.Mesh(kit.geometry("knot", () => new THREE.SphereGeometry(0.065, 20, 14)), satin);
-  knot.scale.set(0.85, 0.8, 0.6); bow.add(knot);
+  knot.scale.set(couture ? 0.98 : 0.85, couture ? 0.9 : 0.8, couture ? 0.72 : 0.6); bow.add(knot);
   bow.traverse(o => { o.castShadow = true; });
   return bow;
 }
@@ -1057,12 +1426,77 @@ export function bouquetPapers(spec: FlowerSpec, kit: Kit, tile: [number, number]
  *  · cone: a petite posy in a narrow paper cone cut on the slant, its stems bunched into the cone's tail.
  *  · gathered: paper wrapped all round and gathered in deep soft crumples just under the flowers, a skirt below the tie.
  */
+/** Luxury Korean waterproof matte Ouya wrapping paper with subtle woven cotton fiber & hairline champagne-gold rim. */
+function koreanGoldPaper(colorHex: string) {
+  const dark = new THREE.Color(colorHex).getHSL({ h: 0, s: 0, l: 0 }).l < 0.32;
+  const rnd = random(77);
+  const map = paint(512, (g, s) => {
+    g.fillStyle = colorHex;
+    g.fillRect(0, 0, s, s);
+    // Tactile matte florist paper grain & soft silk micro-fibers
+    for (let i = 0; i < 3600; i++) {
+      g.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${dark ? 0.028 : 0.045})` : `rgba(0,0,0,${dark ? 0.06 : 0.025})`;
+      g.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 5, 1 + rnd() * 2);
+    }
+    // Delicate brushed champagne-gold double-hairline florist trim along the curved top rim (v = 1 -> canvas y = 0)
+    // and upper side rims (fading cleanly above the gathered waist so it never clumps at the tie).
+    const goldMain = dark ? "#e5c578" : "#d6b05c";
+    const goldInner = dark ? "rgba(229,197,120,0.52)" : "rgba(202,163,82,0.48)";
+    g.fillStyle = goldMain;
+    g.fillRect(0, 0, s, 6);
+    g.fillStyle = goldInner;
+    g.fillRect(0, 11, s, 2);
+    const sideGrad = g.createLinearGradient(0, 0, 0, s * 0.72);
+    sideGrad.addColorStop(0, goldMain);
+    sideGrad.addColorStop(0.75, goldMain);
+    sideGrad.addColorStop(1, "rgba(214,176,92,0)");
+    g.fillStyle = sideGrad;
+    g.fillRect(0, 0, 6, s * 0.72);
+    g.fillRect(s - 6, 0, 6, s * 0.72);
+    const sideInner = g.createLinearGradient(0, 0, 0, s * 0.68);
+    sideInner.addColorStop(0, goldInner);
+    sideInner.addColorStop(0.75, goldInner);
+    sideInner.addColorStop(1, "rgba(214,176,92,0)");
+    g.fillStyle = sideInner;
+    g.fillRect(11, 11, 2, s * 0.68);
+    g.fillRect(s - 13, 11, 2, s * 0.68);
+  });
+  return new THREE.MeshPhysicalMaterial({
+    map, roughness: 0.78, metalness: 0.04,
+    sheen: dark ? 0.36 : 0.56, sheenColor: new THREE.Color(dark ? "#e8dcc4" : "#ffffff"), sheenRoughness: 0.55,
+    vertexColors: true, side: THREE.DoubleSide,
+  });
+}
+
+/** Luminous pearlescent ruffled inner Korean snow-tissue collar (hides bare green stems with soft silky folds). */
+function pearlescentTissue(tintHex: string) {
+  const rnd = random(93);
+  const map = paint(256, (g, s) => {
+    g.fillStyle = tintHex;
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1800; i++) {
+      g.fillStyle = rnd() > 0.45 ? "rgba(255,255,255,0.09)" : "rgba(180,165,155,0.035)";
+      g.fillRect(rnd() * s, rnd() * s, 2 + rnd() * 9, 1);
+    }
+    // Soft pearl highlight along the top ruffled rim
+    const topGlow = g.createLinearGradient(0, 0, 0, 26);
+    topGlow.addColorStop(0, "rgba(255,255,255,0.52)");
+    topGlow.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = topGlow;
+    g.fillRect(0, 0, s, 26);
+  });
+  return new THREE.MeshPhysicalMaterial({
+    map, roughness: 0.64, sheen: 0.92, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.38,
+    vertexColors: true, side: THREE.DoubleSide,
+  });
+}
+
 type ShapeLook = {
   center: number; size: number; gather: number; stemSpread: number;
-  layers: { inner: boolean; open: number; r0: number; width: number; length: number; reflex: number; offset: number; count: number; rise: number; tip?: boolean; wave?: { amp: number; freq: number } }[];
+  layers: { inner: boolean; organza?: boolean; open: number; r0: number; width: number; length: number; reflex: number; offset: number; count: number; rise: number; tip?: boolean; wave?: { amp: number; freq: number } }[];
   sleeve?: { bottom: number; bottomY: number; folds: number };
 };
-const shapeLooks: Record<"flared" | "diamond" | "cone" | "gathered", ShapeLook> = {
+const shapeLooks: Record<"flared" | "diamond" | "cone" | "gathered" | "photo", ShapeLook> = {
   flared: {
     center: -0.86, size: 1, gather: 0.96, stemSpread: 0.16,
     layers: [
@@ -1070,6 +1504,18 @@ const shapeLooks: Record<"flared" | "diamond" | "cone" | "gathered", ShapeLook> 
       { inner: false, open: 0.72, r0: 0.11, width: 1.6, length: 1.98, reflex: 0.12, offset: 0, count: 7, rise: 0.26, tip: true },
     ],
     sleeve: { bottom: 0.21, bottomY: -2.24, folds: 0.012 },
+  },
+  // Luxury 3-tier Korean couture photo-bouquet wrap: mirror-symmetric, softly scalloped billowing sheets (zero spiky
+  // triangles!) with a ruffled pearlescent inner tissue collar that hugs the roses & conceals stems, a plush tonal
+  // middle liner, and a gold-trimmed outer wrap cradling the photo fan cleanly in 360°.
+  photo: {
+    center: -0.72, size: 1.04, gather: 0.91, stemSpread: 0.14,
+    layers: [
+      { inner: true, organza: true, open: 0.54, r0: 0.08, width: 1.52, length: 1.84, reflex: 0.05, offset: Math.PI / 8, count: 8, rise: 0.20, wave: { amp: 0.042, freq: 11 } },
+      { inner: true, open: 0.57, r0: 0.125, width: 1.94, length: 2.66, reflex: 0.08, offset: 0, count: 7, rise: 0.76, wave: { amp: 0.034, freq: 7 } },
+      { inner: false, open: 0.60, r0: 0.17, width: 2.24, length: 2.98, reflex: 0.12, offset: Math.PI / 7, count: 7, rise: 0.84, wave: { amp: 0.040, freq: 6 } },
+    ],
+    sleeve: { bottom: 0.30, bottomY: -2.26, folds: 0.024 },
   },
   diamond: {
     center: -0.74, size: 0.95, gather: 0.92, stemSpread: 0.14,
@@ -1111,7 +1557,9 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
   const shape = spec.setting === "bouquet" && !backRise ? spec.wrapShape : undefined;
   // Laid down, it's a slim bouquet on its side: its paper close round the stems, the flowers opening out past it.
   const lying = shape === "lying", slim = shape === "slim" || lying;
-  const look = shape && shape !== "slim" && shape !== "lying" ? shapeLooks[shape] : undefined;
+  const look = backRise >= 1.2
+    ? shapeLooks.photo
+    : shape && shape !== "slim" && shape !== "lying" ? shapeLooks[shape] : undefined;
   const studio = spec.studio && spec.setting === "bouquet" && !backRise ? studioWall(spec) : undefined;
   // (A slim bouquet's flowers stand higher on longer stems, rising out of its tall paper.)
   const center = new THREE.Vector3(0, look ? look.center : slim ? -0.56 : -0.82, 0), tie = new THREE.Vector3(0, TIE_Y, 0);
@@ -1280,27 +1728,63 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
   const outerLook = look?.layers.find(l => !l.inner);
   const sheetSize: [number, number] = outerLook ? [outerLook.width * (0.55 + 0.45 * fullness), outerLook.length * (0.82 + 0.18 * fullness)]
     : [1.38 * (0.55 + 0.45 * gather) * form.width, 1.78 * (0.82 + 0.18 * gather) * form.length];
-  const { inner, outer, satin } = bouquetPapers(spec, kit, sheetSize);
+  const { inner: baseInner, outer: baseOuter, satin } = bouquetPapers(spec, kit, sheetSize);
+  const isPhotoLook = look === shapeLooks.photo;
+  const isFilm = spec.pattern === "frosted" || spec.pattern === "clear";
+  // For solid-colored Korean photo bouquets, dress the outer billowing wrap in hairline gold-rimmed matte Ouya paper
+  // and enable sculptural waist AO vertex shading across all sheets; preserve printed patterns & translucent films as requested.
+  let inner = baseInner, outer = baseOuter, organzaMat = baseInner;
+  if (isPhotoLook) {
+    if (!spec.pattern) {
+      const theme = themeColor(spec);
+      const allWhite = !spec.wrap && !theme && spec.flowers.every((f, i) => colorFor(spec, f.kind, i, f) === "white");
+      const outerHex = spec.wrap ? spec.wrap.hex : allWhite ? "#bccab0" : "#f5efe5";
+      const darkOuter = new THREE.Color(outerHex).getHSL({ h: 0, s: 0, l: 0 }).l < 0.28;
+      // Dark luxury wraps (black, obsidian, deep navy) line in rich velvet-charcoal + warm champagne ruffled tissue
+      // rather than flat mid-grey; light/pastel wraps line in soft floral-tinted cotton matte + pearl tissue.
+      const innerHex = spec.wrap
+        ? (darkOuter ? mix(spec.wrap.hex, "#352e38", 0.42) : mix(spec.wrap.hex, "#ffffff", 0.34))
+        : allWhite ? "#e4ead9" : theme ? mix(toneFor(theme, "true", "rose").body, "#ffffff", 0.78) : "#f6e8ec";
+      const organzaHex = spec.wrap
+        ? (darkOuter ? "#f6efe2" : mix(spec.wrap.hex, "#ffffff", 0.78))
+        : "#fdf9f3";
+      const baseMap = (baseInner as THREE.MeshPhysicalMaterial).map ?? null;
+      if (!kit.owns(baseInner)) baseInner.dispose();
+      outer = koreanGoldPaper(outerHex);
+      inner = new THREE.MeshPhysicalMaterial({
+        color: innerHex, map: baseMap,
+        roughness: darkOuter ? 0.82 : 0.84, sheen: darkOuter ? 0.34 : 0.58, sheenColor: new THREE.Color(darkOuter ? "#d9cbb4" : "#ffffff"),
+        vertexColors: true, side: THREE.DoubleSide,
+      });
+      organzaMat = pearlescentTissue(organzaHex);
+    } else if (!isFilm) {
+      organzaMat = pearlescentTissue("#fdf9f3");
+    }
+  }
   const sheets: THREE.Mesh[] = [];
   // A florist shape: every sheet of each ring laid on its ring's one cone, each over the last (as the laid-down bouquet's).
   if (look) for (const layer of look.layers) {
     const grow = 0.82 + 0.18 * fullness, longest = layer.length * grow * (1 + layer.rise * 0.5);
     const lay: WrapLayer = { r0: layer.r0, open: layer.open * grow, reflex: layer.reflex, ref: longest, inner: layer.inner, wave: layer.wave };
+    const mat = layer.organza ? organzaMat : layer.inner ? inner : outer;
     for (let i = 0; i < layer.count; i++) {
       const angle = (i / layer.count) * Math.PI * 2 + layer.offset, back = (1 - Math.cos(angle)) / 2;
       const sheet = paperSheet(lay, {
         angle, order: i, tip: layer.tip,
         width: layer.width * (0.55 + 0.45 * fullness), length: layer.length * grow * (1 + layer.rise * (back - 0.5)),
       });
-      const mesh = new THREE.Mesh(sheet, layer.inner ? inner : outer);
-      mesh.userData.wrapSheet = true; mesh.userData.wrapOrder = (layer.inner ? 0 : 7) + i;
-      mesh.castShadow = true; group.add(mesh); sheets.push(mesh);
+      const mesh = new THREE.Mesh(sheet, mat);
+      mesh.userData.wrapSheet = true;
+      mesh.userData.wrapBack = Math.cos(angle) < 0.12;
+      mesh.userData.wrapOrder = (layer.organza ? 0 : layer.inner ? 8 : 16) + i;
+      mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
     }
   }
   // Its sleeve over the stems: a florist shape's own, or asked for.
   const sleeveLook = look?.sleeve ?? (spec.sleeve && !lying ? { bottom: 0.2, bottomY: -2.22, folds: 0.01 } : undefined);
   if (sleeveLook) {
-    const mesh = new THREE.Mesh(stemSleeve({ top: 0.112, ...sleeveLook, tile: sheetSize }), outer);
+    // Use solid baseOuter on the stem sleeve so gold sheet-rim stripes don't appear horizontally on the skirt
+    const mesh = new THREE.Mesh(stemSleeve({ top: 0.112, ...sleeveLook, tile: sheetSize }), isPhotoLook && !spec.pattern ? baseOuter : outer);
     mesh.userData.wrapSheet = true; mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
   }
   if (!look) for (const layer of layers) {
@@ -1330,7 +1814,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
     }
   }
 
-  const base = Math.min(tieOff(group, spec, kit, satin), sleeveLook ? sleeveLook.bottomY : 0);
+  const base = Math.min(tieOff(group, spec, kit, satin, isPhotoLook), sleeveLook ? sleeveLook.bottomY : 0);
   // In the studio it stands upright on the floor; on the stand it floats, leaning toward the viewer.
   const lean = studio || spec.surface || spec.popup ? 0.1 : 0.3;
 
@@ -1346,7 +1830,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
   if (lying) {
     const laid = laidDown(group, blooms, accent!, studio);
     // Each place has its own view of it: low over the sand so the sea shows behind, from above on a table or the bed.
-    const pitch: Record<Surface, number> = { table: 0.82, marble: 0.72, bed: 0.82, window: 0.42, picnic: 0.66, beach: 0.36, bench: 0.6 };
+    const pitch: Record<Surface, number> = { table: 0.82, marble: 0.72, bed: 0.82, window: 0.42, picnic: 0.66, beach: 0.22, bench: 0.6 };
     return spec.surface ? { ...laid, pedestal: false, surface: spec.surface, pitch: pitch[spec.surface] } : laid;
   }
   group.rotation.x = lean;
@@ -1355,7 +1839,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
     // Standing on the floor on what reaches lowest (its sleeve, its stems, or its ribbon's tails), with room on the
     // floor round its foot for a frog or two, clear of WALL-E and EVE where they stand in front.
     group.updateMatrixWorld(true);
-    const low = new THREE.Box3().setFromObject(group).min.y, stand = new THREE.Group();
+    const low = exactBoundsY(group).minY, stand = new THREE.Group();
     stand.add(group);
     const pair = spec.creatures.filter(c => c.kind === "robot").length > 1;
     const spots = clearSpots([[0.8, 0.42], [-0.84, 0.36], [1.08, -0.12], [-1.12, -0.06], [0.62, 0.8], [-0.66, 0.84]].map(([x, z]) => new THREE.Vector3(x, low, z)),
@@ -1371,7 +1855,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
  * along the wrap, a knot and two tails (long, trailing ones when asked); or twine, wound round three times and tied in a
  * little bow. Returns the bouquet's lowest point: long tails fall below the stems' ends, and it floats that much higher.
  */
-function tieOff(group: THREE.Group, spec: FlowerSpec, kit: Kit, satin: THREE.Material) {
+function tieOff(group: THREE.Group, spec: FlowerSpec, kit: Kit, satin: THREE.Material, couture = false) {
   if (spec.tie === "twine") {
     const knot = twineTie(kit, kit.twineOf(spec.ribbon?.hex ?? JUTE), BAND);
     knot.position.y = TIE_Y + 0.01; group.add(knot);
@@ -1380,10 +1864,42 @@ function tieOff(group: THREE.Group, spec: FlowerSpec, kit: Kit, satin: THREE.Mat
   const band = new THREE.Mesh(kit.geometry("ribbon:band", () => new THREE.CylinderGeometry(BAND.top, BAND.bottom, BAND.height, 64, 1, true)), satin);
   band.position.y = TIE_Y + 0.01; group.add(band);
   const long = spec.tie === "long";
-  const bow = satinBow(kit, satin, long);
-  bow.position.set(0, TIE_Y + 0.01, BAND.top + 0.03); bow.scale.setScalar(1.15);
+  const bow = satinBow(kit, satin, long, couture);
+  bow.position.set(0, TIE_Y + 0.01, BAND.top + 0.03); bow.scale.setScalar(couture ? 1.24 : 1.15);
   group.add(bow);
-  return long ? Math.min(-2.15, TIE_Y + 0.01 - 1.22 * 1.15 - 0.04) : -2.15;
+  return long ? Math.min(-2.15, TIE_Y + 0.01 - 1.22 * (couture ? 1.24 : 1.15) - 0.04) : -2.15;
+}
+
+/** Exact vertex-space vertical bounds (avoids inflated rotated AABB corners from Box3.setFromObject that make bouquets float). */
+function exactBoundsY(root: THREE.Object3D): { minY: number; maxY: number } {
+  let minY = Infinity, maxY = -Infinity;
+  const v = new THREE.Vector3(), instMat = new THREE.Matrix4();
+  root.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const p = o.geometry.attributes.position;
+    if (!p) return;
+    if (o instanceof THREE.InstancedMesh) {
+      const step = Math.max(1, Math.floor(o.count / 120));
+      for (let i = 0; i < o.count; i += step) {
+        o.getMatrixAt(i, instMat);
+        v.set(0, 0, 0).applyMatrix4(instMat).applyMatrix4(o.matrixWorld);
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+      }
+      return;
+    }
+    const step = Math.max(1, Math.floor(p.count / 240));
+    for (let i = 0; i < p.count; i += step) {
+      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+  });
+  if (!Number.isFinite(minY)) {
+    const b = new THREE.Box3().setFromObject(root);
+    return { minY: b.min.y, maxY: b.max.y };
+  }
+  return { minY, maxY };
 }
 
 /**
@@ -1421,7 +1937,7 @@ function laidDown(bouquetGroup: THREE.Group, blooms: THREE.Object3D[], accent: T
   lift.scale.setScalar(scale);
   lift.position.set(-mid.x * scale, 0, -mid.z * scale);
   group.updateMatrixWorld(true);
-  const settled = new THREE.Box3().setFromObject(group);
+  const { minY, maxY } = exactBoundsY(group);
   // Room on the stand beside it (for a frog, say): spots round its edge, clear of the paper, flowers and stems.
   const footprint: THREE.Vector2[] = [];
   group.traverse(o => {
@@ -1433,12 +1949,12 @@ function laidDown(bouquetGroup: THREE.Group, blooms: THREE.Object3D[], accent: T
   for (let k = 0; k < 24 && spots.length < 3; k++) {
     const a = Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26, at = new THREE.Vector2(Math.cos(a) * 1.02, Math.sin(a) * 1.02);
     if (footprint.some(p => p.distanceTo(at) < 0.3) || spots.some(s => Math.hypot(s.x - at.x, s.z - at.y) < 0.4)) continue;
-    spots.push(new THREE.Vector3(at.x, settled.min.y, at.y));
+    spots.push(new THREE.Vector3(at.x, minY, at.y));
   }
   return {
-    group, base: settled.min.y, floats: false, pedestal: !studio, pitch: 0.95, ...(studio ? { studio } : {}),
+    group, base: minY, floats: false, pedestal: !studio, pitch: 0.95, ...(studio ? { studio } : {}),
     view: { above: 0.3, distance: 4.6, elevation: 1.2, radius: 1.12 }, blooms, accent, spots,
-    top: new THREE.Vector3(0, settled.max.y, 0),
+    top: new THREE.Vector3(0, maxY, 0),
   };
 }
 
@@ -1730,17 +2246,54 @@ function grassIsland(spec: FlowerSpec, kit: Kit, top: number, dense: boolean) {
   };
 }
 
-/** One tapered blade of grass, dark at the root and sunlit at the tip, bent a little at the top. */
+/**
+ * Sculpted 3D V-cambered lancet grass blade with curved outward-angled normals (Ghost of Tsushima / SimonDev technique):
+ * - 3 vertices wide (left edge, raised central midrib, right edge) tapering along a graceful parabolic arch to a crisp apex.
+ * - Curved normals (±34° sideways + upward lift) catch warm sunlight and specular wind-wave sheen from ANY camera angle!
+ */
 export function meadowBlade() {
-  const g = new THREE.PlaneGeometry(0.035, 0.24, 1, 5).translate(0, 0.12, 0), p = g.attributes.position, colors: number[] = [];
-  const base = new THREE.Color("#2f5226"), tip = new THREE.Color("#9cc46a"), c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const h = p.getY(i) / 0.24;
-    p.setX(i, p.getX(i) * (1 - h * 0.85)); p.setZ(i, h * h * 0.06);
-    c.copy(base).lerp(tip, h); colors.push(c.r, c.g, c.b);
+  const segs = 4, H = 0.28, W = 0.044;
+  const pos: number[] = [], norm: number[] = [], colors: number[] = [], idx: number[] = [];
+  const rootC = new THREE.Color("#223e1b"), midC = new THREE.Color("#4d7c32"), tipC = new THREE.Color("#9ec662"), c = new THREE.Color();
+  const n = new THREE.Vector3();
+
+  for (let j = 0; j < segs; j++) {
+    const h = j / segs;
+    const halfW = W * 0.5 * Math.pow(1 - h, 0.72);
+    const y = h * H;
+    const leanZ = h * h * 0.052;
+    const camber = 0.0075 * (1 - h * 0.75);
+    c.copy(h < 0.48 ? rootC.clone().lerp(midC, h / 0.48) : midC.clone().lerp(tipC, (h - 0.48) / 0.52));
+    // Left edge, raised center midrib, right edge
+    for (const side of [-1, 0, 1]) {
+      pos.push(side * halfW, y, leanZ + (side === 0 ? camber : 0));
+      n.set(side * 0.56, 0.36 + h * 0.24, 0.74).normalize();
+      norm.push(n.x, n.y, n.z);
+      colors.push(c.r, c.g, c.b);
+    }
   }
+  // Sharp tapered apex tip
+  const tipIdx = segs * 3;
+  pos.push(0, H, 0.056);
+  n.set(0, 0.62, 0.78).normalize();
+  norm.push(n.x, n.y, n.z);
+  colors.push(tipC.r, tipC.g, tipC.b);
+
+  for (let j = 0; j < segs - 1; j++) {
+    const r0 = j * 3, r1 = (j + 1) * 3;
+    // Left half quad
+    idx.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
+    // Right half quad
+    idx.push(r0 + 1, r0 + 2, r1 + 1, r0 + 2, r1 + 2, r1 + 1);
+  }
+  const topRow = (segs - 1) * 3;
+  idx.push(topRow, topRow + 1, tipIdx, topRow + 1, topRow + 2, tipIdx);
+
+  const g = new THREE.BufferGeometry();
+  g.setIndex(idx);
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  g.computeVertexNormals();
   return g;
 }
 
@@ -1921,6 +2474,403 @@ function pond(spec: FlowerSpec, kit: Kit, hero: boolean): Arrangement {
   };
 }
 
+/**
+ * Bespoke single dandelion scene rooted in a continuous lush emerald meadow (no floating dirt clod):
+ *  - Calm sunset/sunrise/day (Photo 2): centered radiant 146-seed backlit blowball over lush tall foreground grass.
+ *  - Wind-blown day/sunset (Photo 3): gently leaning right with half-blown crown + sweeping stream of seeds detaching off the head!
+ *  - Night / moonlight (distinct nocturnal architecture): sculpted asymmetric mossy knoll, taller arching scape curving toward
+ *    the moon & stars, companion bare/mini stems tucked at the base, low heroic angle, and an ascending silver-violet wish stream!
+ */
+function singleDandelion(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
+  const group = new THREE.Group(), rnd = random(spec.seed + 17);
+  const { kind, tone, form } = picker(spec)(0);
+  const night = spec.sky === "night";
+  const snowy = spec.weather.includes("snow");
+  const blowing = night || spec.effects.includes("seeds");
+
+  // Smooth seamless meadow bed (skipped in snow so the dandelion stands directly in crisp winter snowdrifts!)
+  const R = 1.9;
+  const knollX = night && !snowy ? 0.36 : 0;
+  const knollRise = night && !snowy ? 0.22 : 0;
+  const heightAt = (x: number, z: number) => {
+    if (!knollRise) return 0;
+    const dx = x - knollX, dz = z - -0.06;
+    const r2 = (dx * dx + dz * dz) / (R * R);
+    return knollRise * Math.pow(Math.max(0, 1 - r2), 1.85);
+  };
+  if (!snowy) {
+    const groundGeo = new THREE.CircleGeometry(R, 48, 0, Math.PI * 2).rotateX(-Math.PI / 2);
+    const gp = groundGeo.attributes.position;
+    for (let i = 0; i < gp.count; i++) gp.setY(i, heightAt(gp.getX(i), gp.getZ(i)));
+    groundGeo.computeVertexNormals();
+    const ground = new THREE.Mesh(groundGeo, kit.ground);
+    if (!knollRise) ground.position.y = -0.045;
+    ground.receiveShadow = true;
+    ground.userData.noFrame = true;
+    group.add(ground);
+
+    // Softly feathered foreground hero grass blending seamlessly into openField's 46,000 rolling blades (zero circular island!)
+    const blade = kit.geometry("meadow:blade", meadowBlade);
+    const bladeCount = dense ? 1500 : 750;
+    const grass = new THREE.InstancedMesh(blade, kit.blade, bladeCount);
+    grass.userData.noFrame = true;
+    grass.userData.noAO = true;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+    const gTint = new THREE.Color();
+    for (let i = 0; i < bladeCount; i++) {
+      const a = rnd() * Math.PI * 2, frac = Math.pow(rnd(), 0.72), d = frac * 2.4;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      at.set(x, heightAt(x, z) - 0.012, z);
+      const leanWind = blowing ? -0.1 : 0;
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.34, rnd() * Math.PI * 2, leanWind + (rnd() - 0.5) * 0.32));
+      const frontBoost = z > 0.25 ? 1.16 : 1.0;
+      const h = (0.68 + rnd() * 0.88) * frontBoost * (1 - 0.24 * frac);
+      sc.set(0.84 + rnd() * 0.26, h, 0.84 + rnd() * 0.26);
+      grass.setMatrixAt(i, m.compose(at, q, sc));
+      const shade = 0.78 + rnd() * 0.34;
+      grass.setColorAt(i, gTint.setRGB(shade * 0.96, shade, shade * 0.9));
+    }
+    group.add(grass);
+  }
+
+  // Hero dandelion stem & head placement — cinematic rule-of-thirds composition with low-angle backlit sky runway!
+  const rootX = night ? 0.44 : blowing ? 0.36 : 0;
+  const rootZ = night ? -0.06 : 0.02;
+  const rootY = heightAt(rootX, rootZ);
+  const headX = night ? 0.28 : blowing ? 0.24 : 0.01;
+  const headY = rootY + (night ? 1.50 : blowing ? 1.46 : 1.40);
+  const headZ = rootZ + (night ? 0.05 : 0.02);
+
+  // Pivot stem + head together from the ground root so the entire dandelion bows naturally into each real wind gust!
+  const stemPivot = new THREE.Group();
+  stemPivot.position.set(rootX, rootY, rootZ);
+  group.add(stemPivot);
+
+  const dandMats = blowing ? kit.dandelion(tone) : null;
+  const liveHead = blowing && dandMats
+    ? makeLiveSheddingDandelionHead({
+        coreMat: kit.part("dandelionCore"),
+        greenMat: kit.green,
+        raysMat: dandMats.rays,
+        pappusMat: dandMats.pappus,
+        direction: -1,
+        seed: spec.seed + 613,
+        sky: spec.sky,
+      })
+    : null;
+  const head = liveHead ? liveHead.object : flower(kit, kind, tone, 0, form);
+  const localHeadX = headX - rootX, localHeadY = headY - rootY, localHeadZ = headZ - rootZ;
+  head.position.set(localHeadX, localHeadY, localHeadZ);
+  const baseHeadRotZ = night ? 0.12 : blowing ? 0.09 : 0.03;
+  head.rotation.set(night ? 0.10 : 0.08, night ? -0.15 : 0, baseHeadRotZ);
+  head.scale.setScalar((night ? 1.08 : blowing ? 1.16 : 1.12) * headScale[kind]);
+  stemPivot.add(head);
+  head.updateMatrix();
+
+  const girth = 0.028 * stemWeight(kind, form);
+  const joint = neckOf(kit, head, girth, 0.22);
+  stemPivot.add(joint.receptacle);
+  const mid1 = night
+    ? new THREE.Vector3(0.06, 0.48, -0.02)
+    : blowing
+      ? new THREE.Vector3(0.03, 0.46, 0.01)
+      : new THREE.Vector3(-0.025, 0.46, -0.01);
+  const mid2 = night
+    ? new THREE.Vector3(-0.04, 1.00, 0.03)
+    : blowing
+      ? new THREE.Vector3(-0.05, 0.96, 0.02)
+      : new THREE.Vector3(0.02, 0.94, 0.015);
+  const stemCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, -0.02, 0), mid1, mid2, ...joint.points]);
+  const stemMesh = new THREE.Mesh(taperedTube(stemCurve, 44, girth * 1.18, girth * 0.72, 8), kit.stem);
+  stemMesh.castShadow = true;
+  stemPivot.add(stemMesh);
+
+  // Shared fleshy root collar wrapping the base of the stem so every basal leaf petiole visibly joins the stem!
+  const rootCrown = new THREE.Mesh(
+    kit.geometry("dandelion:crown:single", () => new THREE.CylinderGeometry(0.034, 0.044, 0.06, 12).translate(0, 0.022, 0)),
+    kit.stem,
+  );
+  rootCrown.position.set(rootX, rootY - 0.008, rootZ);
+  group.add(rootCrown);
+
+  // Lush 2-tier upright-arching basal rosette of true runcinate ("lion's tooth" / dent-de-lion) dandelion leaves
+  // anchored directly into the stem's root collar at (rootX, rootY, rootZ)!
+  const leaf = kit.geometry("leaf:dandelion", () => dandelionLeafGeometry());
+  const rosette = [
+    // Outer arching crown (6 broad jagged leaves springing directly from the stem collar)
+    { yaw: -1.42, pitch: -0.96, scale: 1.16, yOff: 0.0 },
+    { yaw: -0.52, pitch: -1.00, scale: 1.08, yOff: 0.0 },
+    { yaw: 0.44, pitch: -0.98, scale: 1.12, yOff: 0.0 },
+    { yaw: 1.48, pitch: -0.94, scale: 1.14, yOff: 0.0 },
+    { yaw: 2.42, pitch: -0.98, scale: 1.06, yOff: 0.0 },
+    { yaw: -2.44, pitch: -0.96, scale: 1.10, yOff: 0.0 },
+    // Inner upright-cupped leaves hugging the stem base cleanly
+    { yaw: -1.02, pitch: -0.54, scale: 0.96, yOff: 0.01 },
+    { yaw: 0.14, pitch: -0.50, scale: 0.92, yOff: 0.01 },
+    { yaw: 1.08, pitch: -0.56, scale: 0.95, yOff: 0.01 },
+    { yaw: 2.86, pitch: -0.52, scale: 0.90, yOff: 0.01 },
+  ];
+  for (const r of rosette) {
+    const mesh = new THREE.Mesh(leaf, kit.green);
+    mesh.position.set(rootX + Math.sin(r.yaw) * 0.014, rootY + r.yOff, rootZ + Math.cos(r.yaw) * 0.014);
+    mesh.rotation.set(r.pitch, r.yaw, 0, "YXZ");
+    mesh.scale.setScalar(r.scale);
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+
+  // Mark live shedding head so `gift-world.ts` does NOT spawn conflicting random grass-level seeds!
+  if (blowing) {
+    group.userData.liveSheddingDandelion = true;
+  }
+
+  return {
+    group, base: 0, floats: false, pedestal: false,
+    // Cinematic macro framing: intimate distance + gentle upward low-angle gaze (-3.2 deg) + rule-of-thirds sky runway!
+    view: night
+      ? { above: 1.24, distance: 3.38, elevation: 0.04, radius: 0.92 }
+      : blowing
+        ? { above: 1.20, distance: 3.12, elevation: 0.04, radius: 0.86 }
+        : { above: 1.10, distance: 3.45, elevation: 0.08, radius: 0.92 },
+    pitch: blowing ? -0.055 : -0.02,
+    ...(blowing ? { frame: { top: headY + 0.54, minX: -0.92, maxX: 0.68, front: 0.32 } } : {}),
+    blooms: [head],
+    accent: tone,
+    spots: [new THREE.Vector3(-0.75, heightAt(-0.75, 0.65), 0.65)],
+    top: new THREE.Vector3(headX, headY + 0.36, headZ),
+    stage: new THREE.Vector3(-0.65, heightAt(-0.65, 0.72), 0.72),
+    animate(t) {
+      kit.wind.value = t;
+      const gust = liveHead ? liveHead.gustAt(t) : 0.25;
+      // Stem & head bow together into the incoming wind gust (leftward = +Z rotation), then rebound smoothly in the lull!
+      stemPivot.rotation.z = blowing ? (0.025 + gust * 0.075 + Math.sin(t * 1.45) * (0.012 + 0.016 * gust)) : Math.sin(t * 1.15) * 0.022;
+      head.rotation.z = baseHeadRotZ + (blowing ? gust * 0.045 + Math.sin(t * 1.9 + 0.4) * 0.018 : Math.sin(t * 1.25) * 0.025);
+      liveHead?.update(t);
+    },
+  };
+}
+
+/**
+ * Authentic wild dandelion clump / group ("a group of dandelions", "a clump of dandelions"):
+ * one lush upright-arching basal rosette of deeply lobed dent-de-lion leaves crowned by staggered
+ * snowy-white fluffy blowballs (one actively shedding seeds in the breeze), golden-yellow dandelion
+ * blooms, and closed upright green buds rising organically together from the same root crown!
+ */
+function dandelionClump(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
+  const group = new THREE.Group(), rnd = random(spec.seed + 71);
+  const { kind, tone, form } = picker(spec)(0);
+  const night = spec.sky === "night";
+  const snowy = spec.weather.includes("snow");
+  const blowing = night || spec.effects.includes("seeds");
+  const whiteOnly = spec.colors.length === 1 && spec.colors[0] === "white";
+
+  // Seamless ground integration: openField already covers the entire rolling meadow (clear: 0) with 46,000 grass blades,
+  // so we NEVER add a circular ground disc or wide R=2.3 grass ring that creates an artificial circular seam!
+  // Only tuck a delicate, natural irregular tuft of short blades right around the root crown in non-snow meadows.
+  if (!snowy) {
+    const blade = kit.geometry("meadow:blade", meadowBlade);
+    const bladeCount = dense ? 140 : 80;
+    const grass = new THREE.InstancedMesh(blade, kit.blade, bladeCount);
+    grass.userData.noFrame = true;
+    grass.userData.noAO = true;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+    const gTint = new THREE.Color();
+    for (let i = 0; i < bladeCount; i++) {
+      const a = rnd() * Math.PI * 2, frac = Math.pow(rnd(), 0.55), d = 0.08 + frac * 0.68;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      at.set(x, -0.014, z);
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.36, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.34));
+      const h = (0.48 + rnd() * 0.58) * (1 - 0.42 * frac);
+      sc.set(0.76 + rnd() * 0.22, h, 0.76 + rnd() * 0.22);
+      grass.setMatrixAt(i, m.compose(at, q, sc));
+      const shade = 0.72 + rnd() * 0.26;
+      grass.setColorAt(i, gTint.setRGB(shade * 0.94, shade, shade * 0.88));
+    }
+    group.add(grass);
+  }
+
+  // 1. Unified central fleshy root crown at (0, 0, 0): EVERY single dandelion stem, yellow bloom stem,
+  //    bud stalk, and jagged dent-de-lion leaf petiole physically originates from this ONE shared plant crown!
+  const crownHub = new THREE.Mesh(
+    kit.geometry("dandelion:crown:clump", () => new THREE.CylinderGeometry(0.056, 0.072, 0.085, 14).translate(0, 0.032, 0)),
+    kit.stem,
+  );
+  crownHub.position.set(0, -0.012, 0);
+  crownHub.castShadow = true;
+  group.add(crownHub);
+
+  // 14-leaf upright-arching basal rosette of deeply lobed runcinate "lion's tooth" dandelion leaves
+  // emerging cleanly around the outer perimeter of the shared central root crown (zero detached leaves, zero stem piercing!)
+  const leafGeo = kit.geometry("leaf:dandelion", () => dandelionLeafGeometry(0.72, 0.24));
+  for (let i = 0; i < 14; i++) {
+    const inner = i >= 8;
+    const ringIdx = inner ? i - 8 : i;
+    const ringCount = inner ? 6 : 8;
+    const yaw = (ringIdx / ringCount) * Math.PI * 2 + (inner ? 0.36 : 0.06) + (rnd() - 0.5) * 0.18;
+    // Outer ring arches gracefully outward around the plant crown; inner ring cups upward cleanly around the rising stems
+    const pitch = inner ? (-0.64 - rnd() * 0.12) : (-0.98 - rnd() * 0.14);
+    const lMesh = new THREE.Mesh(leafGeo, kit.green);
+    const rOff = inner ? 0.034 : 0.044;
+    lMesh.position.set(Math.sin(yaw) * rOff, inner ? 0.008 : 0.0, Math.cos(yaw) * rOff);
+    lMesh.rotation.set(pitch, yaw, (rnd() - 0.5) * 0.10, "YXZ");
+    lMesh.scale.setScalar((inner ? 0.94 : 1.15) + (rnd() - 0.5) * 0.12);
+    lMesh.castShadow = true;
+    group.add(lMesh);
+  }
+
+  const girth = 0.025 * stemWeight(kind, form);
+  const blooms: THREE.Object3D[] = [];
+  const swayingStems: { pivot: THREE.Group; ph: number; amp: number }[] = [];
+  let liveHead: ReturnType<typeof makeLiveSheddingDandelionHead> | null = null;
+
+  // 2. Staggered snowy-white dandelion puffballs rising TOGETHER from the EXACT central root crown (r <= 0.026)!
+  //    Each stem rises steeply out of the inner crown first (clearing every outward-arching leaf!), then gracefully fans outward!
+  const puffSpecs = [
+    { rx: 0.0, rz: -0.012, hx: -0.02, hy: 1.54, hz: -0.05, sc: 1.08, live: blowing },
+    { rx: -0.024, rz: 0.008, hx: -0.52, hy: 1.22, hz: 0.08, sc: 0.96, live: false },
+    { rx: 0.024, rz: -0.010, hx: 0.46, hy: 1.28, hz: -0.10, sc: 0.92, live: false },
+    ...(whiteOnly ? [{ rx: 0.026, rz: 0.018, hx: 0.62, hy: 0.98, hz: 0.16, sc: 0.84, live: false }] : []),
+  ];
+  const dandMats = blowing ? kit.dandelion(tone) : null;
+  for (let i = 0; i < puffSpecs.length; i++) {
+    const ps = puffSpecs[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(ps.rx, 0, ps.rz);
+    group.add(pivot);
+
+    let head: THREE.Object3D;
+    if (ps.live && dandMats) {
+      liveHead = makeLiveSheddingDandelionHead({
+        coreMat: kit.part("dandelionCore"),
+        greenMat: kit.green,
+        raysMat: dandMats.rays,
+        pappusMat: dandMats.pappus,
+        direction: -1,
+        seed: spec.seed + 613,
+        sky: spec.sky,
+      });
+      head = liveHead.object;
+    } else {
+      head = flower(kit, kind, tone, i % 2 === 0 ? 0 : 2, form);
+    }
+    const lx = ps.hx - ps.rx, ly = ps.hy, lz = ps.hz - ps.rz;
+    head.position.set(lx, ly, lz);
+    head.rotation.set(0.08 + (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.6, -lx * 0.24);
+    head.scale.setScalar(ps.sc * headScale[kind]);
+    pivot.add(head);
+    head.updateMatrix();
+    blooms.push(head);
+
+    const joint = neckOf(kit, head, girth, 0.20);
+    pivot.add(joint.receptacle);
+    // Fountain-curve emergence: rise steeply inside the central rosette first, then sweep gracefully outward!
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.015, 0),
+      new THREE.Vector3(lx * 0.16, ly * 0.30, lz * 0.18),
+      new THREE.Vector3(lx * 0.62, ly * 0.68, lz * 0.64),
+      ...joint.points,
+    ]);
+    const stemMesh = new THREE.Mesh(taperedTube(curve, 28, girth * 1.12, girth * 0.70, 7), kit.stem);
+    stemMesh.castShadow = true;
+    pivot.add(stemMesh);
+    swayingStems.push({ pivot, ph: i * 1.7 + rnd(), amp: ps.live ? 0.045 : 0.032 });
+  }
+
+  // 3. Golden-yellow blooming dandelion flowers emerging from the EXACT SAME central root crown (r <= 0.030)!
+  if (!whiteOnly) {
+    const yellowGeo = kit.geometry("dandelion:yellow:florets", () => yellowDandelionHead(211).florets);
+    const yellowBractGeo = kit.geometry("dandelion:yellow:bracts", () => yellowDandelionHead(211).bracts);
+    const yellowMat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.52, side: THREE.DoubleSide, emissive: new THREE.Color("#ffb800"), emissiveIntensity: night ? 0.28 : 0.10 });
+    const yellowSpecs = [
+      { rx: 0.016, rz: 0.018, hx: 0.26, hy: 0.96, hz: 0.26, sc: 1.04, tiltX: 0.34, tiltZ: -0.22 },
+      { rx: -0.028, rz: 0.014, hx: -0.74, hy: 0.80, hz: 0.26, sc: 0.96, tiltX: 0.36, tiltZ: 0.44 },
+      { rx: 0.028, rz: 0.006, hx: 0.74, hy: 0.86, hz: 0.10, sc: 0.92, tiltX: 0.26, tiltZ: -0.40 },
+      { rx: -0.018, rz: 0.024, hx: -0.42, hy: 0.86, hz: 0.34, sc: 0.82, tiltX: 0.30, tiltZ: 0.28 },
+    ];
+    for (let i = 0; i < yellowSpecs.length; i++) {
+      const ys = yellowSpecs[i];
+      const pivot = new THREE.Group();
+      pivot.position.set(ys.rx, 0, ys.rz);
+      group.add(pivot);
+
+      const bloomGrp = new THREE.Group();
+      const bMesh = new THREE.Mesh(yellowBractGeo, kit.green);
+      const fMesh = new THREE.Mesh(yellowGeo, yellowMat);
+      bMesh.castShadow = fMesh.castShadow = true;
+      bloomGrp.add(bMesh, fMesh);
+      const lx = ys.hx - ys.rx, ly = ys.hy, lz = ys.hz - ys.rz;
+      bloomGrp.position.set(lx, ly, lz);
+      bloomGrp.rotation.set(ys.tiltX, rnd() * Math.PI * 2, ys.tiltZ);
+      bloomGrp.scale.setScalar(ys.sc);
+      pivot.add(bloomGrp);
+      blooms.push(bloomGrp);
+
+      // Rises cleanly out of the central crown before curving gracefully outward above the jagged leaves!
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.015, 0),
+        new THREE.Vector3(lx * 0.22, ly * 0.36, lz * 0.24),
+        new THREE.Vector3(lx * 0.66, ly * 0.72, lz * 0.68),
+        new THREE.Vector3(lx, ly + 0.02, lz),
+      ]);
+      const stemMesh = new THREE.Mesh(taperedTube(curve, 22, girth * 0.95, girth * 0.62, 6), kit.stem);
+      stemMesh.castShadow = true;
+      pivot.add(stemMesh);
+      swayingStems.push({ pivot, ph: i * 2.1 + 0.6, amp: 0.026 });
+    }
+  }
+
+  // 4. Slender teardrop green dandelion buds rising from the EXACT SAME central root crown cleanly above the leaves!
+  const budBractGeo = kit.geometry("dandelion:bud:bracts", () => dandelionBudGeometry(317).bracts);
+  const budTipGeo = kit.geometry("dandelion:bud:tip", () => dandelionBudGeometry(317).tip);
+  const budTipMat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.58, side: THREE.DoubleSide });
+  const budSpecs = [
+    { rx: -0.022, rz: 0.020, hx: -0.34, hy: 0.56, hz: 0.28 },
+    { rx: 0.022, rz: 0.018, hx: 0.36, hy: 0.58, hz: 0.24 },
+    { rx: 0.014, rz: -0.018, hx: 0.22, hy: 0.68, hz: -0.14 },
+  ];
+  for (const bs of budSpecs) {
+    const budGrp = new THREE.Group();
+    budGrp.add(new THREE.Mesh(budBractGeo, kit.green), new THREE.Mesh(budTipGeo, budTipMat));
+    budGrp.position.set(bs.hx, bs.hy, bs.hz);
+    const dx = bs.hx - bs.rx, dz = bs.hz - bs.rz;
+    budGrp.rotation.set(dz * 0.55, rnd() * Math.PI * 2, -dx * 0.55);
+    group.add(budGrp);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(bs.rx, -0.012, bs.rz),
+      new THREE.Vector3(bs.rx + dx * 0.24, bs.hy * 0.48, bs.rz + dz * 0.24),
+      new THREE.Vector3(bs.rx + dx * 0.72, bs.hy * 0.82, bs.rz + dz * 0.72),
+      new THREE.Vector3(bs.hx, bs.hy + 0.008, bs.hz),
+    ]);
+    const budStem = new THREE.Mesh(taperedTube(curve, 14, girth * 0.72, girth * 0.50, 5), kit.stem);
+    budStem.castShadow = true;
+    group.add(budStem);
+  }
+
+  if (blowing) group.userData.liveSheddingDandelion = true;
+
+  return {
+    group, base: 0, floats: false, pedestal: false,
+    // Intimate low-angle macro botanical framing: emphasizes the dandelion cluster as the clear hero (~55-65% frame height)
+    // while keeping the sweeping aurora borealis, moon, and distant horizon beautifully framed above!
+    view: { above: 1.02, distance: 3.55, elevation: 0.05, radius: 1.05 },
+    pitch: -0.052,
+    frame: { top: 2.12, minX: -0.94, maxX: 0.92, front: 0.42 },
+    blooms,
+    accent: tone,
+    spots: [new THREE.Vector3(-0.85, 0, 0.75)],
+    top: new THREE.Vector3(0, 1.65, 0),
+    animate: (t) => {
+      kit.wind.value = t;
+      liveHead?.update(t);
+      for (const s of swayingStems) {
+        s.pivot.rotation.z = Math.sin(t * 1.15 + s.ph) * s.amp;
+        s.pivot.rotation.x = Math.cos(t * 0.85 + s.ph) * s.amp * 0.65;
+      }
+    },
+    ...(night ? { glow: { strength: 0.44, radius: 0.52, threshold: 0.96 } } : {}),
+  };
+}
+
 /** One long-stemmed flower with its leaves (and a rose's thorns), standing from y = −1.95 to its head near y = 0.32. */
 export function singleStem(spec: FlowerSpec, kit: Kit): Arrangement {
   const group = new THREE.Group(), { kind, tone, form } = picker(spec)(0);
@@ -1929,8 +2879,19 @@ export function singleStem(spec: FlowerSpec, kit: Kit): Arrangement {
   // stem gets its own rose, open but holding its cup. Other kinds show their fullest bloom.
   // A peony itself opens to show its golden stamens; a ranunculus, staged as a peony, keeps its tight ball of petals.
   const hero = !form && (kind === "rose" || (kind === "peony" && spec.flowers[0]?.name[0] === "peony"));
-  const head = flower(kit, kind, tone, hero ? HERO_ROSE : headVariants[kind] - 1, form);
-  head.position.set(0, 0.32, 0.02); head.rotation.x = sunflower ? 1.15 : hero ? 0.5 : 0.32; head.scale.setScalar(1.05 * headScale[kind]);
+  const isDandelion = form === "dandelion";
+  const blowingDandelion = isDandelion && (spec.effects.includes("seeds") || spec.sky === "night");
+  const head = flower(kit, kind, tone, isDandelion ? (blowingDandelion ? 1 : 0) : hero ? HERO_ROSE : headVariants[kind] - 1, form);
+  head.position.set(0, 0.32, 0.02);
+  head.rotation.x = sunflower ? 1.15 : isDandelion ? 0.16 : hero ? 0.5 : 0.32;
+  if (blowingDandelion) head.rotation.z = 0.16;
+  head.scale.setScalar(1.05 * headScale[kind]);
+  if (blowingDandelion) {
+    group.userData.dandelionStream = {
+      origin: new THREE.Vector3(head.position.x - 0.06, head.position.y + 0.1, head.position.z + 0.04),
+      direction: -1 as const,
+    };
+  }
   group.add(head);
   head.updateMatrix();
   // A small flower stands on a slender stem with smaller leaves; a sunflower on a stout one.
@@ -1946,10 +2907,12 @@ export function singleStem(spec: FlowerSpec, kit: Kit): Arrangement {
   const stemMesh = new THREE.Mesh(taperedTube(stemCurve, 48, girth * 1.15, girth * 0.7, 8), form === "twig" ? kit.part("bark") : kit.stem);
   stemMesh.castShadow = true;
   group.add(stemMesh);
-  const { leaf } = stemLeaf(kit, kind), toothed = kind === "daisy" || kind === "peony", nodePos = new THREE.Vector3();
+  const { leaf } = isDandelion ? { leaf: kit.geometry("leaf:dandelion", () => dandelionLeafGeometry()) } : stemLeaf(kit, kind), toothed = !isDandelion && (kind === "daisy" || kind === "peony"), nodePos = new THREE.Vector3();
   // Leaves alternate left and right (yaw ±π/2 points a leaf along ∓x), each turned a little toward or away from the
-  // viewer, and grow from the stem's surface so none passes through it.
-  const nodes = sunflower
+  // viewer, and grow from the stem's surface so none passes through it. Dandelions grow a jagged basal rosette near the base.
+  const nodes = isDandelion
+    ? [{ t: 0.06, yaw: -1.45, scale: 1.05 }, { t: 0.08, yaw: 1.65, scale: 0.98 }, { t: 0.1, yaw: -0.25, scale: 0.92 }, { t: 0.07, yaw: 2.85, scale: 0.9 }]
+    : sunflower
     ? [{ t: 0.36, yaw: -1.45, scale: 1.05 }, { t: 0.54, yaw: 1.7, scale: 0.95 }, { t: 0.72, yaw: -1.2, scale: 0.82 }, { t: 0.86, yaw: 1.4, scale: 0.62 }]
     : strap
       ? [{ t: 0.28, yaw: 1.35, scale: 0.85 }, { t: 0.48, yaw: -1.35, scale: 0.78 }]
@@ -1958,9 +2921,9 @@ export function singleStem(spec: FlowerSpec, kit: Kit): Arrangement {
     stemCurve.getPointAt(t, nodePos);
     const mesh = new THREE.Mesh(leaf, kit.green);
     mesh.position.copy(nodePos).add(new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(0.02));
-    const pitch = strap ? 0.42 : sunflower ? 0.78 : 0.95;
+    const pitch = isDandelion ? 1.18 : strap ? 0.42 : sunflower ? 0.78 : 0.95;
     mesh.rotation.set(-pitch, yaw, 0, "YXZ");
-    mesh.scale.setScalar(scale * (toothed ? 1.5 : 1) * leafing); // the toothed leaf is drawn smaller than the others
+    mesh.scale.setScalar(scale * (toothed ? 1.5 : 1) * (isDandelion ? 1.1 : leafing)); // the toothed leaf is drawn smaller than the others
     mesh.castShadow = true;
     group.add(mesh);
   }
@@ -2327,39 +3290,384 @@ function waterfall(spec: FlowerSpec, kit: Kit, hero: boolean): Arrangement {
   };
 }
 
-function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
+function meadow(spec: FlowerSpec, kit: Kit, dense: boolean, avoidPath?: (x: number, z: number) => boolean): Arrangement {
   const group = new THREE.Group(), rnd = random(spec.seed), pick = picker(spec), blooms: THREE.Object3D[] = [];
-  const R = 1.75, rise = 0.24, heightAt = (x: number, z: number) => rise * Math.pow(Math.max(0, 1 - (x * x + z * z) / (R * R)), 1.6);
-  const ground = new THREE.Mesh(kit.geometry("meadow:ground", () => {
-    const g = new THREE.CircleGeometry(R, 64, 0, Math.PI * 2).rotateX(-Math.PI / 2), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
-    g.computeVertexNormals();
-    return g;
-  }), kit.ground);
-  ground.receiveShadow = true; group.add(ground);
-
-  // Grass: one instanced draw for thousands of blades, swaying in a shared wind.
-  const blade = kit.geometry("meadow:blade", meadowBlade);
-  const bladeCount = dense ? 2600 : 1400;
-  // Sparse grass spilling past the mound so its edge disappears into the field.
-  group.add(grassPatch(kit, dense ? 1600 : 800, () => {
-    const a = rnd() * Math.PI * 2, d = R * (0.92 + Math.pow(rnd(), 1.8) * 1.1);
-    return new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d);
-  }, rnd, 0.8));
-  const grass = new THREE.InstancedMesh(blade, kit.blade, bladeCount);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
-  for (let i = 0; i < bladeCount; i++) {
-    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * (R - 0.04), x = Math.cos(a) * d, z = Math.sin(a) * d;
-    at.set(x, heightAt(x, z) - 0.01, z);
-    q.setFromEuler(e.set((rnd() - 0.5) * 0.3, rnd() * Math.PI, (rnd() - 0.5) * 0.3));
-    const h = 0.6 + rnd() * 0.9; sc.set(1, h, 1);
-    grass.setMatrixAt(i, m.compose(at, q, sc));
+  const R = 1.75, heightAt = (_x: number, _z: number) => 0;
+  const onBeachSand = spec.surface === "beach";
+  const onSnowField = spec.weather.includes("snow");
+  // Recessed fallback floor disc (skipped on Swash ocean beach & winter snowfields so blooms grow directly out of sand or snow!)
+  if (!onBeachSand && !onSnowField) {
+    const ground = new THREE.Mesh(kit.geometry("meadow:flatground", () => new THREE.CircleGeometry(R, 48, 0, Math.PI * 2).rotateX(-Math.PI / 2)), kit.ground);
+    ground.position.y = -0.045;
+    ground.receiveShadow = true;
+    ground.userData.noFrame = true;
+    group.add(ground);
   }
-  group.add(grass);
+
+  // Softly feathered foreground hero grass nestled around the stems (skipped on coastal beach sand & snowfields!)
+  const allDandelions = spec.flowers.length > 0 && spec.flowers.every(f => f.form === "dandelion");
+  if (!onBeachSand && !onSnowField) {
+    const blade = kit.geometry("meadow:blade", meadowBlade);
+    const bladeCount = allDandelions ? (dense ? 900 : 450) : (dense ? 460 : 240);
+    const grass = new THREE.InstancedMesh(blade, kit.blade, bladeCount);
+    grass.userData.noFrame = true;
+    grass.userData.noAO = true;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+    const gTint = new THREE.Color();
+    let grassPlaced = 0;
+    for (let i = 0; i < bladeCount; i++) {
+      const a = rnd() * Math.PI * 2, frac = Math.pow(rnd(), 0.72), d = frac * (allDandelions ? 1.55 : 0.92);
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (avoidPath?.(x, z)) continue;
+      at.set(x, -0.012, z);
+      q.setFromEuler(e.set((rnd() - 0.5) * 0.34, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.34));
+      const h = (0.62 + rnd() * 0.76) * (1 - 0.25 * frac);
+      sc.set(0.8 + rnd() * 0.24, h, 0.8 + rnd() * 0.24);
+      grass.setMatrixAt(grassPlaced, m.compose(at, q, sc));
+      const shade = 0.78 + rnd() * 0.34;
+      grass.setColorAt(grassPlaced++, gTint.setRGB(shade * 0.96, shade, shade * 0.9));
+    }
+    grass.count = grassPlaced;
+    group.add(grass);
+  }
 
   const swaying: { object: THREE.Object3D; phase: number }[] = [];
   const nodePos = new THREE.Vector3();
   let accent: Tone | undefined, top = new THREE.Vector3(0, 1, 0);
+
+  // SPECIAL MODE A: Two flowers of ANY kind (roses, tulips, sunflowers, lilies, peonies, orchids, lavender spikes,
+  // cherry blossoms, dandelions, or mixed pairs) on a glass-smooth parametric HEART (♡) curve, with full hero-sized
+  // blooms aligned along the curving stem tips, true vertex-exact intimate spacing, and perfectly mirrored outer leaves!
+  if (spec.heartStems) {
+    const heartGroup = new THREE.Group();
+    group.add(heartGroup);
+
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const DESIRED_GAP = 0.045; // intimate romantic breathing sliver between the two full-sized blooms' nearest petals
+    const heightY = 1.48;
+
+    // C-infinity smooth parametric heart curve (u in [0, PI]: PI = bottom root, ~0.82 = rounded lobe peak, 0.54..0.76 = upper cleft)
+    const heartUnit = (u: number) => {
+      const su = Math.sin(u);
+      const hx = 0.38 * su + 0.62 * su * su * su;
+      const hy = (13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u) + 17) / 28.95;
+      return { hx, hy };
+    };
+
+    // Exact innermost petal vertex reach of an oriented flower head (avoids Box3 corner over-estimation!)
+    const vertTmp = new THREE.Vector3();
+    const exactInnerReach = (obj: THREE.Object3D, side: number) => {
+      obj.updateMatrixWorld(true);
+      let reach = -Infinity;
+      obj.traverse(o => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const pos = (mesh.geometry as THREE.BufferGeometry).attributes.position;
+        if (!pos) return;
+        const step = Math.max(1, Math.floor(pos.count / 900));
+        for (let i = 0; i < pos.count; i += step) {
+          vertTmp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          const r = side < 0 ? vertTmp.x : -vertTmp.x;
+          if (r > reach) reach = r;
+        }
+      });
+      return Number.isFinite(reach) ? reach : 0.24;
+    };
+
+    // 1. Pre-build & scale both blooms to lush hero size (normalizing only extreme species so every kind looks balanced).
+    const prepared = [0, 1].map(sideIdx => {
+      const s = sideIdx === 0 ? -1 : 1;
+      const { kind, tone, form } = pick(sideIdx);
+      accent ??= tone;
+      const isSpike = form === "spike";
+      const isBranch = form === "blossom" || form === "twig";
+      const isSunflower = kind === "sunflower";
+      const isDandelion = form === "dandelion";
+      const isStrap = kind === "tulip" || kind === "lily" || kind === "lotus";
+
+      const head = flower(kit, kind, tone, 0, form);
+      const baseScale = (isSpike ? 0.65 : isBranch ? 0.65 : isSunflower ? 0.9 : isDandelion ? 0.96 : 1.06) * headScale[kind];
+      head.scale.setScalar(baseScale);
+
+      const box = boundsOf(head);
+      const rawSpan = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+      const rawHeight = box.max.y - box.min.y;
+      let fit = 1;
+      if (rawSpan > 0.64) fit = Math.min(fit, 0.64 / rawSpan);
+      const maxH = isSpike || isBranch ? 0.5 : 0.52;
+      if (rawHeight > maxH) fit = Math.min(fit, maxH / rawHeight);
+      if (fit !== 1) head.scale.multiplyScalar(fit);
+
+      // Solve smooth parametric cleft endpoint (uTip, archX) for exact intimate gap along the true stem tangent!
+      let best = { uTip: 0.58, archX: 0.98, err: Infinity };
+      for (let uTip = 0.44; uTip <= 0.78; uTip += 0.02) {
+        const hTip = heartUnit(uTip);
+        const hPrev = heartUnit(uTip + 0.02);
+        const estTan = new THREE.Vector3(-s * (hPrev.hx - hTip.hx) * 0.98, (hTip.hy - hPrev.hy) * heightY, 0.001).normalize();
+        const estDir = estTan.clone();
+        estDir.z += isSunflower ? 0.46 : 0.24;
+        estDir.normalize();
+        head.position.set(0, 0, 0);
+        head.quaternion.setFromUnitVectors(upVec, estDir);
+        const reach = exactInnerReach(head, s);
+        const neededTipX = reach + DESIRED_GAP * 0.5;
+        const archX = THREE.MathUtils.clamp(neededTipX / hTip.hx, 0.88, 1.1);
+        const err = Math.abs(archX * hTip.hx - neededTipX) + Math.abs(uTip - 0.56) * 0.07;
+        if (err < best.err) best = { uTip, archX, err };
+      }
+
+      return { sideIdx, s, kind, tone, form, head, isDandelion, isSunflower, isStrap, uTip: best.uTip, archX: best.archX };
+    });
+
+    // Use symmetric parametric heart parameters matching the wider/longer of the two blooms (supports mixed pairs cleanly!)
+    const uTip = Math.max(prepared[0].uTip, prepared[1].uTip);
+    const archX = Math.max(prepared[0].archX, prepared[1].archX);
+
+    const tipTangent = new THREE.Vector3();
+    const bloomDir = new THREE.Vector3();
+    const leafTangent = new THREE.Vector3();
+    const curveOut = new THREE.Vector3();
+    const leafDir = new THREE.Vector3();
+    const sunFace = new THREE.Vector3();
+    const leafX = new THREE.Vector3();
+    const leafZ = new THREE.Vector3();
+    const leafBasis = new THREE.Matrix4();
+    const petioleMid = new THREE.Vector3();
+    const thornGeo = kit.geometry("thorn:rose", thornGeometry);
+    const petioleGeo = kit.geometry("petiole:unit", () => {
+      const g = new THREE.CylinderGeometry(0.68, 1.0, 1, 7);
+      g.translate(0, 0.5, 0);
+      return g;
+    });
+
+    for (const item of prepared) {
+      const { sideIdx, s, kind, form, head, isDandelion, isSunflower, isStrap } = item;
+      const plant = new THREE.Group();
+      const isWoody = form === "blossom" || form === "twig";
+      const girth = 0.026 * stemWeight(kind, form);
+
+      // Leaf attachment parameters along the lower-to-mid sweeping outer curve (dandelions grow basal leaf rosettes low in the grass)
+      const leafSpecs: readonly [number, number][] = isDandelion
+        ? [[0.03, 0.74], [0.08, 0.68]]
+        : isStrap
+          ? [[0.11, 0.7], [0.25, 0.64], [0.39, 0.54]]
+          : [[0.18, 0.68], [0.36, 0.64], [0.54, 0.54]];
+      const nodeTs = isDandelion ? [] : leafSpecs.map(([lt]) => lt);
+
+      // 36 evenly sampled points along the smooth parametric heart curve + 88 tubular segments -> velvety smooth arch, zero corners!
+      const pts = Array.from({ length: 36 }, (_, i) => {
+        const u = Math.PI - (i / 35) * (Math.PI - uTip);
+        const hu = heartUnit(u);
+        return new THREE.Vector3(s * hu.hx * archX, -0.02 + hu.hy * heightY, 0.028 * (1 - u / Math.PI));
+      });
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const branchMat = isWoody ? kit.part("bark") : isDandelion ? kit.stem : kit.branch;
+      const stemMesh = new THREE.Mesh(
+        organicBranchTube(curve, 88, girth * 1.24, girth * 0.76, 12, nodeTs, !isDandelion),
+        branchMat,
+      );
+      stemMesh.castShadow = true;
+      plant.add(stemMesh);
+
+      // Delicate recurved botanical rose prickles alternating along the cane between leaf nodes (roses only)
+      if (kind === "rose" && !form) {
+        const thornSpecs: readonly [number, number][] = [
+          [0.11, 0.25], [0.27, -0.35], [0.45, 0.3], [0.62, -0.22], [0.73, 0.28],
+        ];
+        for (const [tt, zSwing] of thornSpecs) {
+          curve.getPointAt(tt, nodePos);
+          curve.getTangentAt(tt, leafTangent).normalize();
+          curveOut.set(s * leafTangent.y, -s * leafTangent.x, zSwing).normalize();
+          const thornMesh = new THREE.Mesh(thornGeo, kit.thorn);
+          const localR = THREE.MathUtils.lerp(girth * 1.24, girth * 0.76, tt);
+          thornMesh.position.copy(nodePos).addScaledVector(curveOut, localR * 0.82);
+          // Point thorn outward along +Y and hook its recurved tip (-Z) backward along -leafTangent like real rose prickles!
+          leafZ.copy(leafTangent).addScaledVector(curveOut, -leafTangent.dot(curveOut)).normalize();
+          leafX.crossVectors(curveOut, leafZ).normalize();
+          leafBasis.makeBasis(leafX, curveOut, leafZ);
+          thornMesh.quaternion.setFromRotationMatrix(leafBasis);
+          thornMesh.scale.setScalar(0.85 + (1 - tt) * 0.3);
+          thornMesh.castShadow = true;
+          plant.add(thornMesh);
+        }
+      }
+
+      // Align each big lush bloom directly along its curving stem tip tangent (+ gentle forward turn toward viewer)
+      curve.getTangent(1, tipTangent).normalize();
+      bloomDir.copy(tipTangent);
+      bloomDir.z += isSunflower ? 0.46 : 0.24;
+      bloomDir.normalize();
+
+      const tip = pts[pts.length - 1];
+      head.position.copy(tip);
+      head.quaternion.setFromUnitVectors(upVec, bloomDir);
+      head.rotateY(s * -0.14);
+      head.updateMatrix();
+      plant.add(head);
+      blooms.push(head);
+
+      const joint = neckOf(kit, head, girth, 0.13);
+      plant.add(joint.receptacle);
+
+      // Botanically accurate, non-clipping leaves growing FORWARD-AND-OUTWARD along the curving branch's natural bend!
+      // Each non-basal leaf attaches via a slender petiole stalk from its swollen node so NO leaflet ever cuts across the cane.
+      const leaf = isDandelion ? kit.geometry("leaf:dandelion", () => dandelionLeafGeometry()) : leafFor(kit, kind);
+      leafSpecs.forEach(([lt, scL], idx) => {
+        curve.getPointAt(lt, nodePos);
+        curve.getTangentAt(lt, leafTangent).normalize();
+        const localR = THREE.MathUtils.lerp(girth * 1.24, girth * 0.76, lt);
+        // True 2D convex-outward normal of the curving heart branch (strictly away from the heart's inner cavity)
+        curveOut.set(s * leafTangent.y, -s * leafTangent.x, 0).normalize();
+        const zWave = idx === 1 ? 0.16 : 0.08;
+        if (isDandelion) {
+          leafDir.set(s * 0.9, 0.34, 0.2).normalize();
+        } else if (isStrap) {
+          // Strap leaves (tulip, lily, lotus) sheath upward and peel gracefully outward along the lower bend
+          leafDir.copy(leafTangent).multiplyScalar(0.76).addScaledVector(curveOut, 0.64).add(new THREE.Vector3(0, 0, zWave)).normalize();
+        } else {
+          // Compound/broad leaves sweep naturally ~46° forward-and-outward along the curving cane's growth direction
+          leafDir.copy(leafTangent).multiplyScalar(0.66).addScaledVector(curveOut, 0.74).add(new THREE.Vector3(0, 0, zWave)).normalize();
+        }
+
+        // Real botanical petiole bridge connecting the swollen node to the leaf base so leaflets start cleanly clear of the cane
+        const petioleLen = isDandelion ? localR * 0.65 : isStrap ? localR * 0.8 + 0.015 : localR * 1.25 + 0.072;
+        if (!isDandelion && !isStrap) {
+          const petiole = new THREE.Mesh(petioleGeo, branchMat);
+          petioleMid.copy(nodePos).addScaledVector(leafDir, localR * 0.55);
+          petiole.position.copy(petioleMid);
+          petiole.quaternion.setFromUnitVectors(upVec, leafDir);
+          petiole.scale.set(localR * 0.34, petioleLen - localR * 0.45 + 0.018, localR * 0.34);
+          petiole.castShadow = true;
+          plant.add(petiole);
+        }
+
+        const lm = new THREE.Mesh(leaf, kit.green);
+        lm.position.copy(nodePos).addScaledVector(leafDir, petioleLen);
+        // Natural 3D sunlit leaf-blade tilt (tilted slightly upward toward the sun & outward around the arch — exact mirror twins!)
+        sunFace.set(s * 0.2, 0.36, 0.91).normalize();
+        leafZ.copy(sunFace).addScaledVector(leafDir, -sunFace.dot(leafDir)).normalize();
+        leafX.crossVectors(leafDir, leafZ).normalize();
+        leafBasis.makeBasis(leafX, leafDir, leafZ);
+        lm.quaternion.setFromRotationMatrix(leafBasis);
+        lm.scale.setScalar(scL);
+        lm.castShadow = true;
+        plant.add(lm);
+      });
+
+      heartGroup.add(plant);
+      swaying.push({ object: plant, phase: sideIdx * 1.4 });
+    }
+    top = new THREE.Vector3(0, heightY + 0.18, 0);
+    return {
+      group, base: 0, floats: false, pedestal: false,
+      view: { above: 0.92, distance: Math.max(4.15, archX * 4.2), elevation: 0.14, radius: archX + 0.36 },
+      blooms, accent: accent ?? toneFor("red", spec.shade, "rose"),
+      spots: [new THREE.Vector3(-(archX + 0.2), 0, 0.55), new THREE.Vector3(archX + 0.2, 0, 0.55)],
+      top,
+      stage: new THREE.Vector3(0, 0, 0.95),
+      animate(t) {
+        kit.wind.value = t;
+        swaying.forEach((s, idx) => {
+          const dir = idx === 0 ? -1 : 1;
+          s.object.rotation.z = Math.sin(t * 1.15 + s.phase * 0.35) * 0.02 + dir * Math.sin(t * 0.75) * 0.009;
+        });
+      },
+    };
+  }
+
+  // SPECIAL MODE B: Single hero flower (rose, gumamela/hibiscus, tulip, sunflower, peony, lily, orchid…) standing tall
+  // in an endless rolling meadow — same cinematic low-angle macro camera & continuous wind-peeling petals as singleDandelion!
+  if (spec.count === 1 && !allDandelions) {
+    const { kind, tone, form } = pick(0);
+    accent = tone;
+    const blowing = spec.effects.includes("petals");
+    const night = spec.sky === "night";
+    const rootX = blowing ? 0.34 : 0;
+    const rootZ = 0.02;
+    const tall = kind === "sunflower" ? 1.48 : blowing ? 1.40 : 1.32;
+    const localHeadX = blowing ? -0.10 : 0.04;
+    const headX = rootX + localHeadX;
+    const girth = 0.027 * stemWeight(kind, form);
+
+    const stemPivot = new THREE.Group();
+    stemPivot.position.set(rootX, 0, rootZ);
+    group.add(stemPivot);
+
+    const headPos = new THREE.Vector3(localHeadX, tall, 0.02);
+    const heroVariant = !form && (kind === "rose" || kind === "peony") ? HERO_ROSE : headVariants[kind] - 1;
+    const liveFlower = blowing
+      ? makeLiveSheddingFlowerHead({
+          kind,
+          form,
+          variant: heroVariant,
+          seed: spec.seed + 19,
+          tone,
+          sky: spec.sky,
+          petalMaterial: kit.petal(tone),
+          partMaterial: part => kit.part(part),
+          direction: -1,
+        })
+      : null;
+    const head = liveFlower ? liveFlower.object : flower(kit, kind, tone, heroVariant, form);
+    head.position.copy(headPos);
+    const baseHeadZ = blowing ? 0.08 : -0.04;
+    head.rotation.set(kind === "sunflower" ? 0.48 : 0.24, blowing ? -0.14 : -0.08, baseHeadZ, "YXZ");
+    const bloomScale = (blowing ? 1.14 : 1.10) * headScale[kind] * (liveFlower && form ? formScale[form] : 1);
+    head.scale.setScalar(bloomScale);
+    stemPivot.add(head);
+    head.updateMatrix();
+    blooms.push(head);
+    if (liveFlower) group.userData.liveSheddingPetals = true;
+
+    const joint = neckOf(kit, head, girth, 0.18);
+    stemPivot.add(joint.receptacle);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.02, 0),
+      new THREE.Vector3(blowing ? 0.03 : -0.03, tall * 0.35, -0.01),
+      new THREE.Vector3(blowing ? -0.04 : 0.02, tall * 0.72, 0.02),
+      ...joint.points,
+    ]);
+    const stemMesh = new THREE.Mesh(taperedTube(curve, 38, girth * 1.16, girth * 0.74, 8), kit.stem);
+    stemMesh.castShadow = true;
+    stemPivot.add(stemMesh);
+
+    const leaf = leafFor(kit, kind);
+    const strap = kind === "tulip" || kind === "lily" || kind === "lotus";
+    for (let l = 0; l < 4; l++) {
+      const lt = strap ? 0.12 + l * 0.12 : 0.22 + l * 0.15;
+      curve.getPointAt(lt, nodePos);
+      const lm = new THREE.Mesh(leaf, kit.green);
+      lm.position.copy(nodePos);
+      lm.rotation.set(-(strap ? 0.42 : 0.78) - l * 0.06, l * 2.39996 + 0.4, 0, "YXZ");
+      lm.scale.setScalar(0.84 - l * 0.08);
+      lm.castShadow = true;
+      stemPivot.add(lm);
+    }
+
+    top = new THREE.Vector3(headX, tall + 0.36, rootZ + 0.02);
+    return {
+      group, base: 0, floats: false, pedestal: false,
+      view: night && blowing
+        ? { above: 1.22, distance: 3.35, elevation: 0.04, radius: 0.92 }
+        : blowing
+          ? { above: 1.18, distance: 3.12, elevation: 0.04, radius: 0.86 }
+          : { above: 1.08, distance: 3.45, elevation: 0.08, radius: 0.92 },
+      pitch: blowing ? -0.055 : -0.025,
+      ...(blowing ? { frame: { top: tall + 0.56, minX: -0.92, maxX: 0.68, front: 0.32 } } : {}),
+      blooms, accent,
+      spots: [new THREE.Vector3(-0.78, 0, 0.55), new THREE.Vector3(0.78, 0, 0.55)],
+      top,
+      stage: new THREE.Vector3(-0.55, 0, 0.85),
+      animate(t) {
+        kit.wind.value = t;
+        const gust = liveFlower ? liveFlower.gustAt(t) : 0.25;
+        stemPivot.rotation.z = blowing ? (0.025 + gust * 0.072 + Math.sin(t * 1.45) * (0.012 + 0.016 * gust)) : Math.sin(t * 1.25) * 0.03;
+        stemPivot.rotation.x = Math.cos(t * 0.95) * 0.015;
+        head.rotation.z = baseHeadZ + (blowing ? gust * 0.042 + Math.sin(t * 1.9 + 0.4) * 0.018 : Math.sin(t * 1.25) * 0.022);
+        liveFlower?.update(t);
+      },
+    };
+  }
   // WALL-E and EVE stand at the front of the meadow: when they're in the gift, the flowers leave them a clearing.
   const STAGE = { x: 0, z: 1.2 }, zone = robotZone(spec, STAGE), clearing = zone.length ? 1 : 0;
   const plants: Disc[] = [];
@@ -2368,23 +3676,30 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
     accent ??= tone;
     let a = i * 2.39996 + rnd() * 0.4;
     const d = Math.sqrt((i + 0.5) / spec.count) * (R - 0.35);
-    // Out of the robots' clearing, turning round the meadow until it is also clear of the flowers already planted.
-    const blocked = (b: number) => zone.some(q => Math.hypot(Math.cos(b) * d - q.x, Math.sin(b) * d - q.z) < q.r + 0.3)
-      || (clearing > 0 && plants.some(q => Math.hypot(Math.cos(b) * d - q.x, Math.sin(b) * d - q.z) < 0.34));
+    // Out of the robots' clearing AND strictly off any dirt footpath, turning round the meadow until clear.
+    const blocked = (b: number) => {
+      const cx = Math.cos(b) * d, cz = Math.sin(b) * d;
+      return Boolean(avoidPath?.(cx, cz))
+        || zone.some(q => Math.hypot(cx - q.x, cz - q.z) < q.r + 0.3)
+        || (clearing > 0 && plants.some(q => Math.hypot(cx - q.x, cz - q.z) < 0.34));
+    };
     const start = a;
     for (let turn = 0; turn < 18 && blocked(a); turn++) a += 0.35;
-    // Still in the robots' way (a crowded meadow, a dance floor): it grows at the mirrored place at the back instead.
+    // Still in the robots' way or on the path: move cleanly to the open grass on the opposite side.
     if (zone.some(q => Math.hypot(Math.cos(a) * d - q.x, Math.sin(a) * d - q.z) < q.r + 0.3)) a = Math.atan2(-Math.abs(Math.sin(start)), Math.cos(start));
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    let x = Math.cos(a) * d, z = Math.sin(a) * d;
+    if (avoidPath?.(x, z)) x = Math.abs(x) + 0.45;
     plants.push({ x, z, r: 0.34 });
     const plant = new THREE.Group();
     plant.position.set(x, heightAt(x, z), z);
     const sunflower = kind === "sunflower";
+    const isDandelion = form === "dandelion";
     const strap = kind === "tulip" || kind === "lily" || kind === "lotus";
-    const tall = (sunflower ? 1.15 : 0.58) + rnd() * 0.28;
-    const lean = sunflower ? 0.12 : 0.03;
-    const bowX = (rnd() - 0.5) * 0.06;
-    const girth = 0.02 * stemWeight(kind, form), joint = neckOf(kit, poseOf(new THREE.Vector3(0, tall, lean), sunflower ? 1.2 : 0.45), girth, sunflower ? 0.22 : 0.12);
+    const tall = (sunflower ? 1.15 : isDandelion ? 0.52 : 0.58) + rnd() * (isDandelion ? 0.42 : 0.28);
+    const lean = sunflower ? 0.12 : isDandelion ? (rnd() - 0.5) * 0.08 : 0.03;
+    const bowX = (rnd() - 0.5) * (isDandelion ? 0.09 : 0.06);
+    const headTilt = sunflower ? 1.2 : isDandelion ? 0.14 + rnd() * 0.18 : 0.45;
+    const girth = 0.02 * stemWeight(kind, form), joint = neckOf(kit, poseOf(new THREE.Vector3(0, tall, lean), headTilt), girth, sunflower ? 0.22 : 0.12);
     plant.add(joint.receptacle);
     const stemPoints = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(bowX, tall * (sunflower ? 0.45 : 0.42), lean * 0.3), ...joint.points];
     const stemCurve = new THREE.CatmullRomCurve3(stemPoints);
@@ -2392,26 +3707,26 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
     stemMesh.castShadow = true;
     plant.add(stemMesh);
 
-    const leaf = leafFor(kit, kind);
-    const leafCount = sunflower ? 5 : 3;
+    const leaf = isDandelion ? kit.geometry("leaf:dandelion", () => dandelionLeafGeometry()) : leafFor(kit, kind);
+    const leafCount = sunflower ? 5 : isDandelion ? 4 : 3;
     const baseYaw = (i * 1.7 + rnd() * 0.5) % (Math.PI * 2);
     for (let l = 0; l < leafCount; l++) {
       const frac = l / Math.max(1, leafCount - 1);
-      const t = strap ? 0.14 + frac * 0.38 : sunflower ? 0.22 + frac * 0.6 : 0.24 + frac * 0.48;
+      const t = isDandelion ? 0.03 + frac * 0.07 : strap ? 0.14 + frac * 0.38 : sunflower ? 0.22 + frac * 0.6 : 0.24 + frac * 0.48;
       stemCurve.getPointAt(t, nodePos);
       const leafMesh = new THREE.Mesh(leaf, kit.green);
       leafMesh.position.copy(nodePos);
       const yaw = baseYaw + l * 2.39996 + (rnd() - 0.5) * 0.16;
-      const pitch = strap ? 0.38 + frac * 0.14 : sunflower ? 0.76 + (1 - frac) * 0.14 : 0.82 + (1 - frac) * 0.12;
+      const pitch = isDandelion ? 1.12 + rnd() * 0.18 : strap ? 0.38 + frac * 0.14 : sunflower ? 0.76 + (1 - frac) * 0.14 : 0.82 + (1 - frac) * 0.12;
       leafMesh.rotation.set(-pitch, yaw, (rnd() - 0.5) * 0.06, "YXZ");
-      const leafScale = sunflower ? 0.82 - frac * 0.3 : strap ? 0.58 - frac * 0.08 : 0.68 - frac * 0.14;
+      const leafScale = isDandelion ? 0.62 + rnd() * 0.22 : sunflower ? 0.82 - frac * 0.3 : strap ? 0.58 - frac * 0.08 : 0.68 - frac * 0.14;
       leafMesh.scale.setScalar(leafScale);
       leafMesh.castShadow = true;
       plant.add(leafMesh);
     }
-    const head = flower(kit, kind, tone, headVariants[kind] - 1, form);
+    const head = flower(kit, kind, tone, isDandelion ? i % 3 : headVariants[kind] - 1, form);
     // A sunflower head is heavy: it faces outward and nods forward instead of looking at the sky.
-    head.position.set(0, tall, lean); head.rotation.x = sunflower ? 1.2 : 0.45; head.scale.setScalar((sunflower ? 0.62 : 0.5) * headScale[kind]);
+    head.position.set(0, tall, lean); head.rotation.x = headTilt; head.scale.setScalar((sunflower ? 0.62 : isDandelion ? 0.54 : 0.5) * headScale[kind]);
     // Twenty big blooms share the meadow by each taking a little less room, never by growing into each other.
     const share = (R - 0.35) * Math.sqrt(0.6 / spec.count), wide = footprint(head);
     if (wide > share) head.scale.multiplyScalar(share / wide);
@@ -2429,21 +3744,23 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
     [[0.9, 0.95], [-1.0, 0.8], [1.25, 0.35], [-1.3, 0.2], [0.55, 1.35], [-0.6, 1.3], [1.35, -0.3], [-1.35, -0.35], [0.2, 1.5],
       // and, for a crowded meadow, the grass just inside its edge, front first
       ...[1.58, 1.68].flatMap(ring => Array.from({ length: 12 }, (_, k) => { const a = Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.5; return [Math.cos(a) * ring, Math.sin(a) * ring]; }))]
+      .filter(([x, z]) => !avoidPath?.(x, z))
       .map(([x, z]) => new THREE.Vector3(x, heightAt(x, z), z)),
     [...plants, ...zone], 4, 0.16);
-  const field: Disc[] = [...plants.map(p => ({ ...p, r: 0.28 })), ...zone, ...frogSpots.map(f => ({ x: f.x, z: f.z, r: 0.3 }))];
-  for (let k = 0, tries = 0; k < 26 && tries < 500; tries++) {
-    const a = -Math.PI / 2 + (rnd() - 0.5) * 1.5 * Math.PI, d = R * (0.55 + rnd() * 1.05), x = Math.cos(a) * d, z = Math.sin(a) * d;
-    // Inside the camera's frame (the far back reads narrower, so it can run deeper), clear of every other plant.
-    if (z > 0.55 || Math.hypot(x, z * 0.4) > 1.85 || field.some(q => Math.hypot(q.x - x, q.z - z) < q.r + 0.16)) continue;
-    field.push({ x, z, r: 0.16 });
+  const fieldTarget = allDandelions ? 84 : 26;
+  const field: Disc[] = [...plants.map(p => ({ ...p, r: allDandelions ? 0.2 : 0.28 })), ...zone, ...frogSpots.map(f => ({ x: f.x, z: f.z, r: 0.3 }))];
+  for (let k = 0, tries = 0; k < fieldTarget && tries < 1600; tries++) {
+    const a = -Math.PI / 2 + (rnd() - 0.5) * (allDandelions ? 1.98 : 1.5) * Math.PI, d = R * ((allDandelions ? 0.32 : 0.55) + rnd() * 1.15), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    // Inside the camera's frame (for dandelions, weave right into the foreground grass too!), clear of the footpath and every other plant.
+    if (z > (allDandelions ? 1.45 : 0.55) || Math.hypot(x, z * 0.4) > (allDandelions ? 1.98 : 1.85) || avoidPath?.(x, z) || field.some(q => Math.hypot(q.x - x, q.z - z) < q.r + (allDandelions ? 0.13 : 0.16))) continue;
+    field.push({ x, z, r: allDandelions ? 0.13 : 0.16 });
     const { kind, tone, form } = pick(k + spec.count);
-    const plant = new THREE.Group(), far = Math.min(1, d / (R * 1.6)), sunflower = kind === "sunflower";
-    const tall = (sunflower ? 0.95 : 0.5) * (1 - 0.25 * far) + rnd() * 0.15, tilt = sunflower ? 1.1 : 0.4;
+    const plant = new THREE.Group(), far = Math.min(1, d / (R * 1.6)), sunflower = kind === "sunflower", isDandelion = form === "dandelion";
+    const tall = (sunflower ? 0.95 : isDandelion ? 0.46 : 0.5) * (1 - 0.18 * far) + rnd() * (isDandelion ? 0.52 : 0.15), tilt = sunflower ? 1.1 : isDandelion ? 0.12 + rnd() * 0.18 : 0.4;
     plant.position.set(x, heightAt(x, z), z);
-    const head = flower(kit, kind, tone, headVariants[kind] - 1, form);
+    const head = flower(kit, kind, tone, isDandelion ? k % 3 : headVariants[kind] - 1, form);
     head.position.set(0, tall, 0); head.rotation.x = tilt;
-    head.scale.setScalar((sunflower ? 0.42 : 0.36) * headScale[kind] * (1 - 0.3 * far));
+    head.scale.setScalar((sunflower ? 0.42 : isDandelion ? 0.44 : 0.36) * headScale[kind] * (1 - 0.24 * far));
     // A slim stem running up into the flower's own neck, as the main plants' do, so the two are one piece.
     const girth = 0.013 * stemWeight(kind, form), joint = neckOf(kit, poseOf(new THREE.Vector3(0, tall, 0), tilt), girth, 0.1);
     const stalk = new THREE.Mesh(taperedTube(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3((rnd() - 0.5) * 0.04, tall * 0.45, 0), ...joint.points]), 12, girth * 1.1, girth * 0.7, 5), kit.stem);
@@ -2454,7 +3771,11 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
     k++;
   }
   return {
-    group, base: 0, floats: false, pedestal: false, view: { above: 1.05, distance: 7, elevation: 0.75, radius: 1.85 }, blooms, accent: accent!,
+    group, base: 0, floats: false, pedestal: false,
+    view: allDandelions
+      ? { above: 0.92, distance: 6.1, elevation: 0.44, radius: 1.95 }
+      : { above: 1.05, distance: 7, elevation: 0.75, radius: 1.85 },
+    blooms, accent: accent!,
     spots: frogSpots,
     top,
     stage: new THREE.Vector3(0, heightAt(0, 1.2), 1.2),
@@ -2463,6 +3784,37 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
       for (const s of swaying) { s.object.rotation.z = Math.sin(t * 1.1 + s.phase) * 0.06; s.object.rotation.x = Math.sin(t * 0.8 + s.phase * 1.3) * 0.04; }
     },
   };
+}
+
+/** One small full-body single flower (slender green stem + leaves + calyx + delicate bloom) rooted at y = 0, sized realistically beside a house. */
+export function gardenFlower(kit: Kit, kind: FlowerKind, tone: Tone, variant: number, form: FlowerForm | undefined, height = 0.26, lean = 0.025) {
+  const group = new THREE.Group();
+  const girth = 0.0095 * stemWeight(kind, form);
+  const tilt = kind === "sunflower" || kind === "daisy" ? 0.95 : kind === "tulip" || kind === "lily" ? 0.18 : 0.34;
+  const top = new THREE.Vector3(lean, height, lean * 0.6);
+  const joint = neckOf(kit, poseOf(top, tilt), girth, Math.min(0.055, height * 0.22));
+  const mid = new THREE.Vector3(lean * 0.45, height * 0.5, lean * 0.25);
+  group.add(stem(kit, [new THREE.Vector3(0, 0, 0), mid, ...joint.points], girth), joint.receptacle);
+
+  // Two opposing delicate sculpted leaves along the slender stem so every flower reads as a real complete plant
+  const leafGeo = leafFor(kit, kind);
+  const lScale = 0.15 + height * 0.22;
+  for (const [f, yaw, pitch] of [[0.34, 1.25, -0.78], [0.58, -1.35, -0.68]] as [number, number, number][]) {
+    const lf = new THREE.Mesh(leafGeo, kit.green);
+    lf.position.set(lean * f * 0.5, height * f, lean * f * 0.3);
+    lf.rotation.set(pitch, yaw, 0, "YXZ");
+    lf.scale.setScalar(lScale);
+    lf.castShadow = true;
+    group.add(lf);
+  }
+
+  const head = flower(kit, kind, tone, variant, form);
+  const sc = Math.max(0.11, height * 0.52) * headScale[kind];
+  head.position.copy(top);
+  head.rotation.x = tilt;
+  head.scale.setScalar(sc);
+  group.add(head);
+  return { group, head };
 }
 
 /** One small stem of the gift's first flower, to be held in a hand. Stands on its cut end, facing +y. */
@@ -2492,9 +3844,16 @@ function robotStage(spec: FlowerSpec): Arrangement {
   const leaping = snowman && Boolean(spec.moves?.some(m => m.robot === "Snowman" && ["jump", "sneeze", "fallapart"].includes(m.move)));
   // All three stand in a row (WALL-E, EVE, then the snowman): the stage slides left so the row is centered.
   const places = castPlaces(robots.map(c => c.species as Robot)), middle = trio ? (Math.min(...places.map(p => p.x)) + Math.max(...places.map(p => p.x))) / 2 : 0;
+  const festiveDisplay = Boolean(spec.robotFestive?.display);
+  const festiveHat = Boolean(spec.robotFestive?.hat);
   const closeUp = snowman && !pair
     ? leaping ? { above: 0.66, distance: 4.5, elevation: 0.42, radius: 0.82 } : { above: 0.5, distance: 3.7, elevation: 0.42, radius: 0.68 }
-    : { above: tall || snowman ? 0.6 : 0.42, distance: trio ? 5.3 : pair ? 4.3 : 3.4, elevation: 0.42, radius: trio ? 1.55 : pair ? 1.12 : 0.6 };
+    : {
+        above: (tall || snowman ? 0.62 : 0.46) + (festiveHat ? 0.14 : 0),
+        distance: (trio ? 5.3 : pair ? 4.3 : 3.4) + (festiveDisplay ? 1.55 : festiveHat ? 0.65 : 0),
+        elevation: 0.42,
+        radius: Math.max(trio ? 1.55 : pair ? 1.12 : 0.6, festiveDisplay ? 2.05 : festiveHat ? 0.88 : 0),
+      };
   // With the snowman the stage says where everyone will stand (the models arrive later, and nothing else is here to measure),
   // so the camera centers on all of them, and leaves headroom for his leaps.
   const frame = snowman ? {
@@ -2540,6 +3899,301 @@ export function carriedBouquet(spec: FlowerSpec, kit: Kit) {
 }
 
 /**
+ * Hubtown / BloomZone2-inspired zero-cost baked environmental ground-bounce radiance pool:
+ * Casts rich analytical inverse-distance glow (`1 / (d + CORE + TAIL*d^2)`) across surrounding sand, grass & water
+ * in the exact flower/aurora hue — 1 draw call, zero shadows, works identically across WebGPU & WebGL2 at 60 FPS!
+ */
+function makeGroundRadiancePool(color: THREE.Color, radius: number, strength: number): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2).rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: {
+      uColor: { value: color.clone() },
+      uStrength: { value: strength },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uStrength;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float d = length(p);
+        if (d >= 1.0) discard;
+        // BloomZone2 analytic inverse-distance light falloff: crisp inner radiance pool + wide atmospheric bounce wash!
+        float pulse = 0.94 + 0.06 * sin(uTime * 1.45);
+        float core = 0.14 / (d * d * 5.2 + 0.16);
+        float wide = pow(1.0 - smoothstep(0.0, 1.0, d), 2.35);
+        float edgeFade = 1.0 - smoothstep(0.58, 1.0, d);
+        float glow = (core * 0.42 + wide * 0.58) * edgeFade * uStrength * pulse;
+        gl_FragColor = vec4(uColor * glow, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.userData.noAO = true;
+  mesh.userData.noInk = true;
+  mesh.userData.noFrame = true;
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+/**
+ * Grounds a multi-bloom branching spray directly into a continuous lush meadow base (NO floating turf pancake!).
+ */
+function onGroundedMeadow(plant: Arrangement, spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
+  const rnd = random(spec.seed + 211);
+  const patch = new THREE.Group();
+  const base = plant.base;
+  const bladeGeo = kit.geometry("meadow:blade", meadowBlade);
+  const count = dense ? 260 : 150;
+  const tufts = new THREE.InstancedMesh(bladeGeo, kit.blade, count);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+  const tint = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 0.05 + Math.pow(rnd(), 0.7) * 0.95;
+    at.set(Math.cos(a) * r, base - 0.01, Math.sin(a) * r);
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.42, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.42));
+    sc.set(0.88, 0.48 + rnd() * 0.62, 0.88);
+    tufts.setMatrixAt(i, m.compose(at, q, sc));
+    const f = 0.78 + rnd() * 0.34;
+    tufts.setColorAt(i, tint.setRGB(f * 0.96, f, f * 0.9));
+  }
+  tufts.userData.noFrame = true;
+  tufts.userData.noAO = true;
+  patch.add(tufts);
+  const wrapped = new THREE.Group();
+  wrapped.add(patch);
+  wrapped.add(plant.group);
+  const tallest = boundsOf(wrapped).max.y;
+  const extra = Math.max(0, tallest - 0.75);
+  const own = plant.animate;
+  return {
+    ...plant,
+    group: wrapped,
+    base,
+    floats: false,
+    pedestal: false,
+    pitch: 0.02,
+    view: {
+      above: plant.view.above + extra * 0.45,
+      distance: plant.view.distance * 0.88 + extra * 1.35,
+      elevation: 0.14,
+      radius: Math.max(plant.view.radius, 1.05),
+    },
+    top: plant.top.clone().setY(Math.max(plant.top.y, tallest)),
+    animate(t, cam) {
+      kit.wind.value = t;
+      own?.(t, cam);
+    },
+  };
+}
+
+/**
+ * Plants a single flower or spray directly into a small, grounded volcanic/arctic sandy shoreline spit
+ * emerging naturally out of the aurora-reflecting mirror lake (NO floating turf pancake!):
+ *  · Sculpted wet-to-dry dark arctic sandbar sloping softly beneath the water's edge
+ *  · Nestled smooth shoreline stones + delicate tufts of coastal grass tucked right at the stem base
+ *  · Low-angle aesthetic editorial camera framing showing both the hero bloom and the full sweeping aurora sky!
+ */
+function onAuroraShore(plant: Arrangement, spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
+  const rnd = random(spec.seed + 313);
+  const shoreGroup = new THREE.Group();
+  const base = plant.base; // y = -1.95 (exact stem foot)
+  const k = [rnd() * 6, rnd() * 6, rnd() * 6];
+  const shoreR = (a: number) => 2.35 * (1 + 0.14 * Math.sin(2 * a + k[0]) + 0.09 * Math.sin(3 * a + k[1]) + 0.05 * Math.sin(5 * a + k[2]));
+  const heightAt = (x: number, z: number) => {
+    const d = Math.hypot(x, z);
+    const edge = shoreR(Math.atan2(z, x));
+    const u = d / edge;
+    // Gently domed sandy crown (+0.20m) sloping smoothly into dark wet shoreline (0.0m) and submerged lakebed (-0.42m)
+    const dome = 0.20 * Math.exp(-u * u * 1.75) - 0.36 * THREE.MathUtils.smoothstep(u, 0.62, 1.48);
+    const ripple = (Math.sin(x * 3.8 + k[0]) * Math.cos(z * 3.4 + k[1])) * 0.018 * (1 - Math.min(1, u * 0.6));
+    return base + dome + ripple;
+  };
+
+  // Sculpted sandbar mesh with fine wet-to-dry shoreline vertex shading + procedural micro sand grain
+  const segs = dense ? 72 : 48;
+  const sandGeo = new THREE.CircleGeometry(3.45, segs).rotateX(-Math.PI / 2);
+  // Subdivide radially for smooth organic shoreline slope
+  const radialRings = dense ? 24 : 16;
+  sandGeo.dispose();
+  const posArr: number[] = [];
+  const colArr: number[] = [];
+  const idxArr: number[] = [];
+  const drySand = new THREE.Color("#262b30");
+  const dampSand = new THREE.Color("#141a20");
+  const wetShore = new THREE.Color("#091118");
+  const tmpCol = new THREE.Color();
+
+  posArr.push(0, heightAt(0, 0), 0);
+  colArr.push(drySand.r, drySand.g, drySand.b);
+  for (let r = 1; r <= radialRings; r++) {
+    const t = Math.pow(r / radialRings, 1.15);
+    const rad = t * 3.55;
+    for (let s = 0; s < segs; s++) {
+      const a = (s / segs) * Math.PI * 2;
+      const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      const y = heightAt(x, z);
+      posArr.push(x, y, z);
+      const elev = y - base;
+      const grain = 0.88 + rnd() * 0.24;
+      if (elev > 0.06) tmpCol.copy(dampSand).lerp(drySand, THREE.MathUtils.clamp((elev - 0.06) / 0.14, 0, 1));
+      else tmpCol.copy(wetShore).lerp(dampSand, THREE.MathUtils.clamp((elev + 0.08) / 0.14, 0, 1));
+      tmpCol.multiplyScalar(grain);
+      colArr.push(tmpCol.r, tmpCol.g, tmpCol.b);
+    }
+  }
+  for (let s = 0; s < segs; s++) idxArr.push(0, 1 + ((s + 1) % segs), 1 + s);
+  for (let r = 1; r < radialRings; r++) {
+    const rowA = 1 + (r - 1) * segs, rowB = 1 + r * segs;
+    for (let s = 0; s < segs; s++) {
+      const sn = (s + 1) % segs;
+      idxArr.push(rowA + s, rowA + sn, rowB + s, rowA + sn, rowB + sn, rowB + s);
+    }
+  }
+  const beachGeo = new THREE.BufferGeometry();
+  beachGeo.setAttribute("position", new THREE.Float32BufferAttribute(posArr, 3));
+  beachGeo.setAttribute("color", new THREE.Float32BufferAttribute(colArr, 3));
+  beachGeo.setIndex(idxArr);
+  beachGeo.computeVertexNormals();
+
+  const sandMat = new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.72,
+    metalness: 0.02,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.26,
+  });
+  sandMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vSandLocal;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSandLocal = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vSandLocal;\n${NOISE_GLSL}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float microSand = vnoise3(vSandLocal * 38.0) * 0.55 + vnoise3(vSandLocal * 95.0) * 0.45;
+        float sparkle = smoothstep(0.87, 0.97, vnoise3(vSandLocal * 160.0));
+        diffuseColor.rgb *= (0.82 + 0.36 * microSand);
+        diffuseColor.rgb += vec3(0.08, 0.14, 0.14) * sparkle;
+      `);
+  };
+  sandMat.customProgramCacheKey = () => "aurora-shore-sand-v1";
+  const sandMesh = new THREE.Mesh(beachGeo, sandMat);
+  sandMesh.receiveShadow = true;
+  shoreGroup.add(sandMesh);
+
+  // Smooth river & basalt coastal stones nestled naturally into the sand around the shoreline
+  const pebbleGeo = new THREE.DodecahedronGeometry(1, 2);
+  const pPos = pebbleGeo.attributes.position;
+  for (let i = 0; i < pPos.count; i++) {
+    const px = pPos.getX(i), py = pPos.getY(i), pz = pPos.getZ(i);
+    const n = 1 + 0.14 * Math.sin(px * 3.1 + pz * 2.4) * Math.cos(py * 2.7);
+    pPos.setXYZ(i, px * n, py * 0.58 * n, pz * n);
+  }
+  pebbleGeo.computeVertexNormals();
+  const stoneMat = new THREE.MeshPhysicalMaterial({ color: "#222a32", roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.22 });
+  const stoneCount = dense ? 16 : 10;
+  const stones = new THREE.InstancedMesh(pebbleGeo, stoneMat, stoneCount);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
+  const sCol = new THREE.Color();
+  for (let i = 0; i < stoneCount; i++) {
+    const a = (i / stoneCount) * Math.PI * 2 + (rnd() - 0.5) * 0.42;
+    const distFrac = i < 4 ? (0.28 + rnd() * 0.22) : (0.58 + rnd() * 0.36);
+    const r = shoreR(a) * distFrac;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const sz = i < 4 ? (0.09 + rnd() * 0.08) : (0.06 + rnd() * 0.13);
+    at.set(x, heightAt(x, z) + sz * 0.16, z);
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.35, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.35));
+    sc.set(sz * (0.9 + rnd() * 0.45), sz * (0.65 + rnd() * 0.35), sz * (0.85 + rnd() * 0.4));
+    stones.setMatrixAt(i, m.compose(at, q, sc));
+    const shade = 0.68 + rnd() * 0.55;
+    stones.setColorAt(i, sCol.setRGB(0.14 * shade, 0.18 * shade, 0.22 * shade));
+  }
+  stones.receiveShadow = true;
+  stones.castShadow = true;
+  shoreGroup.add(stones);
+
+  // Subtle organic tufts of arctic coastal grass clustered delicately near the flower stem & inner stones (never a pancake!)
+  const bladeGeo = kit.geometry("meadow:blade", meadowBlade);
+  const tuftCount = dense ? 240 : 140;
+  const tufts = new THREE.InstancedMesh(bladeGeo, kit.blade, tuftCount);
+  const tint = new THREE.Color();
+  const clumpAngles = [0.2, 1.35, 2.6, 3.9, 5.15];
+  for (let i = 0; i < tuftCount; i++) {
+    const aroundStem = i < tuftCount * 0.55;
+    let x = 0, z = 0;
+    if (aroundStem) {
+      const a = rnd() * Math.PI * 2;
+      const r = 0.06 + Math.pow(rnd(), 0.72) * 0.58;
+      x = Math.cos(a) * r; z = Math.sin(a) * r;
+    } else {
+      const ca = clumpAngles[i % clumpAngles.length] + (rnd() - 0.5) * 0.32;
+      const r = 0.65 + rnd() * 0.55;
+      x = Math.cos(ca) * r; z = Math.sin(ca) * r;
+    }
+    at.set(x, heightAt(x, z) - 0.015, z);
+    q.setFromEuler(e.set((rnd() - 0.5) * 0.52, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.52));
+    const h = aroundStem ? (0.36 + rnd() * 0.48) : (0.28 + rnd() * 0.36);
+    tufts.setMatrixAt(i, m.compose(at, q, sc.set(0.85, h, 0.85)));
+    const f = 0.58 + rnd() * 0.34;
+    tufts.setColorAt(i, tint.setRGB(f * 0.86, f * 1.05, f * 0.96));
+  }
+  shoreGroup.add(tufts);
+
+  // Plant the hero stem solidly into the sandy crown (+0.16m)
+  plant.group.position.y += 0.16;
+  const wrapped = new THREE.Group();
+  wrapped.add(shoreGroup);
+  wrapped.add(plant.group);
+
+  const tallest = boundsOf(wrapped).max.y;
+  const extra = Math.max(0, tallest - 0.85);
+  const own = plant.animate;
+  return {
+    ...plant,
+    group: wrapped,
+    base: base,
+    floats: false,
+    pedestal: false,
+    pitch: -0.04, // Subtle upward hero angle: frames the single flower proudly against the sweeping aurora sky AND mirrored lake!
+    view: {
+      above: 1.56 + extra * 0.45,
+      distance: 4.95 + extra * 1.45,
+      elevation: -0.06,
+      radius: Math.max(plant.view.radius, 0.92),
+    },
+    cameraLimits: {
+      maxTurn: 1.25,
+      minTilt: -0.14,
+      maxTilt: 0.44,
+      minZoom: 0.58,
+      maxZoom: 1.55,
+    },
+    top: plant.top.clone().setY(Math.max(plant.top.y + 0.16, tallest)),
+    animate(t, cam) {
+      kit.wind.value = t;
+      own?.(t, cam);
+    },
+  };
+}
+
+/**
  * Plants a single stem or one branching plant in a floating island of meadow, in place of the stone pedestal: its
  * stem rises from the middle of the lawn, and the camera stands back to take in the island too.
  */
@@ -2581,9 +4235,8 @@ function underTheSea(spec: FlowerSpec, kit: Kit, dense: boolean): Arrangement {
   };
 }
 
-export function buildArrangement(spec: FlowerSpec, kit: Kit, dense = false): Arrangement {
-  if (spec.bare) return robotStage(spec);
-  const built = (() => {
+export function buildArrangement(spec: FlowerSpec, kit: Kit, dense = false, avoidPath?: (x: number, z: number) => boolean): Arrangement {
+  const built = spec.bare ? robotStage(spec) : (() => {
     switch (spec.setting) {
       case "pond": return pond(spec, kit, dense);
       case "moonpond": return moonPond(spec, dense);
@@ -2593,20 +4246,112 @@ export function buildArrangement(spec: FlowerSpec, kit: Kit, dense = false): Arr
       case "flowerbox": return flowerBox(spec, kit, "round");
       case "heartbox": return flowerBox(spec, kit, "heart");
       case "christmas": return christmasGift(spec, kit);
+      case "diorama": return christmasDioramaArrangement(spec, kit);
+      case "lanternhill": return lanternHillside(spec, kit, dense);
+      case "portrait": return luminousPortrait(spec, kit);
       case "waterfall": return waterfall(spec, kit, dense);
-      case "meadow": return meadow(spec, kit, dense);
+      case "meadow": return meadow(spec, kit, dense, avoidPath);
       case "vase": return vase(spec, kit);
-      case "single": return onIsland(singleStem(spec, kit), spec, kit, dense);
-      case "spray": return onIsland(spray(spec, kit), spec, kit, dense);
+      case "single":
+        if (spec.surface === "beach") return singleStem(spec, kit);
+        if (spec.flowers[0]?.form === "dandelion" && !spec.popup && !spec.surface && spec.style !== "toon") {
+          return singleDandelion(spec, kit, dense);
+        }
+        if (!spec.popup && !spec.surface && spec.style !== "toon") {
+          if (spec.effects.includes("aurora") || spec.sky === "night" || spec.effects.includes("crystaldew")) {
+            return onAuroraShore(singleStem(spec, kit), spec, kit, dense);
+          }
+          return meadow({ ...spec, count: 1, setting: "meadow" }, kit, dense);
+        }
+        return onIsland(singleStem(spec, kit), spec, kit, dense);
+      case "spray":
+        if (spec.surface === "beach") return spray(spec, kit);
+        if (spec.flowers.length > 0 && spec.flowers.every(f => f.form === "dandelion") && !spec.popup && !spec.surface && spec.style !== "toon") {
+          return dandelionClump(spec, kit, dense);
+        }
+        if (!spec.popup && !spec.surface && spec.style !== "toon") {
+          if (spec.effects.includes("aurora") || spec.sky === "night" || spec.effects.includes("crystaldew")) {
+            return onAuroraShore(spray(spec, kit), spec, kit, dense);
+          }
+          return onGroundedMeadow(spray(spec, kit), spec, kit, dense);
+        }
+        return onIsland(spray(spec, kit), spec, kit, dense);
       default: return bouquet(spec, kit);
     }
   })();
+  // Universal Swash coastal beach staging: ground every compatible arrangement & character scene flush on the sand
+  // with a low cinematic shoreline angle and curated orbit bounds so the ocean horizon never clips.
+  if (spec.surface === "beach") {
+    built.surface = "beach";
+    built.pedestal = false;
+    built.floats = false;
+    if (built.pitch === undefined) built.pitch = spec.bare ? 0.12 : 0.16;
+    built.cameraLimits = {
+      maxTurn: 0.56,
+      minTilt: -0.02,
+      maxTilt: 0.42,
+      minZoom: 0.65,
+      maxZoom: 1.32,
+    };
+  }
+  if (spec.bare) return built;
   // Dew on the petals when asked for ("with morning dew"), and after rain: a few drops on each flower.
   if ((spec.effects.includes("dew") || spec.weather.includes("rain")) && built.blooms.length) {
     const rnd = random(spec.seed + 77), drop = kit.geometry("dew", () => new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2));
     const each = THREE.MathUtils.clamp(Math.round(240 / built.blooms.length), 3, 14);
     built.group.updateMatrixWorld(true);
     for (const bloom of built.blooms) bedew(bloom, drop, kit.dew, rnd, each);
+  }
+  // Universal luminous artistry (crystaldew, prism wisps, biolum glowing stamens/halos) applies cleanly across EVERY scene
+  // (bouquets, vases, meadows, ponds, waterfalls, single stems, flower boxes, etc.) — not just dark portraits!
+  const hasLuminous = spec.effects.includes("crystaldew") || spec.effects.includes("prism") || spec.effects.includes("biolum");
+  if (hasLuminous && spec.setting !== "portrait" && spec.setting !== "lanternhill" && built.blooms.length) {
+    const decoUpdaters: ((t: number) => void)[] = [];
+    const maxDecorated = Math.min(built.blooms.length, 9);
+    const compact = built.blooms.length > 2;
+    for (let i = 0; i < maxDecorated; i++) {
+      const fn = decorateLuminousBloom(built.blooms[i], spec, built.accent, spec.seed + 503 + i * 23, { compact });
+      if (fn) decoUpdaters.push(fn);
+    }
+    if (decoUpdaters.length) {
+      // Cast real 3D luminous bounce light from glowing flowers onto surrounding meadow grass & surfaces in darkness!
+      const glowColor = spec.fluorescent
+        ? new THREE.Color(spec.fluorescent)
+        : spec.effects.includes("crystaldew")
+          ? new THREE.Color("#c8e2ff")
+          : spec.effects.includes("biolum")
+            ? new THREE.Color(built.accent.body).lerp(new THREE.Color("#96b4ff"), 0.35)
+            : new THREE.Color("#ffdca8");
+      const bloomLight = new THREE.PointLight(glowColor, spec.sky === "night" ? (spec.fluorescent ? 1.55 : 2.05) : 1.1, 6.8, 1.5);
+      bloomLight.position.set(0, Math.max(0.55, built.top.y * 0.65), 0.25);
+      built.group.add(bloomLight);
+
+      // Hubtown / BloomZone2 baked environmental ground-bounce radiance pool: bathes surrounding sand, grass & water in flower color!
+      let radiancePool: THREE.Mesh | null = null;
+      const groundedEnv = !built.floats && !spec.popup && spec.setting !== "vase" && spec.setting !== "bouquet" && spec.setting !== "flowerbox" && spec.setting !== "heartbox" && spec.setting !== "conecup";
+      if (groundedEnv && (spec.sky === "night" || spec.sky === "sunset" || spec.sky === "dawn" || spec.effects.includes("aurora") || spec.fluorescent)) {
+        const poolR = spec.setting === "meadow" ? 3.2 : 2.4;
+        const poolStr = spec.fluorescent ? 0.52 : spec.effects.includes("biolum") ? 0.46 : 0.34;
+        radiancePool = makeGroundRadiancePool(glowColor, poolR, poolStr);
+        radiancePool.position.y = built.base + (spec.setting === "single" || spec.setting === "spray" ? 0.20 : 0.04);
+        built.group.add(radiancePool);
+      }
+
+      const prevAnim = built.animate;
+      built.animate = (t, cam) => {
+        prevAnim?.(t, cam);
+        for (const fn of decoUpdaters) fn(t);
+        bloomLight.intensity = (spec.sky === "night" ? (spec.fluorescent ? 1.50 : 1.98) : 1.05) + 0.12 * Math.sin(t * 1.9);
+        if (radiancePool) (radiancePool.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
+      };
+    }
+    if (!built.glow) {
+      built.glow = {
+        strength: spec.fluorescent ? 0.48 : spec.effects.includes("biolum") ? 0.52 : 0.42,
+        radius: 0.52,
+        threshold: spec.fluorescent ? 0.86 : spec.effects.includes("biolum") ? 0.82 : 0.88,
+      };
+    }
   }
   // Gifts stand in front of the flowers: the camera steps back to frame them in too.
   if (spec.gifts?.length) built.view = { ...built.view, radius: built.view.radius + 0.5, distance: built.view.distance + 1.2 };
@@ -2640,7 +4385,7 @@ export function disposeArrangement(group: THREE.Object3D, kit: Kit) {
     if (object instanceof THREE.InstancedMesh) object.dispose();
     if (!object.geometry.userData.cached) object.geometry.dispose();
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (kit.owns(material)) continue;
+      if (kit.owns(material) || material.userData.cached) continue;
       // (A copy shares its pictures with its original, which lets them go.)
       if (material.userData.seaCopy) { material.dispose(); continue; }
       for (const value of Object.values(material)) if (value instanceof THREE.Texture && !value.userData.shared) value.dispose();

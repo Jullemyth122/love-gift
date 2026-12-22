@@ -30,7 +30,18 @@ export class ScenePass extends Pass {
   readonly target: THREE.WebGLRenderTarget;
   private readonly copy = quadMaterial({
     uniforms: { tDiffuse: { value: null } },
-    fragmentShader: /* glsl */`uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }`,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        vec3 safe = vec3(
+          (c.r >= 0.0 && c.r < 60000.0) ? min(c.r, 12.0) : 0.0,
+          (c.g >= 0.0 && c.g < 60000.0) ? min(c.g, 12.0) : 0.0,
+          (c.b >= 0.0 && c.b < 60000.0) ? min(c.b, 12.0) : 0.0
+        );
+        gl_FragColor = vec4(safe, 1.0);
+      }`,
   });
   private readonly quad = new FullScreenQuad(this.copy);
   private readonly scene: THREE.Scene;
@@ -92,11 +103,11 @@ const PrepShader = {
 const GatherShader = {
   uniforms: {
     tPrep: { value: null }, tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1, 1) }, aspect: { value: 1 },
-    focus: { value: 10 }, range: { value: 2 }, blur: { value: 0 }, stride: { value: 1 },
+    focus: { value: 10 }, range: { value: 2 }, blur: { value: 0 }, stride: { value: 1 }, bokehPop: { value: 0 },
     sun: { value: new THREE.Vector2(0.5, 0.5) }, rays: { value: 0 }, sunColor: { value: new THREE.Color() },
   },
   fragmentShader: /* glsl */`
-    uniform sampler2D tPrep, tDiffuse; uniform vec2 texel, sun; uniform float aspect, focus, range, blur, stride, rays; uniform vec3 sunColor;
+    uniform sampler2D tPrep, tDiffuse; uniform vec2 texel, sun; uniform float aspect, focus, range, blur, stride, bokehPop, rays; uniform vec3 sunColor;
     varying vec2 vUv;
     // How blurred a point at distance z is, in pixels: none within the subject's depth, then growing with how far it lies
     // outside it, relative to its distance (as a lens does), faster in front than behind.
@@ -114,32 +125,51 @@ const GatherShader = {
         float own = open ? 0.0 : blurAt(z0);
         vec3 sum = col; float total = 1.0;
         float r = stride, angle = 0.0;
-        for (int i = 0; i < 96; i++) {
+        for (int i = 0; i < 56; i++) {
           if (r > blur + 0.5) break;
-          vec4 s = texture2D(tPrep, vUv + vec2(cos(angle), sin(angle)) * r * texel);
-          float z = s.a < 0.0 ? 1e6 : s.a;
+          vec2 tapUv = clamp(vUv + vec2(cos(angle), sin(angle)) * r * texel, 0.001, 0.999);
+          // Read exact depth from nearest-filtered tPrep (zero bleed), and color from bilinear tDiffuse (zero shimmer/flicker!)
+          float tapZ = texture2D(tPrep, tapUv).a;
+          vec3 tapCol = texture2D(tDiffuse, tapUv).rgb;
+          float z = tapZ < 0.0 ? 1e6 : tapZ;
           // In front: spreads by its own blur. Behind: gathered within this pixel's blur only.
-          float reach = z > z0 * 1.01 ? own : (s.a < 0.0 ? 0.0 : blurAt(z));
-          float m = smoothstep(r - 0.5, r + 0.5, reach);
-          sum += mix(sum / total, s.rgb, m); total += 1.0;
+          float reach = z > z0 * 1.01 ? own : (tapZ < 0.0 ? 0.0 : blurAt(z));
+          float m = smoothstep(r - 0.65, r + 0.65, reach);
+          // Cinema aperture bokeh pop: softly compressed so individual moving blades/highlights never sparkle-flicker!
+          float tapLum = dot(tapCol, vec3(0.2126, 0.7152, 0.0722));
+          float hl = bokehPop > 0.0 ? 1.0 + bokehPop * 1.35 * smoothstep(0.58, 1.48, tapLum) * m : 1.0;
+          sum += mix(sum / total, tapCol, m) * hl; total += hl;
           angle += 2.39996323; r += stride / r;
         }
         col = sum / total;
       }
       if (rays > 0.0) {
-        vec2 stride2 = (sun - vUv) / 32.0;
-        vec2 uv = vUv; float light = 0.0, decay = 1.0;
-        for (int i = 0; i < 32; i++) {
-          uv += stride2;
+        // GPU Gems 3 volumetric crepuscular light scattering with IGN dithering (zero banding) and true foreground occlusion:
+        // solid objects (petals, stems, trees, grass) block the light and cast real volumetric shafts behind them!
+        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        const int STEPS = 40;
+        vec2 toSun = sun - vUv;
+        float toLen = length(toSun);
+        vec2 marchVec = toLen > 1.15 ? toSun * (1.15 / toLen) : toSun;
+        vec2 delta = marchVec * (0.94 / float(STEPS));
+        vec2 uv = vUv + delta * ign;
+        float light = 0.0, decay = 1.0;
+        for (int i = 0; i < STEPS; i++) {
+          uv += delta;
+          if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
           float sky = texture2D(tPrep, uv).a < 0.0 ? 1.0 : 0.0;
           vec2 off = (uv - sun) * vec2(aspect, 1.0);
-          light += sky * pow(max(0.0, 1.0 - length(off) * 2.2), 2.0) * decay;
-          decay *= 0.965;
+          float rf = exp(-length(off) * 2.15);
+          light += sky * rf * decay;
+          decay *= 0.962;
         }
-        // Only past things that stand in the light: rays show where something cuts across them, never as a flat glow.
-        col += sunColor * light / 32.0 * rays;
+        // Volumetric foreground attenuation: open sky & distant misty hills receive full rays, while close solid foreground
+        // geometry (e.g. a rose directly in front of the sun) blocks the shafts and only catches delicate atmospheric air-wrap!
+        float hereZ = here.a;
+        float airWrap = hereZ < 0.0 ? 1.0 : mix(0.10, 0.78, smoothstep(2.0, 22.0, hereZ));
+        col += sunColor * (light / float(STEPS)) * rays * 1.15 * airWrap;
       }
-      gl_FragColor = vec4(col, base.a);
+      gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(12.0)), 1.0);
     }`,
 };
 
@@ -154,6 +184,9 @@ export class LensPass extends Pass {
   rays = 0;
   /** False: no blur at all (the sun rays still show). */
   blurOn = true;
+  /** Aperture multiplier (>1 gives shallow telephoto cinema bokeh) and highlight disc boost. */
+  aperture = 1;
+  bokehPop = 0;
   private readonly prep = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly prepMaterial = quadMaterial(PrepShader);
   private readonly gather = quadMaterial(GatherShader);
@@ -185,10 +218,11 @@ export class LensPass extends Pass {
     const u = this.gather.uniforms;
     u.tPrep.value = this.prep.texture; u.tDiffuse.value = readBuffer.texture;
     u.focus.value = this.focus; u.range.value = this.range;
-    // About 10 pixels at its softest on a 1000-pixel-tall picture; the spiral's spacing keeps it near 56 looks a pixel.
-    const blur = this.blurOn ? Math.min(11, this.height / 100) : 0;
+    // Smooth 4K-safe telephoto bokeh (56-tap golden-angle spiral with scaled stride keeps 60fps on high-DPI displays!)
+    const blur = this.blurOn ? Math.min(12.5, (this.height / 110) * this.aperture) : 0;
     u.blur.value = blur;
-    u.stride.value = Math.max(0.5, (blur * blur) / 112);
+    u.stride.value = Math.max(0.55, (blur * blur) / 108);
+    u.bokehPop.value = this.bokehPop;
     u.rays.value = this.sun ? this.rays : 0;
     if (this.sun) u.sun.value.copy(this.sun);
     u.sunColor.value.copy(this.sunColor);

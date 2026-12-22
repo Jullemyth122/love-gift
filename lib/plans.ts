@@ -35,13 +35,22 @@ export const planIds = ["month", "quarter", "year", "lifetime"] as const;
 export type PlanId = typeof planIds[number];
 export type TierId = "trial" | PlanId;
 
+export const CHRISTMAS_SALE = {
+  active: true,
+  label: "Christmas Sale",
+} as const;
+
 export type Plan = Limits & {
   id: PlanId;
   label: string;
   /** How long it lasts. */
   days: number;
   usd: string;
+  /** Regular (pre-discount) dollar price, shown crossed out during the Christmas Sale. */
+  regularUsd: string;
   php: string;
+  /** Regular (pre-discount) peso price, shown crossed out during the Christmas Sale. */
+  regularPhp: string;
   /** The PayMongo amount, in centavos. */
   centavos: number;
   /** A short line under the price. */
@@ -55,27 +64,74 @@ export const TRIAL: Limits = { sends: 1, perDays: 0, giftDays: 3, words: 200, ph
 // 60, 20 every 90 (each open that long). Since 2026-11-24 each tier sends more and keeps links open longer. Gifts already sent keep the time
 // they were sent with; new sends use these. Sizing (two copies of each note, ~16 bytes a word): the most one sender
 // can hold open is 6,000 / 60,000 / 270,000 / 300,000 words, so 1,000 paid senders stay well inside a 1 GB database.
+// Active Christmas Sale prices on 1-month & 3-month passes: $2.99 / $6.99 (down from $3.39 / $7.39). 1-year ($14.99) & Lifetime ($34.99) stay at regular prices.
 export const PLANS: Record<PlanId, Plan> = {
-  month: { id: "month", label: "1 month", days: 30, usd: "1.99", php: "₱115", centavos: 11500, note: "For a sweet surprise", sends: 3, perDays: 14, giftDays: 14, words: 2000, photos: 12 },
-  quarter: { id: "quarter", label: "3 months", days: 90, usd: "5.99", php: "₱345", centavos: 34500, note: "For every monthsary", sends: 6, perDays: 30, giftDays: 30, words: 5000, photos: 24 },
-  year: { id: "year", label: "1 year", days: 365, usd: "12.99", php: "₱749", centavos: 74900, note: "Every occasion all year", sends: 12, perDays: 60, giftDays: 60, words: 7500, photos: 24 },
+  month: { id: "month", label: "1 month", days: 30, usd: "2.99", regularUsd: "3.39", php: "₱192", regularPhp: "₱217", centavos: 19200, note: "For a sweet surprise", sends: 3, perDays: 14, giftDays: 14, words: 2000, photos: 12 },
+  quarter: { id: "quarter", label: "3 months", days: 90, usd: "6.99", regularUsd: "7.39", php: "₱448", regularPhp: "₱474", centavos: 44800, note: "For every monthsary", sends: 6, perDays: 30, giftDays: 30, words: 5000, photos: 24 },
+  year: { id: "year", label: "1 year", days: 365, usd: "14.99", regularUsd: "14.99", php: "₱960", regularPhp: "₱960", centavos: 96000, note: "Every occasion all year", sends: 12, perDays: 60, giftDays: 60, words: 7500, photos: 24 },
   // For good (100 years counts as forever): the most gifts, open the longest. 20 every 90 days, open 90 days, hold at
   // most 150,000 words at once; the 300,000 cap on its open gifts together stays as a backstop.
-  lifetime: { id: "lifetime", label: "Lifetime", days: 36500, usd: "35.00", php: "₱1,999", centavos: 199900, note: "A one-time donation that keeps Aphrodite alive, with the most gifts, open the longest", sends: 20, perDays: 90, giftDays: 90, words: 7500, photos: 24, liveWords: 300000 },
+  lifetime: { id: "lifetime", label: "Lifetime", days: 36500, usd: "34.99", regularUsd: "34.99", php: "₱2,242", regularPhp: "₱2,242", centavos: 224200, note: "A one-time donation that keeps Aphrodite alive, with the most gifts, open the longest", sends: 20, perDays: 90, giftDays: 90, words: 7500, photos: 24, liveWords: 300000 },
 };
 
 /** The time-limited passes, shown side by side; the lifetime pass sits below them. */
 export const timedPlanIds = planIds.filter(id => id !== "lifetime");
+export type TimedPlanId = typeof timedPlanIds[number];
+
+/** How many months each timed pass covers, for savings and per-month comparisons. */
+export const PLAN_MONTHS: Record<TimedPlanId, number> = { month: 1, quarter: 3, year: 12 };
+
+/** Whole-percent discount compared to buying the 1-month pass repeatedly (0 for 1 month). */
+export function planSavingsPct(plan: TimedPlanId, usd: Record<PlanId, string> = { month: PLANS.month.usd, quarter: PLANS.quarter.usd, year: PLANS.year.usd, lifetime: PLANS.lifetime.usd }) {
+  const months = PLAN_MONTHS[plan];
+  if (months <= 1) return 0;
+  const monthly = Number(usd.month);
+  const total = Number(usd[plan]);
+  if (!monthly || !total) return 0;
+  return Math.max(0, Math.round((1 - total / (monthly * months)) * 100));
+}
+
+/** Effective monthly dollar cost of a timed pass, formatted to two decimals (e.g. "2.50", "1.25"). */
+export function planMonthlyUsd(plan: TimedPlanId, usd: Record<PlanId, string>) {
+  return (Number(usd[plan]) / PLAN_MONTHS[plan]).toFixed(2);
+}
+
+/** What paying month-by-month for the same duration would cost (e.g. "8.97", "35.88"). */
+export function planCompareUsd(plan: TimedPlanId, usd: Record<PlanId, string>) {
+  return (Number(usd.month) * PLAN_MONTHS[plan]).toFixed(2);
+}
+
+/** Whole-percent Christmas Sale discount off the plan's regular price (e.g. 12, 19, 20, 29). */
+export function planSalePct(
+  plan: PlanId,
+  usd: Record<PlanId, string> = { month: PLANS.month.usd, quarter: PLANS.quarter.usd, year: PLANS.year.usd, lifetime: PLANS.lifetime.usd },
+  regularUsd: Record<PlanId, string> = { month: PLANS.month.regularUsd, quarter: PLANS.quarter.regularUsd, year: PLANS.year.regularUsd, lifetime: PLANS.lifetime.regularUsd },
+) {
+  const regular = Number(regularUsd[plan]);
+  const sale = Number(usd[plan]);
+  if (!regular || !sale || sale >= regular) return 0;
+  return Math.max(0, Math.round((1 - sale / regular) * 100));
+}
+
+/** Dollar amount saved during the Christmas Sale (e.g. "0.40", "1.40", "3.00", "10.00"). */
+export function planSaleSavingsUsd(
+  plan: PlanId,
+  usd: Record<PlanId, string> = { month: PLANS.month.usd, quarter: PLANS.quarter.usd, year: PLANS.year.usd, lifetime: PLANS.lifetime.usd },
+  regularUsd: Record<PlanId, string> = { month: PLANS.month.regularUsd, quarter: PLANS.quarter.regularUsd, year: PLANS.year.regularUsd, lifetime: PLANS.lifetime.regularUsd },
+) {
+  return Math.max(0, Number(regularUsd[plan]) - Number(usd[plan])).toFixed(2);
+}
 
 /** Puts a message into words: the page passes its translator (lib/i18n `t`); the server keeps English. */
 type Translate = (english: string, vars?: Record<string, string | number>) => string;
 const english: Translate = (s, vars) => (vars ? s.replace(/\{(\d+)\}/g, (_, k: string) => String(vars[k] ?? "")) : s);
 
-/** What sending costs, in a line, wherever the page mentions it: with the visitor's prices (lib/pricing.ts) when known. */
-export const sendCostLine = (tr: Translate = english, prices?: { usd: Record<PlanId, string>; peso: boolean }) => {
+/** What sending costs, in a line, wherever the page mentions it: with the visitor's local currency when non-USD. */
+export const sendCostLine = (tr: Translate = english, prices?: { usd: Record<PlanId, string>; peso: boolean; local?: { currency: string; prices: Record<PlanId, string> } | null }) => {
   const usd = prices?.usd.month ?? PLANS.month.usd;
   if (FREE_GIFT_ENABLED) return tr("Your first gift is free, then a pass from ${0}.", { 0: usd });
-  return prices && !prices.peso ? tr("Passes from ${0}.", { 0: usd }) : tr("Passes from ${0} or {1}.", { 0: usd, 1: PLANS.month.php });
+  const localMonth = prices ? (prices.local?.prices.month ?? (prices.peso ? PLANS.month.php : null)) : PLANS.month.php;
+  return !localMonth ? tr("Passes from ${0}.", { 0: usd }) : tr("Passes from ${0} or {1}.", { 0: usd, 1: localMonth });
 };
 
 export const limitsOf = (tier: TierId): Limits => (tier === "trial" ? TRIAL : PLANS[tier]);
@@ -118,6 +174,8 @@ export type AccountStatus = {
   sendsResetAt: number;
   /** Active, with sends left. */
   canSend: boolean;
+  /** True once for existing paid users (not lifetime) who have not yet seen the price-update thank-you notice. */
+  priceNotice?: boolean;
 };
 
 /** The PayPal order's custom_id for a pass: ties the payment to who bought it and which plan. */

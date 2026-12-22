@@ -3,17 +3,18 @@
 // grading, vignette and grain) that turn a render into a picture.
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { OpticalBloomPass } from "./optical-bloom";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { GlintPass } from "./glints";
+import { createArtPass, type ArtMode } from "./art-pass";
+import { createCinemaPass } from "./cinema-pass";
 import { LensPass, ScenePass } from "./lens";
-import { mix, themeColor, type ColorName, type FlowerSpec, type Mood, type Setting } from "@/lib/flower-spec";
+import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting } from "@/lib/flower-spec";
 import { SAND, seaSky } from "./undersea";
+import { auroraPaletteFor } from "./aurora";
 
-export type SkyLook = { top: string; horizon: string; bottom: string; glow: string; glowDir: [number, number, number]; glowSize: number; stars: number; haze?: number };
+export type SkyLook = { top: string; horizon: string; bottom: string; glow: string; glowDir: [number, number, number]; glowSize: number; stars: number; haze?: number; clouds?: number };
 
 const moodSkies: Record<Mood, SkyLook> = {
   tender: { top: "#8fb0e6", horizon: "#eaf1fb", bottom: "#d9e3f2", glow: "#fff1d6", glowDir: [0.45, 0.42, -0.78], glowSize: 0.35, stars: 0 },
@@ -82,24 +83,50 @@ const toonPaper: SkyLook = { top: "#eadcc2", horizon: "#f7efe0", bottom: "#f1e6d
 const toonOvercast: SkyLook = { ...toonPaper, top: "#d6d3cc", horizon: "#ece8df", bottom: "#e2ddd3" };
 
 const christmasNight: SkyLook = { ...timeSkies.night, top: "#0c1736", horizon: "#22356b", bottom: "#111d44" };
+/** Fine-art dark velvet midnight / obsidian studio backdrop for luminous crystal, prism & bioluminescent portraits. */
+const portraitObsidian: SkyLook = { top: "#010103", horizon: "#030306", bottom: "#010102", glow: "#0d1322", glowDir: [-0.35, 0.72, -0.58], glowSize: 0.12, stars: 0, haze: 0.12 };
+const portraitMidnight: SkyLook = { top: "#040814", horizon: "#0b1428", bottom: "#030610", glow: "#24487e", glowDir: [-0.38, 0.65, -0.64], glowSize: 0.24, stars: 0, haze: 0.20 };
+/** Blue-hour twilight sky with procedural moody clouds & peach-gold sunset ribbon behind distant mountains (Reference Image 4!). */
+const lanternHillSky: SkyLook = { top: "#243448", horizon: "#788aa0", bottom: "#0c1728", glow: "#ffd6a2", glowDir: [-0.46, 0.085, -0.88], glowSize: 0.72, stars: 0.06, haze: 0.36, clouds: 1 };
 
 /**
  * WALL-E, EVE and the snowman alone stand on a plain studio floor, unless a time of day or weather is said ("Eve waving
  * at sunset", "WALL-E in the rain"): then they're outdoors, on an open field under that sky.
  */
-export const robotsOutdoors = (spec: FlowerSpec) => !!spec.bare && (spec.sky !== "day" || spec.weather.length > 0);
+export const robotsOutdoors = (spec: FlowerSpec) => !!spec.bare && (spec.sky !== "day" || spec.weather.length > 0 || spec.effects.includes("seeds") || spec.effects.includes("aurora"));
 
 export function skyFor(spec: FlowerSpec): SkyLook {
+  if (spec.setting === "portrait") {
+    return spec.effects.includes("crystaldew") && !spec.effects.includes("prism") ? portraitMidnight : portraitObsidian;
+  }
+  if (spec.effects.includes("aurora") && spec.setting !== "underwater") {
+    const pal = auroraPaletteFor(spec);
+    return {
+      top: `#${pal.zenith.getHexString()}`,
+      horizon: `#${pal.horizon.getHexString()}`,
+      bottom: "#02050c",
+      glow: `#${pal.mid.getHexString()}`,
+      glowDir: [0.08, 0.24, -0.96],
+      glowSize: 0.12,
+      stars: 0.65,
+      haze: 0.42,
+    };
+  }
+  if (spec.setting === "lanternhill") {
+    return spec.sky === "night"
+      ? { ...lanternHillSky, top: "#0c1528", horizon: "#364b74", glow: "#b8ceff", stars: 0.65 }
+      : lanternHillSky;
+  }
   if (spec.setting === "moonpond") return moonpondSky;
   // Under the sea, the water all round takes the sky's place.
   if (spec.setting === "underwater") return seaSky(spec.sky);
   // A Christmas gift at night stands in the deep navy of a winter shop window, never tinted by flowers.
   if (spec.setting === "christmas" && spec.sky === "night") return christmasNight;
   if (spec.style === "toon" && spec.sky === "day") return dressed(spec.weather.some(w => w !== "mist") ? toonOvercast : toonPaper, themeColor(spec), 0.16);
-  // The open field by night (the robots, a meadow, a pond, a waterfall): the tender blue nocturne, the flowers' color
-  // a faint glow at the horizon.
-  if (spec.sky === "night" && spec.style !== "toon" && (robotsOutdoors(spec) || (!spec.bare && ["pond", "meadow", "waterfall"].includes(spec.setting)))) {
-    const theme = spec.bare ? undefined : themeColor(spec);
+  // The open field by night (the robots, a meadow, a pond, a waterfall, or a Christmas winter diorama):
+  // the tender moonlit blue nocturne with glowing full moon and silver horizon over the snowy hills.
+  if (spec.sky === "night" && spec.style !== "toon" && (robotsOutdoors(spec) || (!spec.bare && ["pond", "meadow", "waterfall", "diorama"].includes(spec.setting)))) {
+    const theme = (spec.bare || spec.setting === "diorama") ? undefined : themeColor(spec);
     return theme ? { ...robotNight, horizon: mix(robotNight.horizon, flowerSkies[theme].top, 0.25) } : robotNight;
   }
   const look = skyOf(spec);
@@ -119,13 +146,16 @@ function skyOf(spec: FlowerSpec): SkyLook {
   return dressed(moodSkies[spec.mood], theme, 0.7);
 }
 
-const natural: Setting[] = ["pond", "meadow", "waterfall", "moonpond"];
+const natural: Setting[] = ["pond", "meadow", "waterfall", "moonpond", "diorama"];
 
-/** The ground: a seamless studio floor for bouquets and vases, grass that fades into haze for outdoor scenes. */
+/** The ground: a seamless studio floor for bouquets and vases, grass or snow that fades into haze for outdoor scenes. */
 export function groundFor(spec: FlowerSpec, sky: SkyLook) {
   // Robots alone stand on a plain warm stone floor (a lotus they hold doesn't make a pond).
   if (spec.bare && !robotsOutdoors(spec)) return new THREE.Color(spec.sky === "night" ? "#3d4260" : "#b3a596").lerp(new THREE.Color(sky.horizon), 0.15);
+  if (spec.setting === "portrait") return new THREE.Color("#020308");
+  if (spec.setting === "lanternhill") return new THREE.Color("#0b1424");
   if (spec.setting === "moonpond") return new THREE.Color("#04070f");
+  if (spec.setting === "diorama") return new THREE.Color(spec.sky === "night" ? "#6d7fa8" : "#e3ecf7").lerp(new THREE.Color(sky.horizon), 0.18);
   // (The sand under the water, tinged with its blue: the light thrown back up.)
   if (spec.setting === "underwater") return new THREE.Color(SAND).lerp(new THREE.Color(sky.bottom), 0.4);
   if (natural.includes(spec.setting) || robotsOutdoors(spec)) {
@@ -144,7 +174,7 @@ export function createSky() {
   const uniforms = {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, haze: { value: new THREE.Color() },
     glow: { value: new THREE.Color() }, glowDir: { value: new THREE.Vector3(0, 0.4, -1).normalize() }, glowSize: { value: 0.3 },
-    stars: { value: 0 }, time: { value: 0 },
+    stars: { value: 0 }, clouds: { value: 0 }, time: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
@@ -156,44 +186,85 @@ export function createSky() {
         gl_Position = p.xyww; // always at the far plane
       }`,
     fragmentShader: /* glsl */`
+      precision highp float;
       uniform vec3 top, horizon, bottom, haze, glow, glowDir;
-      uniform float glowSize, stars, time;
+      uniform float glowSize, stars, clouds, time;
       varying vec3 vDir;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float hash2(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float vnoise2(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float cloudFbm(vec2 p) {
+        float s = 0.0, a = 0.5;
+        mat2 m = mat2(1.62, 1.18, -1.18, 1.62);
+        for (int i = 0; i < 5; i++) { s += a * vnoise2(p); p = m * p + vec2(3.7, 1.9); a *= 0.5; }
+        return s;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = h > 0.0 ? mix(horizon, top, pow(clamp(h * 1.6, 0.0, 1.0), 0.6)) : mix(horizon, bottom, pow(clamp(-h * 3.0, 0.0, 1.0), 0.6));
+        vec3 col = h > 0.0
+          ? mix(horizon, top, pow(clamp(h * 1.6, 1e-4, 1.0), 0.6))
+          : mix(horizon, bottom, pow(clamp(-h * 3.0, 1e-4, 1.0), 0.6));
         // The haze at the horizon is exactly the fog color, so land and sky meet without a seam.
         col = mix(haze, col, smoothstep(0.0, 0.09, h));
         float lift = smoothstep(0.0, 0.1, h);
-        float g = max(dot(d, normalize(glowDir)), 0.0);
-        // A crisp disc, white-hot at the center and warm at the rim, in a soft glow that fades into the sky.
-        float disc = smoothstep(0.99962, 0.99978, g);
-        float core = smoothstep(0.99972, 0.99995, g);
-        vec3 face = mix(glow, vec3(1.0, 0.98, 0.94), core);
-        col = mix(col, face * (1.25 + stars), disc);
-        col += glow * (pow(g, 1400.0) * 0.45 + pow(g, 160.0) * 0.32 * glowSize + pow(g, 14.0) * 0.07 * glowSize * (1.0 - stars)) * lift;
+        // Strictly clamp g into [1e-4, 1.0] so mobile GPUs (Adreno FP16) never produce NaN from pow(0) or +Inf from pow(>1, 1400)!
+        float g = clamp(dot(d, normalize(glowDir)), 1e-4, 1.0);
+        if (clouds > 0.01) {
+          // Photorealistic blue-hour dusk horizon ribbon (warm peach-apricot afterglow peeking behind mountains) + layered FBM twilight clouds!
+          float az = clamp(dot(normalize(vec2(d.x, d.z)), normalize(vec2(glowDir.x, glowDir.z))), -1.0, 1.0);
+          float afterglow = smoothstep(0.32, 0.99, az) * exp(-pow((h - 0.068) / 0.055, 2.0));
+          float softBand = smoothstep(0.05, 0.85, az) * exp(-pow((h - 0.09) / 0.11, 2.0));
+          col += vec3(1.18, 0.78, 0.46) * afterglow * 0.68 * clouds;
+          col += vec3(0.68, 0.52, 0.42) * softBand * 0.24 * clouds;
+          if (h > 0.015) {
+            vec2 planeUv = d.xz / (h + 0.18);
+            vec2 drift = vec2(time * 0.008, -time * 0.004);
+            float c1 = cloudFbm(planeUv * vec2(0.85, 1.55) + drift);
+            float c2 = cloudFbm(planeUv * vec2(2.1, 3.2) - drift * 1.4 + vec2(7.3, 4.1));
+            float deck = smoothstep(0.42, 0.80, c1 * 0.74 + c2 * 0.26) * smoothstep(0.02, 0.15, h) * smoothstep(0.95, 0.12, h);
+            float denseBelly = smoothstep(0.56, 0.86, c1 * 0.82 + c2 * 0.18);
+            vec3 cloudDark = mix(vec3(0.14, 0.19, 0.27), vec3(0.22, 0.28, 0.37), 1.0 - denseBelly);
+            vec3 cloudRim = mix(vec3(0.42, 0.50, 0.60), vec3(0.88, 0.68, 0.52), smoothstep(0.45, 0.95, az) * exp(-h * 5.2));
+            vec3 cloudCol = mix(cloudRim, cloudDark, denseBelly * 0.82);
+            col = mix(col, cloudCol, deck * 0.86 * clouds);
+          }
+        } else {
+          // A crisp disc, white-hot at the center and warm at the rim, in a soft glow that fades into the sky.
+          float disc = smoothstep(0.99962, 0.99978, g);
+          float core = smoothstep(0.99972, 0.99995, g);
+          vec3 face = mix(glow, vec3(1.0, 0.98, 0.94), core);
+          col = mix(col, face * (1.25 + stars), disc);
+          col += glow * (pow(g, 1400.0) * 0.45 + pow(g, 160.0) * 0.32 * glowSize + pow(g, 14.0) * 0.07 * glowSize * (1.0 - stars)) * lift;
+        }
         if (stars > 0.0) {
           vec3 p = d * 220.0, cell = floor(p);
           float r = hash(cell), twinkle = 0.6 + 0.4 * sin(time * 2.0 + r * 60.0);
           float star = step(0.987, r) * smoothstep(0.32, 0.0, length(fract(p) - 0.5)) * smoothstep(0.02, 0.25, h);
-          col += vec3(0.85, 0.9, 1.0) * star * twinkle * stars * (1.2 + 2.0 * step(0.997, r));
+          col += vec3(0.85, 0.9, 1.0) * star * twinkle * stars * (1.2 + 2.0 * step(0.997, r)) * (1.0 - clouds * 0.72);
         }
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(8.0)), 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(60, 48, 24), material);
   mesh.renderOrder = -1;
   mesh.userData.noInk = true;
   mesh.frustumCulled = false;
-  const target = { top: new THREE.Color(), horizon: new THREE.Color(), bottom: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), glowDir: new THREE.Vector3(), glowSize: 0.3, stars: 0 };
+  const target = { top: new THREE.Color(), horizon: new THREE.Color(), bottom: new THREE.Color(), haze: new THREE.Color(), glow: new THREE.Color(), glowDir: new THREE.Vector3(), glowSize: 0.3, stars: 0, clouds: 0 };
   return {
     mesh, uniforms,
     set(look: SkyLook, immediate: boolean) {
       target.top.set(look.top); target.horizon.set(look.horizon); target.bottom.set(look.bottom); target.glow.set(look.glow);
       target.haze.copy(hazeOf(look));
-      target.glowDir.set(...look.glowDir).normalize(); target.glowSize = look.glowSize; target.stars = look.stars;
+      target.glowDir.set(...look.glowDir).normalize(); target.glowSize = look.glowSize; target.stars = look.stars; target.clouds = look.clouds ?? 0;
       if (immediate) this.ease(1);
     },
     ease(k: number) {
@@ -201,6 +272,7 @@ export function createSky() {
       uniforms.glow.value.lerp(target.glow, k); uniforms.glowDir.value.lerp(target.glowDir, k).normalize();
       uniforms.glowSize.value += (target.glowSize - uniforms.glowSize.value) * k;
       uniforms.stars.value += (target.stars - uniforms.stars.value) * k;
+      uniforms.clouds.value += (target.clouds - uniforms.clouds.value) * k;
     },
     dispose() { mesh.geometry.dispose(); material.dispose(); },
   };
@@ -214,7 +286,12 @@ const GradeShader = {
   vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse; uniform float time, vignette, grain, curve, paper, paperLift, wash; uniform vec3 lift, paperTint, paperDark, paperWarm, highlight; uniform vec2 texel; varying vec2 vUv;
-    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    // Precision-safe hash without sin() so smooth skies/gradients never show trig-precision shimmer across GPUs
+    float rand(vec2 co) {
+      vec3 p3 = fract(vec3(co.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
     float vnoise(vec2 p) {
       vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(rand(i), rand(i + vec2(1, 0)), f.x), mix(rand(i + vec2(0, 1)), rand(i + vec2(1, 1)), f.x), f.y);
@@ -246,7 +323,8 @@ const GradeShader = {
       col *= mix(vec3(1.0), highlight, smoothstep(0.45, 1.0, dot(col, vec3(0.333))) * 0.12 * (1.0 - paper));
       float v = smoothstep(0.95, 0.25, length((vUv - 0.5) * vec2(1.05, 1.0)));
       col *= mix(1.0 - vignette, 1.0, v);
-      col += (rand(vUv * 1000.0 + time) - 0.5) * grain;
+      // Subtle temporally-stable micro-dither (prevents 8-bit sky banding with zero 60Hz shimmer/flicker!)
+      col += (rand(gl_FragCoord.xy) - 0.5) * grain;
       if (paper > 0.0) {
         // Mesh toon is painted on paper. The paper is fixed to the page (it doesn't move with the scene), so it reads as
         // the sheet the picture is on: fine tooth, long fibers, and soft blooms where the wash pooled.
@@ -264,7 +342,29 @@ const GradeShader = {
         painted = mix(painted, paperTint * (1.0 + (tooth - 0.5) * 0.04), edge * 0.45);
         col = mix(col, painted, paper);
       }
-      gl_FragColor = vec4(col, c.a);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+};
+
+/**
+ * HDR NaN/Inf firewall run right before UnrealBloomPass: kills any NaN, -Inf, +Inf, or FP16 overflow (>60000)
+ * from specular peaks or mobile driver precision edge cases so bloom can NEVER smear a bad pixel into flashing white blobs!
+ */
+const SanitizeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 safe = vec3(
+        (c.r >= 0.0 && c.r < 60000.0) ? min(c.r, 12.0) : 0.0,
+        (c.g >= 0.0 && c.g < 60000.0) ? min(c.g, 12.0) : 0.0,
+        (c.b >= 0.0 && c.b < 60000.0) ? min(c.b, 12.0) : 0.0
+      );
+      gl_FragColor = vec4(safe, 1.0);
     }`,
 };
 
@@ -423,41 +523,77 @@ const InkShader = {
  */
 const BLOOM_R187 = 0.6;
 
-export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, options: { ao: boolean; pixelRatio: number; lite?: boolean }) {
-  const samples = options.pixelRatio >= 1.4 ? 2 : 4;
-  // With the lens, the scene is drawn into its own buffer that keeps its depth (the lens reads it), so the effects'
-  // buffers need no antialiasing of their own.
-  const scenePass = options.ao ? new ScenePass(scene, camera, samples) : null;
-  const target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: scenePass ? 0 : samples });
+/**
+ * Ultra-fast zero-redraw Depth-Based Screen-Space Ambient Occlusion (Three.js r188 compatible!).
+ * Reads `scenePass.depthTexture` directly — zero duplicate geometry draw calls, zero DoubleSide petal flicker,
+ * and soft natural contact/crease shading in petal folds, ribbons, and grounded objects.
+ */
+const DepthAOShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    tDepth: { value: null },
+    texel: { value: new THREE.Vector2(1 / 1000, 1 / 1000) },
+    near: { value: 0.25 },
+    far: { value: 140 },
+    intensity: { value: 0.42 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tDiffuse, tDepth;
+    uniform vec2 texel;
+    uniform float near, far, intensity;
+    varying vec2 vUv;
+    float linDepth(vec2 uv) {
+      float z = texture2D(tDepth, uv).x * 2.0 - 1.0;
+      return (2.0 * near * far) / max(far + near - z * (far - near), 0.0001);
+    }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float d0 = linDepth(vUv);
+      // Skip distant sky & horizon where AO adds zero value.
+      if (d0 > far * 0.65) { gl_FragColor = c; return; }
+      float occ = 0.0;
+      float rad = clamp(18.0 / max(d0, 1.2), 2.5, 11.0);
+      // 8 golden-angle dual-ring depth samples with smooth range attenuation (zero dark halo artifacts!).
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 2.399963 + 0.35;
+        float r = rad * (0.45 + 0.55 * (float(i) / 7.0));
+        vec2 off = vec2(cos(a), sin(a)) * texel * r;
+        float ds = linDepth(clamp(vUv + off, vec2(0.001), vec2(0.999)));
+        float diff = d0 - ds;
+        float rangeCheck = smoothstep(0.52, 0.04, abs(diff));
+        occ += smoothstep(0.012, 0.16, diff) * rangeCheck;
+      }
+      float ao = 1.0 - clamp((occ / 8.0) * intensity, 0.0, 0.48);
+      gl_FragColor = vec4(c.rgb * ao, c.a);
+    }`,
+};
+
+export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, options: { ao: boolean; pixelRatio: number; lite?: boolean; msaaSamples?: number; aoSamples?: number }) {
+  // Never allocate MSAA on EffectComposer's HalfFloat ping-pong buffers (triggers white tile-resolve flashes on Qualcomm Adreno / Android Chrome!).
+  // Desktop renders the 3D scene once into a multisampled ScenePass and blits into samples:0 ping-pong buffers; mobile uses samples:0 + crisp DPR.
+  const samples = options.msaaSamples ?? (options.lite ? 0 : (options.pixelRatio >= 1.4 ? 2 : 4));
+  // Always draw via ScenePass (samples:0 on lite/mobile) so EVERY tier has a real hardware depth buffer for
+  // depth-occluded volumetric god rays, lens flares & fast zero-redraw ambient occlusion!
+  const scenePass = new ScenePass(scene, camera, samples);
+  const target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 0 });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(scenePass ?? new RenderPass(scene, camera));
-  let ao: GTAOPass | null = null;
+  composer.addPass(scenePass);
+  let ao: ShaderPass | null = null;
   if (options.ao) {
-    ao = new GTAOPass(scene, camera, 2, 2);
-    ao.output = GTAOPass.OUTPUT.Default;
-    ao.blendIntensity = 0.85;
-    ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 8 });
-    // The occlusion pass redraws the scene's depth with one solid material, ignoring transparency, and only skips
-    // points and lines. A mist or cloud sprite (or the soft contact shadow) would become a solid wall there, and
-    // everything behind it would turn into a dark rectangle. Hide see-through things while it measures.
-    const measure = ao.render.bind(ao), hidden: THREE.Object3D[] = [];
-    const seeThrough = (o: THREE.Object3D) => {
-      if ((o as THREE.Sprite).isSprite || o.userData.noAO) return true;
-      const material = (o as THREE.Mesh).material;
-      return !!material && (Array.isArray(material) ? material : [material]).some(m => (m.transparent && !m.depthWrite) || m.alphaTest > 0);
-    };
-    ao.render = (...args: Parameters<GTAOPass["render"]>) => {
-      scene.traverseVisible(o => { if (seeThrough(o)) hidden.push(o); });
-      for (const o of hidden) o.visible = false;
-      try { measure(...args); } finally { for (const o of hidden) o.visible = true; hidden.length = 0; }
-    };
+    ao = new ShaderPass(DepthAOShader);
+    ao.uniforms.tDepth.value = scenePass.depthTexture;
+    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.42 : 0.34;
     composer.addPass(ao);
   }
-  // The lens (depth of field and sun rays), from the depth the scene was drawn with; the lighter tier goes without.
-  const lens = scenePass ? new LensPass(scenePass.depthTexture, camera) : null;
+  // The lens (depth of field and volumetric sun rays), reading `scenePass.depthTexture`; lite skips heavy bokeh blur.
+  const lens = options.ao ? new LensPass(scenePass.depthTexture, camera) : null;
   if (lens) composer.addPass(lens);
-  // Only true highlights (moon, glints, fireflies) glow; a pale sky must never bloom.
-  const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.3, 0.35, 1.3); // white paper in key light must not glow
+  // Physically-based Dual-Filter Karis-Average HDR Optical Bloom (silky artistic glow, zero chalky white fog!)
+  const bloom = new OpticalBloomPass(0.30, 0.40, 1.2, Boolean(options.lite));
   let dropped = false;
   // Mesh toon's ink, only while toon is on: drawn before bloom, so a glowing moon still glows over its outline.
   const ink = new ShaderPass(InkShader);
@@ -529,6 +665,8 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     }
   };
   composer.addPass(ink);
+  const sanitize = new ShaderPass(SanitizeShader);
+  composer.addPass(sanitize);
   composer.addPass(bloom);
   // Star glints on the brightest lights, at night only (by day nothing is bright enough to need one).
   const glint = new GlintPass(options.lite);
@@ -542,6 +680,12 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   composer.addPass(paintPass);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
+  // Real-time cinematic photography, depth-occluded volumetric god rays & optical lens flare pass.
+  const cinemaPass = createCinemaPass(scenePass.depthTexture);
+  composer.addPass(cinemaPass.pass);
+  // Real-time Maxime Heckel-inspired ASCII art, 8x8 Bayer Pixel art, Pixel-Sculpted ASCII+Pixel, and Slanted Shattered Glass view.
+  const artPass = createArtPass();
+  composer.addPass(artPass.pass);
   let effectsCompiled = false;
   // (The same as the passes' own full-screen triangle: a position and uv, no normals, or each shader would be another.)
   const quad = new THREE.BufferGeometry();
@@ -556,23 +700,30 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       composer.setSize(width, height);
       const w = Math.max(1, Math.round(width * pixelRatio)), h = Math.max(1, Math.round(height * pixelRatio));
       facingTarget.setSize(w, h);
+      if (ao) ao.uniforms.texel.value.set(1 / w, 1 / h);
       grade.uniforms.texel.value.set(1 / w, 1 / h);
       paintPass.uniforms.texel.value.set(1 / w, 1 / h);
       paintPass.uniforms.scale.value = Math.max(1, h / 820); // (strokes the same size on any screen)
       ink.uniforms.texel.value.set(1 / w, 1 / h);
       // About one CSS pixel of line, a touch more on sharp screens.
       ink.uniforms.width.value = Math.max(1.6, pixelRatio * 1.5);
+      cinemaPass.setSize(width, height, pixelRatio);
+      artPass.setSize(width, height, pixelRatio);
     },
     render(time: number, look: {
       night: boolean; glow?: { strength: number; radius: number; threshold: number }; ink?: { strength: number; color: THREE.Color; fadeNear: number; fadeFar: number; paper: THREE.Color; drawn?: number; clean?: boolean };
       /** The lens: where the camera focuses and how deep the sharp zone is; the sun's place on screen, its color, how strong its rays. */
-      lens?: { focus: number; range: number; sun: THREE.Vector2 | null; sunColor: THREE.Color; rays: number; /** false: sharp throughout */ blur?: boolean };
+      lens?: { focus: number; range: number; sun: THREE.Vector2 | null; sunColor: THREE.Color; rays: number; /** false: sharp throughout */ blur?: boolean; aperture?: number; bokehPop?: number };
       /** The light's color, for the split toning of the highlights (linear). */
       light?: THREE.Color;
       /** Watercolor: how much of the picture is painted in washes (0 to 1). */
       wash?: number;
       /** Painted (the robots' open field): gouache (0) by day to oil (1) at sunset. Absent: not painted. */
       paint?: { oil: number };
+      /** Cinematic photography, 360-degree volumetric god rays & atmospheric GI, and depth-occluded optical lens flare. */
+      cinema?: { mode?: CinemaLook; flare?: number; volumetric?: number; sun: THREE.Vector2 | null; sunVis?: number; rayVis?: number; sunDirWorld?: THREE.Vector3; sunColor: THREE.Color };
+      /** Real-time art modes: ASCII, Pixel, ASCII+Pixel fusion, and/or Broken Glass fracture refraction. */
+      art?: { mode: ArtMode; glass: boolean; glassProgress?: number };
     }) {
       const wash = look.wash ?? 0;
       paintPass.enabled = !!look.paint;
@@ -584,14 +735,22 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         c.multiplyScalar(1 / m);
       }
       grade.uniforms.time.value = time % 10;
+      if (ao && ao.enabled) {
+        ao.uniforms.near.value = camera.near;
+        ao.uniforms.far.value = camera.far;
+      }
       const toon = look.ink?.strength ?? 0;
       if (lens) {
-        // (Off with the occlusion pass, whose depth it reads, and for toon's flat paint.)
-        const on = !!look.lens && !!ao?.enabled && toon === 0 && wash === 0;
+        // Reads depth from `scenePass.depthTexture` (independent of GTAO), so bokeh & sun rays stay ON even if AO drops!
+        // Skip the heavy 30-tap bokeh pass on crisp scenes with no blur/rays (e.g., papercraft) for big laptop FPS savings!
+        const needsLens = Boolean(look.lens && (look.lens.blur !== false || (look.lens.rays ?? 0) > 0.002));
+        const on = needsLens && toon === 0 && wash === 0;
         lens.enabled = on;
         if (on && look.lens) {
           lens.focus = look.lens.focus; lens.range = look.lens.range;
           lens.blurOn = look.lens.blur !== false;
+          lens.aperture = look.lens.aperture ?? 1;
+          lens.bokehPop = look.lens.bokehPop ?? 0;
           lens.sun = look.lens.sun; lens.rays = look.lens.rays;
           lens.sunColor.copy(look.lens.sunColor);
         }
@@ -608,8 +767,8 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       const drawn = (look.ink?.drawn ?? 0) > 0;
       grade.uniforms.paperDark.value.setRGB(...(drawn ? [0.1, 0.09, 0.32] as const : [0.17, 0.115, 0.095] as const));
       grade.uniforms.paperWarm.value.set(...(drawn ? [0.99, 1.0, 1.005] as const : [1.02, 1.0, 0.97] as const));
-      // Toon is clean paint: no film grain, a gentler contrast curve.
-      grade.uniforms.grain.value = 0.018 * (1 - toon) * (look.paint ? 0.3 : 1); // (paint has its own paper or canvas)
+      // Toon is clean paint: no grain; photoreal keeps a whisper-quiet anti-banding dither (zero flicker).
+      grade.uniforms.grain.value = 0.006 * (1 - toon) * (look.paint ? 0.3 : 1);
       grade.uniforms.curve.value = 0.22 - toon * 0.06;
       ink.enabled = toon > 0;
       if (look.ink && toon > 0) {
@@ -621,19 +780,33 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         ink.uniforms.fadeNear.value = look.ink.fadeNear; ink.uniforms.fadeFar.value = look.ink.fadeFar;
         drawFacing();
       }
-      bloom.strength = (look.glow?.strength ?? (look.night ? 0.42 : 0.26)) * BLOOM_R187;
-      bloom.radius = look.glow?.radius ?? 0.35;
-      // By day only blazing highlights glow (white paper in sunlight must not); at night the moon and fireflies do.
-      bloom.threshold = look.glow?.threshold ?? (look.night ? 1.1 : 1.8);
-      // Night: a star-filter glint on flames, bulbs, fireflies and the moon. A gift with its own glow (Christmas lights)
-      // sets how bright a light must be to throw one, so the snow lit beside it never does.
-      glint.enabled = look.night && !dropped;
+      bloom.strength = (look.glow?.strength ?? (look.night ? 0.38 : 0.24)) * BLOOM_R187;
+      bloom.radius = look.glow?.radius ?? 0.38;
+      // By day only blazing highlights glow (white paper in sunlight must not); at night soft-knee HDR lifts only real radiance.
+      bloom.threshold = look.glow?.threshold ?? (look.night ? 1.15 : 1.75);
+      // Night: a star-filter glint on flames, bulbs, fireflies and the moon.
+      glint.enabled = look.night;
       glint.threshold = look.glow ? look.glow.threshold * 1.2 : 3.3;
       glint.strength = 0.08 * (1 - toon * 0.4);
+      cinemaPass.update({
+        mode: look.cinema?.mode,
+        flare: look.cinema?.flare ?? 0,
+        volumetric: look.cinema?.volumetric ?? 0,
+        lite: Boolean(options.lite),
+        time,
+        sun: look.cinema?.sun ?? null,
+        sunVis: look.cinema?.sunVis ?? 0,
+        rayVis: look.cinema?.rayVis ?? 0,
+        sunDirWorld: look.cinema?.sunDirWorld,
+        camera,
+        sunColor: look.cinema?.sunColor ?? grade.uniforms.highlight.value,
+        night: look.night,
+      });
+      artPass.update({ time, mode: look.art?.mode ?? "none", glass: Boolean(look.art?.glass), glassProgress: look.art?.glassProgress ?? 1, night: look.night });
       composer.render();
     },
-    /** Turns off ambient occlusion and the star glints: the first things to go when a device can't keep up. */
-    dropAO() { dropped = true; if (ao) ao.enabled = false; glint.enabled = false; },
+    /** Turns off only heavy GTAO shading if a device genuinely struggles — keeps bokeh, bloom, glints & cinema looks alive! */
+    dropAO() { dropped = true; if (ao) ao.enabled = false; },
     /** Skips ambient occlusion for a scene that doesn't need it (unless it was already dropped for speed). */
     useAO(on: boolean) { if (ao) ao.enabled = on && !dropped; },
     /**
@@ -647,14 +820,6 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       try {
         renderer.setRenderTarget(scenePass?.target ?? composer.readBuffer);
         const waits = [renderer.compileAsync(object, camera, scene)];
-        // The occlusion pass draws the scene again in one material of its own (its normals), a shader for each kind of
-        // mesh: compiled the same way, each mesh wearing it just while three sets up its shader.
-        if (ao?.enabled) {
-          const worn: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
-          object.traverse(o => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { worn.push([mesh, mesh.material]); mesh.material = ao!.normalMaterial; } });
-          try { waits.push(renderer.compileAsync(object, camera, scene)); }
-          finally { for (const [mesh, material] of worn) mesh.material = material; }
-        }
         // The effects' own shaders too, the first time (they never change): each on a stand-in quad, in a buffer, except
         // the last pass, which draws to the screen. Otherwise the first picture still froze on them.
         if (!effectsCompiled) {
@@ -671,7 +836,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         return Promise.all(waits).then(() => object, () => object);
       } finally { renderer.setRenderTarget(was); }
     },
-    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
+    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
   };
 }
 

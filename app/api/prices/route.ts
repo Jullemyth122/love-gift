@@ -1,9 +1,11 @@
 import { countryOfRequest, pricingFor } from "../../../lib/pricing.ts";
+import { getLiveUsdRates } from "../../../lib/server/fx.ts";
 
-// The prices for whoever is asking, by the country of their internet address: the page shows these. (The server
-// charges by the same rule, so changing what the page shows changes nothing.) Never cached: each visitor has their own.
+// Real-time prices for whoever is asking, by the country of their internet address: the page shows these and
+// checkout charges by the same live FX rates. Never cached at the edge because each visitor has their own country.
 export async function GET(request: Request) {
-  return new Response(JSON.stringify(pricingFor(countryOfRequest(request))), {
+  const { rates } = await getLiveUsdRates();
+  return new Response(JSON.stringify(pricingFor(countryOfRequest(request), rates)), {
     headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", Vary: "x-vercel-ip-country" },
   });
 }

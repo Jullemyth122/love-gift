@@ -8,6 +8,7 @@ import { feelings } from "@/lib/lexicon";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { smooth } from "./flora";
 import type { Critter } from "./creatures";
+import { buildChristmasRobotDisplay, buildSantaCape, buildSantaHat, type RobotCapeAnchor, type RobotFestiveOptions, type RobotHatAnchor } from "./christmas-robots";
 
 /** Where WALL-E's tracks sit, measured from his own links (the distance between them sets how they run when he turns). */
 type TreadPrint = { lateral: number; width: number; back: number; front: number; pitch: number };
@@ -315,9 +316,35 @@ async function wallERig(): Promise<Rig> {
 
   // Head: turns about the bottom of the goggles. Yaw first, then pitch (nodding about z), then a little roll.
   const headBox = bounds(parts.head);
-  const head = pivot("head", new THREE.Vector3(centerOf(headBox).x, headBox.min.y, centerOf(headBox).z), mergeByMaterial(parts.head));
+  const headCenter = centerOf(headBox), headSize = headBox.getSize(new THREE.Vector3());
+  const head = pivot("head", new THREE.Vector3(headCenter.x, headBox.min.y, headCenter.z), mergeByMaterial(parts.head));
   head.rotation.order = "YZX";
+  head.userData.hatAnchor = {
+    x: -headSize.x * 0.14,
+    y: headSize.y * 0.88,
+    z: 0,
+    rx: headSize.z * 0.36,
+    rz: headSize.x * 0.36,
+    forward: "+x",
+    tiltBack: 0.22,
+  } satisfies RobotHatAnchor;
   rig.add(head);
+
+  const bodyBox = bounds(parts.body);
+  const bodyCenter = centerOf(bodyBox), bodySize = bodyBox.getSize(new THREE.Vector3());
+  // WALL-E's body mesh includes his neck stalk rising above his cube torso: anchor the cape cleanly on the TOP deck
+  // rim of his yellow cube (just ABOVE his side arm rails!) so the plush fur collar never clips his arms!
+  rig.userData.capeAnchor = {
+    topY: bodyBox.max.y - bodySize.y * 0.305,
+    bottomY: bodyBox.min.y + bodySize.y * 0.18,
+    cx: bodyCenter.x,
+    cz: bodyCenter.z,
+    backOffset: (bodyBox.min.x - bodyCenter.x) * 0.96,
+    frontOffset: (bodyBox.max.x - bodyCenter.x) * 0.94,
+    halfWidth: bodySize.z * 0.44,
+    forward: "+x",
+    shape: "box",
+  } satisfies RobotCapeAnchor;
 
   // Tracks.
   const links = parts.tread.flatMap(components);
@@ -407,13 +434,34 @@ async function eveRig(): Promise<Rig> {
   rig.add(mergeByMaterial([piece(meshes[bodyIndex])]));
   if (headIndex >= 0) {
     const b = boxes[headIndex];
-    const head = pivot("head", new THREE.Vector3(centerOf(b).x, b.min.y + (b.max.y - b.min.y) * 0.3, centerOf(b).z), mergeByMaterial([piece(meshes[headIndex])]));
+    const hc = centerOf(b), hs = b.getSize(new THREE.Vector3());
+    const head = pivot("head", new THREE.Vector3(hc.x, b.min.y + hs.y * 0.3, hc.z), mergeByMaterial([piece(meshes[headIndex])]));
     head.rotation.order = "YXZ"; // yaw, then pitch
+    head.userData.hatAnchor = {
+      x: 0,
+      y: hs.y * 0.62,
+      z: -hs.z * 0.08,
+      rx: hs.x * 0.37,
+      rz: hs.z * 0.37,
+      forward: "+z",
+      tiltBack: 0.26,
+    } satisfies RobotHatAnchor;
     rig.add(head);
   }
-  const bodyBox = boxes[bodyIndex], middle = centerOf(bodyBox);
+  const bodyBox = boxes[bodyIndex], middle = centerOf(bodyBox), bs = bodyBox.getSize(new THREE.Vector3());
   // Where she holds something close: in front of her chest. Stored for the cast, which places her floating arms.
-  rig.userData.chest = [middle.x, bodyBox.max.y - (bodyBox.max.y - bodyBox.min.y) * 0.32, bodyBox.max.z];
+  rig.userData.chest = [middle.x, bodyBox.max.y - bs.y * 0.32, bodyBox.max.z];
+  rig.userData.capeAnchor = {
+    topY: bodyBox.max.y - bs.y * 0.025,
+    bottomY: bodyBox.min.y + bs.y * 0.16,
+    cx: middle.x,
+    cz: middle.z,
+    backOffset: (bodyBox.min.z - middle.z) * 1.03,
+    frontOffset: (bodyBox.max.z - middle.z) * 1.04,
+    halfWidth: bs.x * 0.51,
+    forward: "+z",
+    shape: "oval",
+  } satisfies RobotCapeAnchor;
   for (const i of armIndexes) {
     const b = boxes[i], shoulder = new THREE.Vector3(centerOf(b).x, b.max.y, centerOf(b).z), arm3 = piece(meshes[i]);
     const length = b.max.y - b.min.y;
@@ -966,9 +1014,15 @@ function feelingPose(action: Doing | null, feeling: Doing | null, t: number) {
  * around and twirls, or does her moves.
  * `room` scales how far EVE flies (smaller among an arrangement than on the open floor).
  */
-export function robotCast(cast: { wallE: boolean; eve: boolean; flower: THREE.Object3D | null; moves?: RobotMove[]; room?: number; facing?: number }, onReady?: () => void, motion = true): Critter {
+export function robotCast(cast: { wallE: boolean; eve: boolean; flower: THREE.Object3D | null; moves?: RobotMove[]; room?: number; facing?: number; festive?: RobotFestiveOptions }, onReady?: () => void, motion = true): Critter {
   const group = new THREE.Group();
   const pair = cast.wallE && cast.eve;
+  const festiveUpdates: ((t: number) => void)[] = [];
+  if (cast.festive?.display) {
+    const disp = buildChristmasRobotDisplay(1225);
+    group.add(disp.object);
+    festiveUpdates.push(disp.update);
+  }
   // Only their own moves (the snowman's are played by snowman.ts).
   cast = { ...cast, moves: cast.moves?.filter(m => m.robot === "WALL-E" || m.robot === "EVE") };
   // Still scenes show the plain pose, not a frozen move.
@@ -1018,6 +1072,17 @@ export function robotCast(cast: { wallE: boolean; eve: boolean; flower: THREE.Ob
     };
     const grip = find("grip");
     if (cast.flower && grip) wallE.stem = hold(cast.flower, grip, scale, FLOWER_HEIGHT);
+    if (cast.festive?.hat && wallE.head?.userData.hatAnchor) {
+      const hat = buildSantaHat(wallE.head.userData.hatAnchor as RobotHatAnchor);
+      wallE.head.add(hat.object);
+      festiveUpdates.push(hat.update);
+    }
+    const wallERigNode = wallE.head?.parent;
+    if (cast.festive?.cape && wallERigNode?.userData.capeAnchor) {
+      const cape = buildSantaCape(wallERigNode.userData.capeAnchor as RobotCapeAnchor);
+      wallERigNode.add(cape.object);
+      festiveUpdates.push(cape.update);
+    }
   }));
   if (cast.eve) pending.push(rig("eve").then(template => {
     const object = template.clone(true), body = new THREE.Group();
@@ -1042,6 +1107,16 @@ export function robotCast(cast: { wallE: boolean; eve: boolean; flower: THREE.Ob
       carry.position.copy(holdAt);
       eve.stem = hold(cast.flower, carry, eve.scale, FLOWER_HEIGHT);
       eve.stem.children[0].position.y = -STEM_POINT.y * eve.stem.children[0].scale.y; // held mid-stem
+    }
+    if (cast.festive?.hat && eve.head?.userData.hatAnchor) {
+      const hat = buildSantaHat(eve.head.userData.hatAnchor as RobotHatAnchor);
+      eve.head.add(hat.object);
+      festiveUpdates.push(hat.update);
+    }
+    if (cast.festive?.cape && rigSpace.userData.capeAnchor) {
+      const cape = buildSantaCape(rigSpace.userData.capeAnchor as RobotCapeAnchor);
+      rigSpace.add(cape.object);
+      festiveUpdates.push(cape.update);
     }
   }));
 
@@ -1361,9 +1436,15 @@ export function robotCast(cast: { wallE: boolean; eve: boolean; flower: THREE.Ob
   const update = (t: number) => {
     if (!ready) return;
     if (born < 0) born = t;
-    if (!pair) { alone(t); return; }
-    if (start < 0) start = t;
-    story(t - start, t);
+    if (!pair) alone(t);
+    else {
+      if (start < 0) start = t;
+      story(t - start, t);
+    }
+    if (festiveUpdates.length) {
+      group.updateMatrixWorld(true);
+      for (const fn of festiveUpdates) fn(t);
+    }
   };
   return { object: group, update };
 }

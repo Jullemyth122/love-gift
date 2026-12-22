@@ -2,29 +2,76 @@
 // price the server quotes is the least a PayPal payment must be.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PLANS, planForPayment, planIds } from '../lib/plans.ts';
-import { HIGH_USD, pesoFor, priceLine, pricingFor, regionOf, usdFor } from '../lib/pricing.ts';
+import { PLANS, planCompareUsd, planForPayment, planIds, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct } from '../lib/plans.ts';
+import { HIGH_USD, REGULAR_USD, pesoFor, priceLine, pricingFor, regionOf, usdFor } from '../lib/pricing.ts';
 import { passMinimum, passQuote, readPassOrder } from '../lib/server/price-quote.ts';
 
-test('high-income countries pay the higher dollar price; the Philippines and everyone else the usual one', () => {
+test('every country pays the exact same uniform Christmas Sale dollar price with regular strikethrough prices', () => {
   for (const c of ['US', 'us', 'AU', 'SG', 'GB', 'DE', 'JP', 'AE', 'CA', 'NZ']) assert.equal(regionOf(c), 'high', c);
   for (const c of ['PH', 'IN', 'ID', 'VN', 'BR', 'MX', 'TH', null, undefined, '', 'XX', 'USA']) assert.equal(regionOf(c), 'standard', String(c));
   assert.equal(usdFor('month', 'high'), '2.99');
-  assert.equal(usdFor('month', 'standard'), PLANS.month.usd);
-  for (const id of planIds) assert.ok(Number(HIGH_USD[id]) > Number(PLANS[id].usd), id);
+  assert.equal(usdFor('month', 'standard'), '2.99');
+  assert.equal(usdFor('quarter', 'high'), '6.99');
+  assert.equal(usdFor('year', 'high'), '14.99');
+  assert.equal(usdFor('lifetime', 'high'), '34.99');
+  for (const id of planIds) {
+    assert.equal(HIGH_USD[id], PLANS[id].usd, id);
+    assert.equal(REGULAR_USD[id], PLANS[id].regularUsd, id);
+  }
+  for (const id of ['month', 'quarter']) {
+    assert.ok(Number(PLANS[id].usd) < Number(PLANS[id].regularUsd), `${id} should be discounted`);
+  }
+  assert.equal(PLANS.year.usd, PLANS.year.regularUsd); // 1-year excluded from Christmas Sale
+  assert.equal(PLANS.lifetime.usd, PLANS.lifetime.regularUsd); // Lifetime excluded from Christmas Sale
+  // Christmas Sale discount percentages & dollar savings vs regular prices (1-month & 3-month only).
+  assert.equal(planSalePct('month'), 12);
+  assert.equal(planSalePct('quarter'), 5);
+  assert.equal(planSalePct('year'), 0);
+  assert.equal(planSalePct('lifetime'), 0);
+  assert.equal(planSaleSavingsUsd('month'), '0.40');
+  assert.equal(planSaleSavingsUsd('quarter'), '0.40');
+  assert.equal(planSaleSavingsUsd('year'), '0.00');
+  assert.equal(planSaleSavingsUsd('lifetime'), '0.00');
+  // Multi-month savings match the visible percentage badges.
+  assert.equal(planSavingsPct('month'), 0);
+  assert.equal(planSavingsPct('quarter'), 22);
+  assert.equal(planSavingsPct('year'), 58);
+  assert.equal(planMonthlyUsd('quarter', pricingFor('PH').usd), '2.33');
+  assert.equal(planMonthlyUsd('year', pricingFor('PH').usd), '1.25');
+  assert.equal(planCompareUsd('quarter', pricingFor('PH').usd), '8.97');
+  assert.equal(planCompareUsd('year', pricingFor('PH').usd), '35.88');
+  assert.equal(planSavingsPct('quarter', pricingFor('US').usd), 22);
+  assert.equal(planSavingsPct('year', pricingFor('US').usd), 58);
 });
 
-test('pesos only in the Philippines (or when the country is unknown)', () => {
+test('local currency shows per country except USD countries (no duplicate dollar), and supports live FX rates', () => {
   assert.equal(pesoFor('PH'), true);
   assert.equal(pesoFor(null), true);
   assert.equal(pesoFor('US'), false);
   assert.equal(pesoFor('IN'), false);
   assert.equal(priceLine(pricingFor('PH'), 'month'), `$${PLANS.month.usd} · ${PLANS.month.php}`);
+  assert.equal(pricingFor('PH').local.regularPrices.month, PLANS.month.regularPhp);
   assert.equal(priceLine(pricingFor('US'), 'month'), '$2.99');
-  assert.equal(priceLine(pricingFor('IN'), 'month'), `$${PLANS.month.usd}`);
+  assert.equal(pricingFor('US').local, null);
+  assert.equal(priceLine(pricingFor('JP'), 'month'), '$2.99 · ¥483');
+  assert.equal(priceLine(pricingFor('KR'), 'month'), '$2.99 · ₩3,960');
+  assert.equal(priceLine(pricingFor('DE'), 'month'), '$2.99 · €2.77');
+  assert.equal(priceLine(pricingFor('GB'), 'month'), '$2.99 · £2.31');
+  assert.equal(priceLine(pricingFor('SG'), 'month'), '$2.99 · S$3.88');
+  assert.equal(priceLine(pricingFor('IN'), 'month'), '$2.99 · ₹277');
+  assert.equal(priceLine(pricingFor('CN'), 'month'), '$2.99 · ¥20.00');
+  assert.equal(priceLine(pricingFor('TH'), 'month'), '$2.99 · ฿102');
+  assert.equal(priceLine(pricingFor('MY'), 'month'), '$2.99 · RM12.48');
+  assert.equal(priceLine(pricingFor('VN'), 'month'), '$2.99 · ₫78,000');
+  assert.equal(priceLine(pricingFor('ID'), 'month'), '$2.99 · Rp55,100');
+  assert.equal(priceLine(pricingFor('BR'), 'month'), '$2.99 · R$17.17');
+  // Real-time FX rate override updates both discounted and regular local prices dynamically.
+  assert.equal(priceLine(pricingFor('JP', { JPY: 150 }), 'month'), '$2.99 · ¥449');
+  assert.equal(pricingFor('JP', { JPY: 150 }).local.regularPrices.month, '¥509');
+  assert.equal(priceLine(pricingFor('SG', { SGD: 1.50 }), 'month'), '$2.99 · S$4.49');
 });
 
-test('a higher price never turns a timed pass into the lifetime one', () => {
+test('a timed pass price never turns a timed pass into the lifetime one', () => {
   for (const id of ['month', 'quarter', 'year']) assert.equal(planForPayment(id, { usd: Number(HIGH_USD[id]) }), id);
   assert.equal(planForPayment('lifetime', { usd: Number(HIGH_USD.lifetime) }), 'lifetime');
 });
@@ -34,16 +81,16 @@ test('a quote is signed for one buyer, one pass and one price', async t => {
   process.env.PRICE_SECRET = 'test-secret';
   t.after(() => { process.env.PRICE_SECRET = was ?? ''; });
   const quote = await passQuote('year', 'uid-1', 'AU');
-  assert.equal(quote.value, '19.99');
+  assert.equal(quote.value, '14.99');
   const order = readPassOrder(quote.customId);
-  assert.deepEqual({ plan: order.plan, uid: order.uid, usd: order.usd }, { plan: 'year', uid: 'uid-1', usd: '19.99' });
-  assert.equal(await passMinimum(order), '19.99');
-  assert.equal(await passMinimum({ ...order, usd: '12.99' }), null); // changed by hand
+  assert.deepEqual({ plan: order.plan, uid: order.uid, usd: order.usd }, { plan: 'year', uid: 'uid-1', usd: '14.99' });
+  assert.equal(await passMinimum(order), '14.99');
+  assert.equal(await passMinimum({ ...order, usd: '9.99' }), null); // changed by hand
   assert.equal(await passMinimum({ ...order, uid: 'uid-2' }), null); // someone else's
-  // Orders from before quotes: the buyer's country, or (no buyer asking) the high price.
+  // Orders from before quotes: uniform global price regardless of country.
   assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }, 'PH'), PLANS.year.usd);
-  assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }, 'US'), '19.99');
-  assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }), '19.99');
-  assert.equal(readPassOrder('PASS:year:uid-1:19.99'), null);
+  assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }, 'US'), '14.99');
+  assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }), '14.99');
+  assert.equal(readPassOrder('PASS:year:uid-1:14.99'), null);
   assert.equal(readPassOrder('GIFT:APH-1'), null);
 });

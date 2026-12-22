@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { paint, printTexture, random } from "./flora";
+import { buildSwashBeach } from "./swashBeach";
 import type { Surface } from "@/lib/flower-spec";
 
 export type SurroundingsSet = {
@@ -19,6 +20,9 @@ export type SurroundingsSet = {
   /** Where the key light comes from, in floor space (the window behind, the sun to one side). */
   key: THREE.Vector3;
   update?(t: number): void;
+  setSun?(dir: THREE.Vector3, col: THREE.Color): void;
+  ready?: Promise<void>;
+  dispose?(): void;
 };
 
 /** Planks of oiled wood, their grain running across, a seam between each. */
@@ -97,7 +101,7 @@ function wall(color: string, z: number, below: number) {
   return group;
 }
 
-export function surroundings(surface: Surface, o: { sky: { top: string; horizon: string }; night: boolean; kit: { water: THREE.Material; marble: THREE.Material } }): SurroundingsSet {
+export function surroundings(surface: Surface, o: { sky: { top: string; horizon: string; glow?: string }; night: boolean; sunset?: boolean; biolum?: boolean; seed?: number; lite?: boolean; kit: { water: THREE.Material; marble: THREE.Material } }): SurroundingsSet {
   const group = new THREE.Group();
   switch (surface) {
     case "table": {
@@ -105,8 +109,8 @@ export function surroundings(surface: Surface, o: { sky: { top: string; horizon:
         new THREE.MeshPhysicalMaterial({ map: woodTexture("#8a5a36"), roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.35 })));
       (top.material as THREE.MeshPhysicalMaterial).map!.repeat.set(3.2, 2.6);
       top.position.z = 4.5; group.add(top);
-      group.add(wall("#ece2d4", -4.4, 1.2));
-      return { object: group, indoor: true, wall: "#ece2d4", key: new THREE.Vector3(-4.5, 6, 3.5) };
+      group.add(wall("#e2d6c6", -4.4, 1.2));
+      return { object: group, indoor: true, wall: "#e2d6c6", key: new THREE.Vector3(-4.5, 6, 3.5) };
     }
     case "marble": {
       // A round marble café table, a wooden floor far below it, and the café's warm wall behind.
@@ -137,8 +141,8 @@ export function surroundings(surface: Surface, o: { sky: { top: string; horizon:
       }
       const head = shadowed(new THREE.Mesh(new RoundedBoxGeometry(7.5, 2.6, 0.3, 4, 0.12), new THREE.MeshPhysicalMaterial({ color: "#d8c8b4", roughness: 0.9, sheen: 1, sheenColor: new THREE.Color("#f4ece2") })));
       head.position.set(0, 1.1, -4.1); group.add(head);
-      group.add(wall("#efe6dc", -4.4, 1.2));
-      return { object: group, indoor: true, wall: "#efe6dc", key: new THREE.Vector3(-5, 5.5, 2) };
+      group.add(wall("#e5dbd0", -4.4, 1.2));
+      return { object: group, indoor: true, wall: "#e5dbd0", key: new THREE.Vector3(-5, 5.5, 2) };
     }
     case "window": {
       // A wooden sill in front of a tall window, the day (or the night) outside, its light falling in across the sill.
@@ -146,25 +150,26 @@ export function surroundings(surface: Surface, o: { sky: { top: string; horizon:
         new THREE.MeshPhysicalMaterial({ map: woodTexture("#c9a57c"), roughness: 0.5, clearcoat: 0.3 })));
       (top.material as THREE.MeshPhysicalMaterial).map!.repeat.set(3.2, 2.6);
       top.position.z = 4.5; group.add(top);
-      const wallMat = new THREE.MeshStandardMaterial({ color: "#f1ebe2", roughness: 0.92 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: "#d8cdc0", roughness: 0.92 });
       const W = 3.4, H = 3.6, z = -3.6, base = 0.25;
       // The wall round the window opening (four panels), the frame, the cross bars, and the panes of sky.
       for (const [w, h, x, y] of [[40, 18, 0, base + H + 9], [40, 2, 0, base - 1], [(40 - W) / 2, H, -(W + (40 - W) / 2) / 2, base + H / 2], [(40 - W) / 2, H, (W + (40 - W) / 2) / 2, base + H / 2]] as const) {
         const panel = shadowed(new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat)); panel.position.set(x, y, z); group.add(panel);
       }
-      const frameMat = new THREE.MeshStandardMaterial({ color: "#fbf8f3", roughness: 0.6 });
+      const frameMat = new THREE.MeshStandardMaterial({ color: "#ebe3d7", roughness: 0.65 });
       const bar = (w: number, h: number, x: number, y: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), frameMat); b.position.set(x, y, z + 0.02); b.castShadow = true; group.add(b); };
       bar(W + 0.3, 0.16, 0, base); bar(W + 0.3, 0.16, 0, base + H); bar(0.16, H, -W / 2, base + H / 2); bar(0.16, H, W / 2, base + H / 2);
       bar(0.09, H, 0, base + H / 2); bar(W, 0.09, 0, base + H * 0.55);
       const outside = paint(256, (g, s) => {
         const grad = g.createLinearGradient(0, 0, 0, s);
-        grad.addColorStop(0, o.sky.top); grad.addColorStop(0.75, o.sky.horizon); grad.addColorStop(1, o.night ? "#1d2440" : "#cfe3c4");
+        grad.addColorStop(0, o.sky.top); grad.addColorStop(0.75, o.sky.horizon); grad.addColorStop(1, o.night ? "#1d2440" : "#b8cfa9");
         g.fillStyle = grad; g.fillRect(0, 0, s, s);
       });
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: outside, color: new THREE.Color(1, 1, 1).multiplyScalar(o.night ? 0.9 : 1.5), toneMapped: !o.night }));
+      // Balanced luminance so the window never triggers blinding HDR bloom that washes out white flowers or glass vases.
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: outside, color: new THREE.Color(1, 1, 1).multiplyScalar(o.night ? 0.85 : 0.88), toneMapped: true }));
       pane.position.set(0, base + H / 2, z - 0.05); pane.userData.noAO = true; group.add(pane);
       // (The sun comes in through the window: from behind and above, so the flowers' shadows fall toward the viewer.)
-      return { object: group, indoor: true, wall: "#f1ebe2", key: new THREE.Vector3(-1.6, 5.5, -8) };
+      return { object: group, indoor: true, wall: "#d8cdc0", key: new THREE.Vector3(-1.6, 5.5, -8) };
     }
     case "picnic": {
       const blanket = new THREE.MeshPhysicalMaterial({ map: printTexture("gingham", "#c8323c"), roughness: 0.92, sheen: 0.6, sheenColor: new THREE.Color("#ffffff"), side: THREE.DoubleSide });
@@ -174,21 +179,14 @@ export function surroundings(surface: Surface, o: { sky: { top: string; horizon:
       return { object: group, indoor: false, ground: "#5b8a3c", groundDrop: 0.07, key: new THREE.Vector3(3.5, 6, 5) };
     }
     case "beach": {
-      // The sea: from a little way behind the flowers out to the horizon, low waves and the light on them, a band of
-      // wet sand and foam at its edge.
-      const water = new THREE.MeshPhysicalMaterial({ color: o.night ? "#0e2440" : "#1f6f93", roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.4, fog: false });
-      const ripples = (o.kit.water as THREE.MeshPhysicalMaterial).normalMap;
-      if (ripples) { water.normalMap = ripples; water.normalScale.set(0.5, 0.5); }
-      const sea = new THREE.Mesh(new THREE.PlaneGeometry(120, 60, 1, 1).rotateX(-Math.PI / 2), water);
-      sea.position.set(0, 0.003, -34.6); sea.receiveShadow = true; group.add(sea);
-      const wet = new THREE.Mesh(new THREE.PlaneGeometry(120, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#b99c74", roughness: 0.35, transparent: true, opacity: 0.85 }));
-      wet.position.set(0, 0.006, -4.4); wet.receiveShadow = true; group.add(wet);
-      const foam = new THREE.Mesh(new THREE.PlaneGeometry(120, 0.35).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.75 }));
-      foam.position.set(0, 0.012, -5.3); group.add(foam);
-      return {
-        object: group, indoor: false, ground: "#e4cfa6", groundDrop: 0, key: new THREE.Vector3(3, 6.5, 4.5),
-        update(t) { foam.position.z = -5.3 + Math.sin(t * 0.5) * 0.35; (foam.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(t * 0.5 + 1) * 0.2; },
-      };
+      return buildSwashBeach({
+        sky: o.sky,
+        night: o.night,
+        sunset: o.sunset,
+        biolum: o.biolum,
+        seed: o.seed,
+        lite: o.lite,
+      });
     }
     case "bench": {
       // A garden bench of weathered slats on iron legs: the flowers lie on its seat, the lawn a seat's height below.
