@@ -2,7 +2,7 @@
 // air and motion follow the feeling behind it.
 import * as THREE from "three";
 import type { GiftData } from "@/lib/gift";
-import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CinemaLook, type CreatureSize, type FlowerSpec, type Mood, type QuadrantMode, type Robot, type Setting, type Sky } from "@/lib/flower-spec";
+import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CinemaLook, type CreatureSize, type FlowerSpec, type Mood, type Robot, type Setting, type Sky } from "@/lib/flower-spec";
 import { petalGeometry, random, softDisc } from "./flora";
 import { buildArrangement, carriedBouquet, createKit, disposeArrangement, groundSkin, heldFlower, type Arrangement, type Kit } from "./arrangements";
 import { makeDandelionSeeds, makeDandelionStream } from "./dandelion";
@@ -724,23 +724,6 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   let toon = 0, toonSweepIn = 0, wash = 0, painted = false, field = false;
   let artMode: ArtMode = "none", brokenGlass = false;
-  let quadMode: QuadrantMode | undefined;
-  let quadFocus = -1, quadExpand = 0, quadExpandTarget = 0, quadActiveLayer = -1;
-  const onQuadKey = (e: KeyboardEvent) => {
-    if (!quadMode) return;
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
-    const k = e.key.toLowerCase();
-    if (k === "1" || k === "2" || k === "3" || k === "4") {
-      const idx = Number(k) - 1;
-      if (quadFocus === idx) { quadFocus = -1; quadExpandTarget = 0; }
-      else { quadFocus = idx; quadActiveLayer = idx; quadExpandTarget = 1; }
-    } else if (k === "0" || k === " " || k === "escape") {
-      quadFocus = -1;
-      quadExpandTarget = 0;
-    }
-  };
-  window.addEventListener("keydown", onQuadKey);
   let glassStart: number | null = null, glassSoundPlayed = false;
   const GLASS_DELAY = 1.6, GLASS_DUR = 1.15;
   armShatterAudio();
@@ -1722,8 +1705,6 @@ export function createGiftWorld(host: HTMLElement, options: {
     clean = inBook && spec.room && toon ? 1 : 0;
     wash = spec.style === "watercolor" ? 1 : 0;
     artMode = spec.style === "ascii" || spec.style === "pixel" || spec.style === "asciiPixel" ? spec.style : "none";
-    quadMode = spec.quadrants;
-    quadFocus = -1; quadActiveLayer = -1; quadExpand = 0; quadExpandTarget = 0;
     brokenGlass = spec.effects.includes("glass");
     if (brokenGlass) resetGlassShatter(GLASS_DELAY); else { glassStart = null; glassSoundPlayed = false; }
     cinemaLook = spec.cinema;
@@ -2769,10 +2750,6 @@ export function createGiftWorld(host: HTMLElement, options: {
         glassProgress = THREE.MathUtils.clamp(elapsed / GLASS_DUR, 0, 1);
       }
     }
-    if (quadMode) {
-      quadExpand += (quadExpandTarget - quadExpand) * (motion ? 0.14 : 1);
-      if (quadExpand < 0.004 && quadExpandTarget === 0) { quadExpand = 0; quadActiveLayer = -1; }
-    }
     finish.render(clock, {
       night, glow: current?.glow, ink: ink ?? (wash ? { strength: 0.3, color: inkColor.set("#6b5440"), fadeNear: 14, fadeFar: 30, paper: (scene.fog as THREE.Fog).color } : undefined),
       light: sky.uniforms.glow.value, wash,
@@ -2791,9 +2768,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       cinema: (cinemaLook || volStrength > 0.005 || (flareStrength * Math.max(sunVis, rayVis)) > 0.005)
         ? { mode: cinemaLook, flare: flareStrength, volumetric: volStrength, sun: flareOrigin, sunVis, rayVis, sunDirWorld: sunDir, sunColor: sky.uniforms.glow.value }
         : undefined,
-      art: artMode !== "none" || brokenGlass || quadMode
-        ? { mode: artMode, glass: brokenGlass, glassProgress, quadrants: quadMode, quadFocus: quadActiveLayer, quadExpand }
-        : undefined,
+      art: artMode !== "none" || brokenGlass ? { mode: artMode, glass: brokenGlass, glassProgress } : undefined,
     });
     if (!shown) { shown = true; options.onShown?.(); }
   };
@@ -3386,7 +3361,6 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("pointerleave", leaveMouse);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKey);
-      window.removeEventListener("keydown", onQuadKey);
       clearSurroundings();
       if (current) disposeArrangement(current.group, kit);
       disposeArrangement(pedestal, kit);

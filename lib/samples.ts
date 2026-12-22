@@ -75,12 +75,8 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its seven video highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “4 quadrants”, “slanted 4 cuts”, “vertical 4 cuts”, “horizontal 4 cuts”, “under the red/green/pink aurora borealis”, “a single dandelion or cluster of dandelions with snowflakes”, “fluorescent green flowers”, “on the beach with ocean waves and coastal rocks”, “crystal dew”, “two [flowers] bending into a heart”, “a single [flower] blowing in the wind”, “dark moody editorial”, or “mesh toon”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “under the red/green/pink aurora borealis”, “a single dandelion or cluster of dandelions with snowflakes”, “fluorescent green flowers”, “on the beach with ocean waves and coastal rocks”, “crystal dew”, “two [flowers] bending into a heart”, “a single [flower] blowing in the wind”, “dark moody editorial”, or “mesh toon”.",
     prompts: [
-      "Red roses and peonies in 4 quadrants — I love you",
-      "A cluster of dandelions under the aurora borealis with slanted 4 cuts — thinking of you",
-      "Wall-E and Eve dancing by moonlight with vertical 4 cuts",
-      "A blocky couple hugging with red roses in a glass vase with horizontal 4 cuts",
       "A single dandelion under the aurora borealis — wish you were here",
       "A cluster of dandelions under the aurora borealis — thinking of you",
       "A group of dandelions with snowflakes under the red aurora borealis",
@@ -612,22 +608,6 @@ export const guideGroups: SampleGroup[] = [
       "A blocky witch with purple tulips by moonlight",
       "A big blocky boy with a bouquet of red roses",
       "A small blocky girl in a meadow of daisies",
-    ],
-  },
-  {
-    title: "Quadrants & 4-cut layers",
-    tip: "Split ANY 3D scene into 4 live GPU art layers at once (Editorial Original, 16-bit Pixel Art, 3D ASCII Art, and Graphic Halftone Ink). Choose your cut geometry: “4 quadrants” (2×2 cross), “slanted 4 cuts” (diagonal ///), “vertical 4 cuts” (straight Y |||), or “horizontal 4 cuts” (straight X ===). Press keys 1–4 to smoothly expand any layer full-screen, and 0 or Space to split back!",
-    prompts: [
-      "Deep red roses in black paper with a gold ribbon in 4 quadrants",
-      "A single dandelion with snowflakes under the red aurora borealis with slanted 4 cuts",
-      "Golden sunflowers in a meadow at sunset with vertical 4 cuts",
-      "Pink peonies and roses in a glass vase with horizontal 4 cuts",
-      "A blocky couple kissing in a meadow of sunflowers in 4 quadrants",
-      "Wall-E giving Eve a red rose under the stars with slanted 4 cuts",
-      "A ginger cat beside a glass vase of red roses with vertical 4 cuts",
-      "Bioluminescent blue roses on the beach by moonlight with horizontal 4 cuts",
-      "Two red roses bending into a heart at sunset with slanted quadrants",
-      "Ocean blue lotuses on a still pond with koi fish in 4 quadrants",
     ],
   },
   {

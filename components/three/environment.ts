@@ -10,7 +10,7 @@ import { GlintPass } from "./glints";
 import { createArtPass, type ArtMode } from "./art-pass";
 import { createCinemaPass } from "./cinema-pass";
 import { LensPass, ScenePass } from "./lens";
-import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type QuadrantMode, type Setting } from "@/lib/flower-spec";
+import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting } from "@/lib/flower-spec";
 import { SAND, seaSky } from "./undersea";
 import { auroraPaletteFor } from "./aurora";
 
@@ -722,8 +722,8 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       paint?: { oil: number };
       /** Cinematic photography, 360-degree volumetric god rays & atmospheric GI, and depth-occluded optical lens flare. */
       cinema?: { mode?: CinemaLook; flare?: number; volumetric?: number; sun: THREE.Vector2 | null; sunVis?: number; rayVis?: number; sunDirWorld?: THREE.Vector3; sunColor: THREE.Color };
-      /** Real-time art modes: ASCII, Pixel, ASCII+Pixel fusion, Broken Glass refraction, and 4-cut multi-layer Quadrants. */
-      art?: { mode: ArtMode; glass: boolean; glassProgress?: number; quadrants?: QuadrantMode; quadFocus?: number; quadExpand?: number };
+      /** Real-time art modes: ASCII, Pixel, ASCII+Pixel fusion, and/or Broken Glass fracture refraction. */
+      art?: { mode: ArtMode; glass: boolean; glassProgress?: number };
     }) {
       const wash = look.wash ?? 0;
       paintPass.enabled = !!look.paint;
@@ -802,16 +802,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         sunColor: look.cinema?.sunColor ?? grade.uniforms.highlight.value,
         night: look.night,
       });
-      artPass.update({
-        time,
-        mode: look.art?.mode ?? "none",
-        glass: Boolean(look.art?.glass),
-        glassProgress: look.art?.glassProgress ?? 1,
-        night: look.night,
-        quadrants: look.art?.quadrants,
-        quadFocus: look.art?.quadFocus ?? -1,
-        quadExpand: look.art?.quadExpand ?? 0,
-      });
+      artPass.update({ time, mode: look.art?.mode ?? "none", glass: Boolean(look.art?.glass), glassProgress: look.art?.glassProgress ?? 1, night: look.night });
       composer.render();
     },
     /** Turns off only heavy GTAO shading if a device genuinely struggles — keeps bokeh, bloom, glints & cinema looks alive! */

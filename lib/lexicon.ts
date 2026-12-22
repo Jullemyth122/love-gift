@@ -54,14 +54,6 @@ export type GiftProp = "chocolates" | "strawberries" | "macarons" | "teddy" | "c
  */
 export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "sketch" | "ascii" | "pixel" | "asciiPixel";
 /**
- * 4-cut screen-space quadrant layers (inspired by CreativeWeb Clip2World / RefractionStencil):
- *  · grid: 2x2 four-quadrant cross split (+), each quadrant rendering a distinct GPU art layer.
- *  · slant: 4 crisp slanted diagonal cuts (///) slicing dynamically across the scene.
- *  · vertical: 4 straight vertical Y-axis strips (|||).
- *  · horizontal: 4 straight horizontal X-axis strips (===).
- */
-export type QuadrantMode = "grid" | "slant" | "vertical" | "horizontal";
-/**
  * Real-time cinematic camera & post-processing looks:
  *  · golden: telephoto shallow bokeh, diagonal golden sunflare / god rays, warm halation & cinema grade.
  *  · film: intimate 35mm analog macro bokeh, authentic animated film grain, warm core halation & matte lifted violet-charcoal shadows.
@@ -149,8 +141,6 @@ export type Concept =
   | { group: "popup"; id?: "room"; words: string[] }
   /** How the scene is drawn ("mesh toon", "cartoon", "cel shaded"): it changes the look, never what grows. */
   | { group: "style"; id: Style; words: string[] }
-  /** 4-cut multi-layer quadrant split view (2x2 grid, slanted diagonal cuts, straight vertical Y cuts, straight horizontal X cuts). */
-  | { group: "quadrants"; id: QuadrantMode; words: string[] }
   /** Cinematic camera framing & photographic post-processing (golden sunflare bokeh, 35mm analog film grain, moody editorial LUT). */
   | { group: "cinema"; id: CinemaLook; words: string[] }
   /** A Christmas gift; `id` is the design, when the words name one ("a snowman gift"). */
@@ -833,32 +823,6 @@ export const concepts: Concept[] = [
     "in pixel", "in pixels", "pixels", "pixelize", "pixelized", "pixelise", "pixelised", "retro pixel", "low-res pixel",
     "8-bit", "8 bit", "8bit", "8-bit art", "8-bit style", "16-bit", "16 bit", "16bit", "16-bit art", "16-bit style",
     "gameboy", "game boy", "snes style", "retro game style", "pixel na"] },
-  // 4-cut multi-layer quadrants (grid 2x2, slanted diagonal cuts, straight vertical Y cuts, straight horizontal X cuts).
-  { group: "quadrants", id: "slant", words: [
-    "slanted quadrants", "slant quadrants", "slanted quadrant", "slant quadrant",
-    "diagonal quadrants", "diagonal quadrant", "angled quadrants", "angled quadrant",
-    "slanted 4 cuts", "slant 4 cuts", "slanted four cuts", "slant four cuts",
-    "slanted cuts", "slant cuts", "slant cut", "slanted cut",
-    "diagonal cuts", "diagonal cut", "diagonal 4 cuts", "diagonal four cuts",
-    "slanted split", "diagonal split", "angled cuts", "slanted layers", "diagonal layers"] },
-  { group: "quadrants", id: "vertical", words: [
-    "vertical quadrants", "vertical quadrant", "vertical cuts", "vertical cut",
-    "vertical 4 cuts", "vertical four cuts", "4 vertical cuts", "four vertical cuts",
-    "vertical slices", "4 vertical slices", "four vertical slices", "vertical split",
-    "straight y cuts", "straight y quadrants", "straight y split", "straight y",
-    "straight vertical", "straight vertical cuts", "y-axis cuts", "y axis cuts"] },
-  { group: "quadrants", id: "horizontal", words: [
-    "horizontal quadrants", "horizontal quadrant", "horizontal cuts", "horizontal cut",
-    "horizontal 4 cuts", "horizontal four cuts", "4 horizontal cuts", "four horizontal cuts",
-    "horizontal slices", "4 horizontal slices", "four horizontal slices", "horizontal split",
-    "straight x cuts", "straight x quadrants", "straight x split", "straight x",
-    "straight horizontal", "straight horizontal cuts", "x-axis cuts", "x axis cuts"] },
-  { group: "quadrants", id: "grid", words: [
-    "quadrants", "quadrant", "4 quadrants", "four quadrants", "quadrant view", "quadrants view",
-    "quadrant split", "quadrants split", "quadrant edit", "quadrant edits", "quadrants edit", "quadrants edits",
-    "quadrant style", "quadrants style", "quadrant layers", "quadrants layers",
-    "4-way split", "four-way split", "four way split", "4 way split",
-    "4 cuts", "four cuts", "4-cut", "four-cut", "split quadrants", "quad split", "quad view", "quad layers"] },
   // Cinematic views & photographic post-processing (combines freely with any flower, dandelion, meadow, bouquet or character!).
   { group: "cinema", id: "golden", words: [
     "cinematic", "cinematic view", "cinematic look", "cinematic shot", "cinematic lighting", "cinematic scene", "cinematic photo",

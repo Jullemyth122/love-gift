@@ -29,8 +29,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "styles",
     label: "Art & Styles",
-    description: "4-cut multi-layer quadrants (2×2, slanted, vertical & horizontal), ASCII art, 16-bit pixel art, shattered glass view, mesh toon, oil paintings & pop-up books.",
-    groups: ["Quadrants & 4-cut layers", "ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
+    description: "ASCII art, 16-bit pixel art, shattered glass view, mesh toon, oil paintings & pop-up books.",
+    groups: ["ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
   },
   {
     id: "nature",
@@ -113,10 +113,6 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   if (spec.style === "ascii") tags.push("ASCII art");
   if (spec.style === "pixel") tags.push("Pixel art");
   if (spec.style === "asciiPixel") tags.push("ASCII + Pixel");
-  if (spec.quadrants === "grid") tags.push("4 Quadrants");
-  if (spec.quadrants === "slant") tags.push("Slanted 4 Cuts");
-  if (spec.quadrants === "vertical") tags.push("Vertical 4 Cuts");
-  if (spec.quadrants === "horizontal") tags.push("Horizontal 4 Cuts");
   if (spec.style === "toon") tags.push("Mesh toon");
   if (spec.style === "watercolor") tags.push("Watercolor");
   if (spec.style === "painted" || spec.style === "oil" || spec.style === "gouache") tags.push("Oil / Gouache");

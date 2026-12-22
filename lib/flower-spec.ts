@@ -2,7 +2,7 @@
 // the sky and weather around them, any creatures keeping them company, and the feeling behind it all.
 // Deterministic, so a recipient's link regrows exactly what the sender saw.
 import type { CollageLayout } from "./collage.ts";
-import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type QuadrantMode, type Sky, type Style, type Surface, type Tie, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
+import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type Sky, type Style, type Surface, type Tie, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
 
 export const flowerKinds = ["rose", "peony", "tulip", "lotus", "sunflower", "daisy", "lily"] as const;
 export type FlowerKind = typeof flowerKinds[number];
@@ -23,7 +23,6 @@ export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterf
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
-export type { QuadrantMode };
 export type { Burst, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, Weather, WrapPattern, WrapShape };
 /** The characters that come when named. the snowman is staged the way the robots are (the same creature kind, "robot"). */
 export type Robot = "WALL-E" | "EVE" | "Snowman";
@@ -180,8 +179,6 @@ export type FlowerSpec = {
   collage?: { layout?: CollageLayout };
   /** How the scene is drawn: "toon" is mesh toon, inked and cel-shaded. Unset is the usual lifelike look. */
   style?: Style;
-  /** Optional 4-cut multi-layer quadrant view ("grid" 2x2, "slant" diagonal cuts, "vertical" straight Y cuts, "horizontal" straight X cuts). */
-  quadrants?: QuadrantMode;
   /** Optional cinematic camera & photographic post-processing look: golden sunflare bokeh, 35mm film grain, or moody editorial LUT. */
   cinema?: CinemaLook;
   /**
@@ -681,7 +678,6 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   const gifts: { kind: GiftProp; color?: Trim }[] = [];
   const flowerPlaces = new Set<Setting>();
   let style: Style | undefined;
-  let quadrants: QuadrantMode | undefined;
   let cinema: CinemaLook | undefined;
   let present: Present | undefined;
   let diorama: ChristmasDioramaId | undefined;
@@ -760,10 +756,6 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
         if ((style === "ascii" && concept.id === "pixel") || (style === "pixel" && concept.id === "ascii")) style = "asciiPixel";
         else if (!style || (style === "painted" && concept.id !== "toon") || concept.id === "asciiPixel") style = concept.id;
         break;
-      case "quadrants":
-        // Specific cut geometry (slant / vertical / horizontal) always upgrades plain "grid" quadrants.
-        if (!quadrants || (quadrants === "grid" && concept.id !== "grid")) quadrants = concept.id;
-        break;
       case "cinema":
         if (!cinema || (cinema === "golden" && concept.id !== "golden")) cinema = concept.id;
         break;
@@ -793,17 +785,8 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   }
 
   let count: number | undefined;
-  // ("A blocky couple with red roses" is the two of them, not a couple of roses; "4 quadrants" / "four cuts" is the split layout, not 4 stems.)
-  const counted = text
-    .replace(/\b(blocky|pixel|block|voxel|robot) (couple|pair)\b/g, "$1 lovers")
-    .replace(/\b(?:4|four)[-\s]+(?:way\s+|slanted\s+|slant\s+|diagonal\s+|vertical\s+|horizontal\s+)?(?:quadrants?|cuts?|slices?|panels?|splits?)\b/gi, "quadrant layout")
-    .match(countPattern);
-  // If the prompt mentions quadrants plus a standalone cut orientation word (e.g. "quadrants with slant" or "quadrants straight y"), refine the layout!
-  if (quadrants === "grid") {
-    if (/\b(?:slant(?:ed)?|diagonal|angled)\b/i.test(text)) quadrants = "slant";
-    else if (/\b(?:vertical|straight\s+y|y[-\s]?axis)\b/i.test(text)) quadrants = "vertical";
-    else if (/\b(?:horizontal|straight\s+x|x[-\s]?axis)\b/i.test(text)) quadrants = "horizontal";
-  }
+  // ("A blocky couple with red roses" is the two of them, not a couple of roses.)
+  const counted = text.replace(/\b(blocky|pixel|block|voxel|robot) (couple|pair)\b/g, "$1 lovers").match(countPattern);
   if (counted) {
     const word = counted[1];
     count = word === "two dozen" ? 24 : word === "half a dozen" ? 6 : word === "a dozen" ? 12 : word === "a pair of" || word === "a couple of" ? 2
@@ -1327,7 +1310,6 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(tints.length ? { burstTints: tints } : {}),
     ...(photos ? { collage: layout ?? (lightString ? "lights" as const : undefined) ? { layout: layout ?? "lights" } : {} } : {}),
     ...(style ? { style } : {}),
-    ...(quadrants ? { quadrants } : {}),
     ...(cinema ? { cinema } : {}),
     ...(setting === "christmas" ? { present: present ?? "snowflake" } : isPapercraft && present ? { present } : {}),
     ...(setting === "diorama" ? { diorama: diorama ?? "cabin" } : {}),
@@ -1681,7 +1663,6 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.popup ? [spec.room ? "Toon room" : ["pond", "meadow", "waterfall"].includes(spec.setting) ? "Nature pop-up book" : "Pop-up book"] : []),
       ...(spec.bursts ?? []).map(b => burstWords[b].tag),
       ...(spec.style ? [styleTags[spec.style]] : []),
-      ...(spec.quadrants ? [quadrantTags[spec.quadrants]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),
       mood.label,
@@ -1690,7 +1671,6 @@ export function describeSpec(spec: FlowerSpec) {
 }
 
 const styleTags: Record<Style, string> = { toon: "Mesh toon", watercolor: "Watercolor", painted: "Painted", oil: "Oil painting", gouache: "Gouache", sketch: "Drawn", ascii: "ASCII art", pixel: "Pixel art", asciiPixel: "ASCII pixel art" };
-const quadrantTags: Record<QuadrantMode, string> = { grid: "4 Quadrants", slant: "Slanted 4 Cuts", vertical: "Vertical 4 Cuts", horizontal: "Horizontal 4 Cuts" };
 const cinemaTags: Record<CinemaLook, string> = { golden: "Cinematic bokeh", film: "35mm film", moody: "Moody editorial" };
 
 const paletteWords: Record<string, string> = { blush: "pink", rouge: "red", ivory: "ivory", lavender: "lavender", azure: "ocean blue" };
