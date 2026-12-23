@@ -287,34 +287,35 @@ function buildWingStrip(sections: number[][], tip: [number, number, number] | nu
 }
 
 /**
- * Two atmospheric depth layers of sculpted, articulated horizon birds soaring and banking gracefully
- * across the distant skyline: two-segment wings (shoulder + delayed wrist primary flex), natural
- * flap-burst -> thermal M-arch glide cycles, and soft sky-haze aerial perspective.
+ * Two atmospheric depth layers of sculpted, articulated horizon birds flying straight & steady
+ * across the open skyline in loose organic V-echelons: true local-space flight heading (never
+ * twisted by camera/world orbit), crisp 2-segment wingbeats (shoulder + phase-lagged wrist flex),
+ * natural flap-burst -> arched M-glide cycles, and soft sky-haze aerial perspective.
  */
 function birds(rnd: () => number, o: FieldOptions, ahead: THREE.Vector2, left: THREE.Vector2, clear: number, scale: number) {
   const flock = new THREE.Group();
   const horizonCol = new THREE.Color(o.sky.horizon);
   const glowCol = new THREE.Color(o.sky.glow);
-  const hazeCol = horizonCol.clone().lerp(glowCol, o.sunset ? 0.38 : 0.16);
+  const hazeCol = horizonCol.clone().lerp(glowCol, o.sunset ? 0.36 : 0.14);
 
-  // Inner arm (shoulder -> wrist, forward cambered sweep) and outer primary (wrist -> sleek crescent tip).
+  // Inner arm (shoulder -> wrist, forward cambered gull/swallow sweep) and outer primary (wrist -> sleek crescent tip).
   const innerSections = [
-    [0.010, 0.056, 0.005, 0.004, 0.017, -0.074, 0.000],
-    [0.092, 0.074, 0.016, 0.014, 0.027, -0.068, 0.006],
-    [0.175, 0.080, 0.020, 0.020, 0.027, -0.056, 0.008],
-    [0.252, 0.068, 0.014, 0.014, 0.019, -0.044, 0.004],
+    [0.010, 0.064, 0.006, 0.004, 0.019, -0.082, 0.000],
+    [0.105, 0.084, 0.018, 0.016, 0.030, -0.074, 0.006],
+    [0.200, 0.090, 0.022, 0.022, 0.030, -0.060, 0.009],
+    [0.290, 0.076, 0.015, 0.016, 0.021, -0.048, 0.004],
   ];
   const outerSections = [
-    [-0.005, 0.054, 0.000, 0.002, 0.005, -0.056, -0.008],
-    [0.085, 0.036, 0.004, -0.014, 0.006, -0.062, -0.006],
-    [0.175, -0.004, 0.002, -0.040, 0.003, -0.074, -0.005],
-    [0.265, -0.054, -0.002, -0.076, -0.001, -0.094, -0.006],
+    [-0.006, 0.062, 0.000, 0.002, 0.006, -0.062, -0.008],
+    [0.100, 0.042, 0.004, -0.016, 0.007, -0.068, -0.006],
+    [0.205, -0.004, 0.002, -0.046, 0.003, -0.082, -0.005],
+    [0.310, -0.062, -0.002, -0.088, -0.001, -0.104, -0.006],
   ];
-  const outerTip: [number, number, number] = [0.355, -0.008, -0.126];
+  const outerTip: [number, number, number] = [0.415, -0.009, -0.142];
 
   const makeLayerAssets = (hazeMix: number) => {
-    const baseShade = new THREE.Color(o.sunset ? "#45303b" : "#49586d").lerp(hazeCol, hazeMix);
-    const baseLit = new THREE.Color(o.sunset ? "#8f635e" : "#cfdceb").lerp(hazeCol, hazeMix * 0.85);
+    const baseShade = new THREE.Color(o.sunset ? "#3c2732" : "#3a4a60").lerp(hazeCol, hazeMix);
+    const baseLit = new THREE.Color(o.sunset ? "#9c6d62" : "#d8e5f2").lerp(hazeCol, hazeMix * 0.8);
     return {
       body: birdBodyGeometry(baseShade, baseLit),
       inner: buildWingStrip(innerSections, null, baseShade, baseLit),
@@ -323,30 +324,31 @@ function birds(rnd: () => number, o: FieldOptions, ahead: THREE.Vector2, left: T
     };
   };
 
-  const nearAssets = makeLayerAssets(0.30);
-  const farAssets = makeLayerAssets(0.58);
+  const nearAssets = makeLayerAssets(0.24);
+  const farAssets = makeLayerAssets(0.52);
 
   interface HorizonBird {
     root: THREE.Group;
-    roll: THREE.Group;
     innerL: THREE.Group;
     outerL: THREE.Group;
     innerR: THREE.Group;
     outerR: THREE.Group;
-    depthCenter: number;
-    depthAmp: number;
-    depthHarm: number;
-    latAmp: number;
-    altCenter: number;
-    altAmp: number;
+    baseScale: number;
+    /** Unit horizontal flight direction in `flock` local space (strictly straight heading!). */
+    dirX: number;
+    dirZ: number;
+    /** Base anchor point at track progress = 0 (flock center + V-echelon slot). */
+    originX: number;
+    originZ: number;
+    altBase: number;
+    /** Forward cruise speed (units/sec) and half-length of seamless off-screen wrap corridor. */
     speed: number;
-    uOffset: number;
-    latSlot: number;
-    altSlot: number;
-    depthSlot: number;
+    halfSpan: number;
+    startDist: number;
     phase: number;
     flapFreq: number;
-    glideRate: number;
+    cycleLen: number;
+    flapDuty: number;
   }
 
   const members: HorizonBird[] = [];
@@ -354,143 +356,155 @@ function birds(rnd: () => number, o: FieldOptions, ahead: THREE.Vector2, left: T
     count: number,
     assets: ReturnType<typeof makeLayerAssets>,
     cfg: {
-      depthCenter: number; depthAmp: number; depthHarm: number; latAmp: number;
-      altCenter: number; altAmp: number; speed: number; uStart: number;
-      scaleMin: number; scaleSpan: number; spacing: number;
+      depthCenter: number;
+      altCenter: number;
+      dirSign: 1 | -1;
+      skewAngle: number;
+      speed: number;
+      halfSpan: number;
+      startProgress: number;
+      scaleMin: number;
+      scaleSpan: number;
     },
   ) => {
+    // Straight horizon travel vector: primarily across `left` with a gentle natural diagonal angle.
+    const cosA = Math.cos(cfg.skewAngle), sinA = Math.sin(cfg.skewAngle);
+    const dirX = (left.x * cfg.dirSign) * cosA + ahead.x * sinA;
+    const dirZ = (left.y * cfg.dirSign) * cosA + ahead.y * sinA;
+    const dirLen = Math.hypot(dirX, dirZ) || 1;
+    const fx = dirX / dirLen, fz = dirZ / dirLen;
+    // Perpendicular right vector in XZ plane for V-formation echelon spacing.
+    const rx = -fz, rz = fx;
+    const centerX = ahead.x * cfg.depthCenter;
+    const centerZ = ahead.y * cfg.depthCenter;
+
     for (let i = 0; i < count; i++) {
       const root = new THREE.Group();
-      const roll = new THREE.Group();
+      // YXZ Euler order lets yaw align +Z dead-straight along (fx, fz), then subtle climb/glide pitch cleanly in local space!
+      root.rotation.order = "YXZ";
       const body = new THREE.Mesh(assets.body, assets.material);
 
       const innerL = new THREE.Group();
       const innerLMesh = new THREE.Mesh(assets.inner, assets.material);
       const outerL = new THREE.Group();
-      outerL.position.set(0.248, 0.014, 0.014);
+      outerL.position.set(0.285, 0.015, 0.016);
       const outerLMesh = new THREE.Mesh(assets.outer, assets.material);
       outerL.add(outerLMesh);
       innerL.add(innerLMesh, outerL);
 
-      // Static X-mirror parent lets innerR/outerR share the exact same shoulder/wrist angles cleanly.
+      // Static X-mirror parent lets innerR/outerR share the exact same shoulder/wrist angles symmetrically.
       const rightMirror = new THREE.Group();
       rightMirror.scale.x = -1;
       const innerR = new THREE.Group();
       const innerRMesh = new THREE.Mesh(assets.inner, assets.material);
       const outerR = new THREE.Group();
-      outerR.position.set(0.248, 0.014, 0.014);
+      outerR.position.set(0.285, 0.015, 0.016);
       const outerRMesh = new THREE.Mesh(assets.outer, assets.material);
       outerR.add(outerRMesh);
       innerR.add(innerRMesh, outerR);
       rightMirror.add(innerR);
 
-      roll.add(body, innerL, rightMirror);
-      root.add(roll);
-      root.scale.setScalar(cfg.scaleMin + rnd() * cfg.scaleSpan);
+      root.add(body, innerL, rightMirror);
+      const baseScale = cfg.scaleMin + rnd() * cfg.scaleSpan;
+      root.scale.setScalar(baseScale);
       root.traverse(obj => { obj.userData.noAO = true; });
       flock.add(root);
 
-      // Loose organic echelon / V-ribbon spacing behind the flock leader.
+      // Clean organic V-formation / echelon behind the flock leader (zero overlapping or drifting sideways).
       const rank = Math.ceil(i / 2);
       const side = i === 0 ? 0 : (i % 2 === 1 ? -1 : 1);
+      const trailBack = rank * 1.45 + rnd() * 0.45;
+      const wingOut = side * (0.95 + rank * 0.85) + (rnd() - 0.5) * 0.35;
+      const altSlot = (rnd() - 0.5) * 0.42 + rank * 0.14;
+
       members.push({
-        root, roll, innerL, outerL, innerR, outerR,
-        depthCenter: cfg.depthCenter,
-        depthAmp: cfg.depthAmp,
-        depthHarm: cfg.depthHarm,
-        latAmp: cfg.latAmp,
-        altCenter: cfg.altCenter,
-        altAmp: cfg.altAmp,
+        root, innerL, outerL, innerR, outerR, baseScale,
+        dirX: fx, dirZ: fz,
+        originX: centerX + rx * wingOut,
+        originZ: centerZ + rz * wingOut,
+        altBase: cfg.altCenter + altSlot,
         speed: cfg.speed,
-        uOffset: cfg.uStart - i * cfg.spacing - rnd() * 0.018,
-        latSlot: side * (0.65 + rank * 0.72) + (rnd() - 0.5) * 0.9,
-        altSlot: (rnd() - 0.5) * 0.85 + rank * 0.14,
-        depthSlot: (rnd() - 0.5) * 1.4 - rank * 0.45,
+        halfSpan: cfg.halfSpan,
+        startDist: cfg.startProgress - trailBack,
         phase: rnd() * Math.PI * 2,
-        flapFreq: 4.8 + rnd() * 1.35,
-        glideRate: 0.28 + rnd() * 0.14,
+        flapFreq: 13.8 + rnd() * 2.2,
+        cycleLen: 5.8 + rnd() * 2.2,
+        flapDuty: 0.42 + rnd() * 0.14,
       });
     }
   };
 
-  // Main horizon flock (7 birds) gliding in a wide, lazy figure-8 across the horizon sky.
-  spawnFlock(7, nearAssets, {
-    depthCenter: 27 + clear,
-    depthAmp: 4.6,
-    depthHarm: 2.8,
-    latAmp: 16.5,
-    altCenter: 3.9 + (scale - 1) * 1.25,
-    altAmp: 0.9,
-    speed: 0.055,
-    uStart: -0.14 + (rnd() - 0.5) * 0.14,
-    scaleMin: 0.88,
-    scaleSpan: 0.26,
-    spacing: 0.052,
+  // Main horizon flock (6 sculpted birds) flying straight & steady in a clean V-echelon across the sky.
+  spawnFlock(6, nearAssets, {
+    depthCenter: 26 + clear,
+    altCenter: 4.1 + (scale - 1) * 1.15,
+    dirSign: 1,
+    skewAngle: 0.08,
+    speed: 1.72,
+    halfSpan: 36,
+    startProgress: -7 + (rnd() - 0.5) * 4,
+    scaleMin: 0.84,
+    scaleSpan: 0.20,
   });
 
-  // Far distant horizon ribbon (5 smaller, hazier silhouettes) drifting gently in counter-parallax near the skyline glow.
+  // Far distant horizon flock (5 smaller, hazier silhouettes) crossing cleanly higher & deeper in the sky.
   spawnFlock(5, farAssets, {
-    depthCenter: 39 + clear,
-    depthAmp: 3.8,
-    depthHarm: 1.8,
-    latAmp: 21.5,
-    altCenter: 2.75 + (scale - 1) * 0.95,
-    altAmp: 0.65,
-    speed: 0.042,
-    uStart: Math.PI + 0.12 + (rnd() - 0.5) * 0.16,
-    scaleMin: 0.64,
-    scaleSpan: 0.18,
-    spacing: 0.048,
+    depthCenter: 37 + clear,
+    altCenter: 3.05 + (scale - 1) * 0.9,
+    dirSign: -1,
+    skewAngle: -0.06,
+    speed: 1.32,
+    halfSpan: 42,
+    startProgress: -14 + (rnd() - 0.5) * 5,
+    scaleMin: 0.62,
+    scaleSpan: 0.16,
   });
-
-  const pPrev = new THREE.Vector3(), pNow = new THREE.Vector3(), pNext = new THREE.Vector3();
-  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
-
-  const samplePos = (m: HorizonBird, t: number, out: THREE.Vector3) => {
-    const u = t * m.speed + m.uOffset;
-    const driftL = Math.sin(t * 0.21 + m.phase) * 0.65;
-    const driftY = Math.sin(t * 0.29 + m.phase * 1.3) * 0.28;
-    const driftD = Math.cos(t * 0.18 + m.phase) * 0.55;
-    const s = m.depthCenter + Math.cos(u) * m.depthAmp + Math.sin(u * 2) * m.depthHarm + m.depthSlot + driftD;
-    const l = Math.sin(u) * m.latAmp + m.latSlot + driftL;
-    const y = m.altCenter + Math.sin(u * 2 + 0.55) * m.altAmp + m.altSlot + driftY;
-    return out.set(ahead.x * s + left.x * l, y, ahead.y * s + left.y * l);
-  };
 
   return {
     object: flock,
     update(t: number) {
-      const dtSample = 0.18;
       for (const m of members) {
-        samplePos(m, t - dtSample, pPrev);
-        samplePos(m, t, pNow);
-        samplePos(m, t + dtSample, pNext);
+        const span = m.halfSpan * 2;
+        const dist = (((t * m.speed + m.startDist + m.halfSpan) % span) + span) % span - m.halfSpan;
 
-        // Curvature -> smooth aerodynamic roll banking into turns.
-        v1.subVectors(pNow, pPrev).normalize();
-        v2.subVectors(pNext, pNow).normalize();
-        const turn = v1.x * v2.z - v1.z * v2.x;
-        const bank = THREE.MathUtils.clamp(turn * 16, -0.58, 0.58);
+        // Subtle thermal undulation along the straight flight line (never sideways zig-zagging!).
+        const waveArg = dist * 0.085 + m.phase;
+        const thermalY = Math.sin(waveArg) * 0.18;
+        const dyDt = Math.cos(waveArg) * 0.18 * 0.085 * m.speed;
 
-        // Natural flap-burst -> thermal soar/glide rhythm (birds also lock wings out when banking hard).
-        const glideWave = Math.sin(t * m.glideRate + m.phase) + 0.35 * Math.sin(t * m.glideRate * 0.43 + m.phase * 1.7);
-        const glide = Math.max(smooth(glideWave, -0.18, 0.35), smooth(Math.abs(bank), 0.18, 0.44));
+        // Natural flap-burst -> thermal soar/glide rhythm (3–5 crisp wingbeats, then smooth arched-M glide).
+        const cyc = (((t + m.phase * 1.7) % m.cycleLen) + m.cycleLen) % m.cycleLen / m.cycleLen;
+        const flapEnv = smooth(cyc, 0.0, 0.07) * (1 - smooth(cyc, m.flapDuty, m.flapDuty + 0.12));
 
-        // 2-segment articulated wingbeat: asymmetric power downstroke + phase-lagged wrist primary flex.
-        const wPhase = t * m.flapFreq + m.phase * 2.3;
-        const flapShoulder = 0.05 + (Math.sin(wPhase) - 0.16 * Math.sin(2 * wPhase)) * 0.46;
-        const flapWrist = -0.18 + (Math.sin(wPhase - 0.95) - 0.18 * Math.cos(wPhase - 0.4)) * 0.52;
-        const flapPitch = -Math.cos(wPhase) * 0.15;
+        // 2-segment articulated avian wingbeat:
+        //  · Asymmetric power downstroke + clean upstroke recovery on shoulder (`inner`)
+        //  · Phase-lagged wrist (`outer`) folds downward on upstroke (low drag) & snaps open on downstroke (lift!)
+        const wPhase = t * m.flapFreq + m.phase * 3.1;
+        const flapShoulder = 0.06 + (Math.sin(wPhase) - 0.18 * Math.sin(2 * wPhase)) * 0.60;
+        const flapWrist = -0.22 + (Math.sin(wPhase - 0.92) - 0.14 * Math.cos(wPhase - 0.35)) * 0.58;
+        const flapPitch = -Math.cos(wPhase) * 0.14;
 
-        // Classic gull/swallow arched M-glide pose when soaring on thermals.
-        const shoulder = THREE.MathUtils.lerp(flapShoulder, 0.17, glide);
-        const wrist = THREE.MathUtils.lerp(flapWrist, -0.27, glide);
-        const wingPitch = THREE.MathUtils.lerp(flapPitch, 0.04, glide);
-        const bodyHeave = -Math.cos(wPhase) * 0.042 * (1 - glide);
+        // Smooth blend between active wingbeat and classic arched-M soaring glide pose.
+        const shoulder = THREE.MathUtils.lerp(0.20, flapShoulder, flapEnv);
+        const wrist = THREE.MathUtils.lerp(-0.30, flapWrist, flapEnv);
+        const wingPitch = THREE.MathUtils.lerp(0.03, flapPitch, flapEnv);
+        // Gentle vertical lift heave on each power downstroke (Newtonian push-off).
+        const bodyHeave = -Math.cos(wPhase) * 0.028 * flapEnv;
 
-        m.root.position.set(pNow.x, pNow.y + bodyHeave, pNow.z);
-        m.root.lookAt(pNext.x, pNext.y + bodyHeave, pNext.z);
-        m.roll.rotation.z = bank;
+        const px = m.originX + m.dirX * dist;
+        const pz = m.originZ + m.dirZ * dist;
+        const py = m.altBase + thermalY + bodyHeave;
+
+        // Seamless fade near far off-screen corridor ends so birds enter/exit the horizon gracefully.
+        const edgeFade = smooth(m.halfSpan - Math.abs(dist), 0, 5.5);
+        m.root.visible = edgeFade > 0.01;
+        m.root.scale.setScalar(m.baseScale * edgeFade);
+        m.root.position.set(px, py, pz);
+
+        // Exact local-space heading: +Z beak faces dead-straight along (dirX, dirZ) at every camera orbit angle!
+        m.root.rotation.y = Math.atan2(m.dirX, m.dirZ);
+        m.root.rotation.x = -Math.atan2(dyDt, m.speed);
+        m.root.rotation.z = 0;
 
         m.innerL.rotation.z = m.innerR.rotation.z = shoulder;
         m.innerL.rotation.x = m.innerR.rotation.x = wingPitch;
