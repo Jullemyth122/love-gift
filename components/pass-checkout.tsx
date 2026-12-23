@@ -4,10 +4,11 @@
 // payment tabs tailored to the visitor's country (Polar for Cards + Alipay/WeChat/UPI/KakaoPay/iDEAL/Apple/Google Pay,
 // HitPay Local QR for APAC countries, PayPal globally, and PayMongo GCash/Maya/QR Ph in the Philippines).
 import { useEffect, useState } from "react";
-import { Check, CreditCard, Globe, Heart, QrCode, Sparkles } from "lucide-react";
+import { Check, CreditCard, Globe, Heart, QrCode, ShieldCheck, Sparkles } from "lucide-react";
 import PaypalCheckout from "@/components/paypal-checkout";
 import { accountRequest, useAccount } from "@/lib/account-store";
 import { describeLimits, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct, PLANS, timedPlanIds, type AccountStatus, type PlanId } from "@/lib/plans";
+import { APAC_QR_COUNTRIES, recommendPaymentMethod, type CheckoutMethod } from "@/lib/pricing";
 import { usePricing } from "@/lib/price-store";
 
 import { t, useLanguage } from "@/lib/i18n";
@@ -17,9 +18,6 @@ export const PASS_SESSION_KEY = "aphrodite_pass_session";
 export const POLAR_SESSION_KEY = "aphrodite_polar_checkout";
 /** Where a HitPay pass checkout is remembered across the trip to HitPay and back. */
 export const HITPAY_SESSION_KEY = "aphrodite_hitpay_request";
-
-/** APAC countries where HitPay Cross-Border Local QR & e-wallets apply. */
-const APAC_QR_COUNTRIES = new Set(["SG", "MY", "TH", "VN", "ID", "PH", "KR", "IN", "CN", "BN"]);
 
 /** Countries whose local currency Polar presents directly at checkout (matching lib/server/polar.ts). */
 const POLAR_LOCAL_COUNTRIES = new Set([
@@ -158,7 +156,7 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   useLanguage();
   const { user } = useAccount();
   const [plan, setPlan] = useState<PlanId>(initialPlan);
-  const [method, setMethod] = useState<"polar" | "hitpay" | "paypal" | "paymongo">("polar");
+  const [method, setMethod] = useState<CheckoutMethod>("paypal");
   const [pickedMethod, setPickedMethod] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -187,25 +185,26 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   }, []);
 
   const showHitpay = !pricing.country || APAC_QR_COUNTRIES.has(pricing.country);
-  const hitpayQrDefault = Boolean(pricing.country && ["SG", "MY", "TH", "VN", "ID"].includes(pricing.country));
+  const recommendation = recommendPaymentMethod({
+    country: pricing.country,
+    paypalReady,
+    polarReady,
+    paymongo,
+    hitpay,
+  });
 
-  // Pick the most convenient working default method once provider readiness is known (without overriding a user tap).
+  // Always default to the lowest-tax recommended gateway for the visitor's country (without overriding a user tap).
   useEffect(() => {
     if (pickedMethod) return;
-    if (pricing.peso && paymongo?.configured) { setMethod("paymongo"); return; }
-    if (hitpayQrDefault && hitpay?.configured && hitpay.mode === "live" && !hitpay.devOnly) { setMethod("hitpay"); return; }
-    if (polarReady) { setMethod("polar"); return; }
-    if (showHitpay && hitpay?.configured) { setMethod("hitpay"); return; }
-    if (paypalReady) { setMethod("paypal"); return; }
-    if (paymongo?.configured) setMethod("paymongo");
-  }, [pickedMethod, pricing.peso, hitpayQrDefault, showHitpay, hitpay?.configured, hitpay?.mode, hitpay?.devOnly, polarReady, paypalReady, paymongo?.configured]);
+    setMethod(recommendation.method);
+  }, [pickedMethod, recommendation.method]);
 
   const chosen = PLANS[plan];
   const quoteFailed = quoteFailedFor === plan;
   const pesos = pricing.peso || (polarReady === false && (paypalReady === false || quoteFailed));
   const showPolar = polarReady !== false;
-  const shown = method === "paymongo" && !pesos ? (showPolar ? "polar" : "paypal")
-    : method === "hitpay" && !showHitpay ? (showPolar ? "polar" : "paypal")
+  const shown = method === "paymongo" && !pesos ? (paypalReady !== false ? "paypal" : "polar")
+    : method === "hitpay" && !showHitpay ? (paypalReady !== false ? "paypal" : "polar")
     : method === "polar" && !showPolar ? "paypal"
     : method;
 
@@ -216,6 +215,47 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   const phpDisplayPrice = pricing.local?.currency === "PHP" ? pricing.local.prices[plan] : chosen.php;
   const polar = polarMeta(pricing.country);
   const qrMethods = hitpayMethods(pricing.country);
+
+  const recommendedLabel =
+    recommendation.method === "paymongo" ? "GCash · Maya (PayMongo)"
+    : recommendation.method === "hitpay" ? `Local QR (${qrMethods})`
+    : recommendation.method === "paypal" ? "PayPal"
+    : polar.title;
+
+  const taxTip =
+    recommendation.reason === "ph-paymongo"
+      ? {
+          title: "Recommended for the Philippines · Avoid extra tax",
+          copy: "Use GCash · Maya · QR Ph (PayMongo) to pay the exact local price without extra international checkout taxes.",
+        }
+      : recommendation.reason === "asia-hitpay"
+        ? {
+            title: "Recommended for Asia · Avoid extra tax",
+            copy: `Use Local QR (${qrMethods} via HitPay) to pay in your local currency and avoid high international checkout taxes.`,
+          }
+        : recommendation.reason === "asia-paypal"
+          ? {
+              title: "Recommended for Asia · Avoid high taxes",
+              copy: "Use PayPal to pay the exact USD price and avoid extra checkout VAT/sales taxes. Local Asia gateways (HitPay / PayMongo) are recommended here once approved.",
+            }
+          : recommendation.reason === "intl-paypal"
+            ? {
+                title: "Recommended internationally · Avoid extra tax",
+                copy: "Use PayPal to avoid extra checkout VAT & sales taxes. Card & Wallets (Polar.sh) is also available if you prefer card checkout.",
+              }
+            : null;
+
+  const availableTabs: Array<{ id: CheckoutMethod; title: string; subtitle: string }> = [
+    ...(pesos ? [{ id: "paymongo" as const, title: "GCash · Maya", subtitle: `${phpDisplayPrice} · QR Ph` }] : []),
+    ...(showHitpay ? [{ id: "hitpay" as const, title: `Local QR${hitpay?.configured && (hitpay.mode === "sandbox" || hitpay.devOnly) ? " (Dev)" : ""}`, subtitle: `${localPrice || `$${usd}`} · ${qrMethods}` }] : []),
+    { id: "paypal" as const, title: t("PayPal"), subtitle: `$${usd} ${t("USD")}` },
+    ...(showPolar ? [{ id: "polar" as const, title: polar.title, subtitle: `${polarDisplayPrice} · ${polar.shortSub}` }] : []),
+  ];
+  // Always surface the recommended lowest-tax gateway first so visitors spot it immediately.
+  const orderedTabs = [
+    ...availableTabs.filter(tab => tab.id === recommendation.method),
+    ...availableTabs.filter(tab => tab.id !== recommendation.method),
+  ];
 
   useEffect(() => {
     if (!user) return;
@@ -270,36 +310,52 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   return (
     <div className="pass-checkout">
       <PlanCards value={plan} onChange={p => { setPlan(p); setError(""); }} disabled={busy} />
+      {taxTip && (
+        <div className="payment-tax-tip" role="note">
+          <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+          <p>
+            <strong>{taxTip.title}</strong>
+            <span>{taxTip.copy}</span>
+          </p>
+        </div>
+      )}
       <div className="payment-tabs" role="group" aria-label={t("Choose payment method")}>
-        {showPolar && (
-          <button type="button" aria-pressed={shown === "polar"} disabled={busy} className={`payment-tab${shown === "polar" ? " is-active" : ""}`} onClick={() => { setPickedMethod(true); setMethod("polar"); }}>
-            <strong>{polar.title}</strong>
-            <span>{polarDisplayPrice} · {polar.shortSub}</span>
-          </button>
-        )}
-        {showHitpay && (
-          <button type="button" aria-pressed={shown === "hitpay"} disabled={busy} className={`payment-tab${shown === "hitpay" ? " is-active" : ""}`} onClick={() => { setPickedMethod(true); setMethod("hitpay"); }}>
-            <strong>Local QR{hitpay?.configured && (hitpay.mode === "sandbox" || hitpay.devOnly) ? " (Dev)" : ""}</strong>
-            <span>{localPrice || `$${usd}`} · {qrMethods}</span>
-          </button>
-        )}
-        <button type="button" aria-pressed={shown === "paypal"} disabled={busy} className={`payment-tab${shown === "paypal" ? " is-active" : ""}`} onClick={() => { setPickedMethod(true); setMethod("paypal"); }}>
-          <strong>{t("PayPal")}</strong>
-          <span>${usd} {t("USD")}</span>
-        </button>
-        {pesos && (
-          <button type="button" aria-pressed={shown === "paymongo"} disabled={busy} className={`payment-tab${shown === "paymongo" ? " is-active" : ""}`} onClick={() => { setPickedMethod(true); setMethod("paymongo"); }}>
-            <strong>GCash · Maya</strong>
-            <span>{phpDisplayPrice} · QR Ph</span>
-          </button>
-        )}
+        {orderedTabs.map(tab => {
+          const isRec = tab.id === recommendation.method;
+          return (
+            <button
+              type="button"
+              key={tab.id}
+              aria-pressed={shown === tab.id}
+              disabled={busy}
+              className={`payment-tab${shown === tab.id ? " is-active" : ""}${isRec ? " is-recommended" : ""}`}
+              onClick={() => { setPickedMethod(true); setMethod(tab.id); }}
+            >
+              {isRec && <em className="payment-tab-badge">Recommended</em>}
+              <strong>{tab.title}</strong>
+              <span>{tab.subtitle}</span>
+            </button>
+          );
+        })}
       </div>
       <div className="payment-channel-box">
         {shown === "polar" && (
           <div className="polar-checkout">
+            {recommendation.method !== "polar" && (
+              <p className="payment-polar-tax-note" role="note">
+                <span>Polar.sh may add local VAT or sales tax at checkout.</span>{" "}
+                <button
+                  type="button"
+                  className="payment-tax-switch"
+                  onClick={() => { setPickedMethod(true); setMethod(recommendation.method); }}
+                >
+                  Use {recommendedLabel} instead
+                </button>
+              </p>
+            )}
             <p className="payment-method-summary">
               <Globe size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>{polar.summary}</span>
+              <span>{polar.summary} · Powered by Polar.sh</span>
             </p>
             <button type="button" className="primary-button payment-external-btn" onClick={payWithPolar} disabled={busy || !polarReady}>
               <CreditCard size={15} />

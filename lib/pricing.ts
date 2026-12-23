@@ -238,3 +238,79 @@ export const priceLine = (pricing: Pricing, plan: PlanId) =>
 
 /** The visitor's country, from Vercel's header on the request (null in local development). */
 export const countryOfRequest = (request: Request) => cleanCountry(request.headers.get("x-vercel-ip-country"));
+
+/** Asian countries where local APAC gateways (PayMongo / HitPay) or low-tax Asia guidance apply. */
+export const ASIA_COUNTRIES: ReadonlySet<string> = new Set([
+  "PH", "SG", "MY", "TH", "VN", "ID", "BN", "KR", "JP", "CN", "HK", "MO", "TW",
+  "IN", "PK", "BD", "LK", "NP", "KH", "LA", "MM", "MN", "KZ", "UZ",
+]);
+
+/** APAC countries supported by HitPay Cross-Border Local QR & Asian e-wallets. */
+export const APAC_QR_COUNTRIES: ReadonlySet<string> = new Set([
+  "SG", "MY", "TH", "VN", "ID", "PH", "KR", "IN", "CN", "BN",
+]);
+
+export const isAsiaCountry = (country?: string | null): boolean => {
+  const code = cleanCountry(country);
+  return Boolean(code && ASIA_COUNTRIES.has(code));
+};
+
+export type CheckoutMethod = "paypal" | "polar" | "hitpay" | "paymongo";
+
+export interface PaymentRecommendationInput {
+  country?: string | null;
+  paypalReady: boolean | null;
+  polarReady: boolean | null;
+  paymongo?: { configured: boolean; mode?: "test" | "live" } | null;
+  hitpay?: { configured: boolean; mode?: "sandbox" | "live"; devOnly?: boolean } | null;
+}
+
+export interface PaymentRecommendation {
+  /** Best gateway to avoid extra Merchant-of-Record VAT/sales taxes for this visitor's country. */
+  method: CheckoutMethod;
+  /** Whether the visitor is in Asia (controls country-tailored copy & tab ordering). */
+  isAsia: boolean;
+  /** Whether the visitor is specifically in the Philippines. */
+  isPhilippines: boolean;
+  /** True when PayMongo is live/approved for production checkout. */
+  paymongoApproved: boolean;
+  /** True when HitPay is live/approved for production checkout (not sandbox/dev-only). */
+  hitpayApproved: boolean;
+  /** Short reason bucket used to render clear tax-saving guidance in the UI. */
+  reason: "ph-paymongo" | "asia-hitpay" | "asia-paypal" | "intl-paypal" | "fallback-polar";
+}
+
+/**
+ * Picks the recommended lowest-tax payment gateway based on the visitor's country and live gateway approvals:
+ *  - Philippines (PH): PayMongo (if live/approved) -> HitPay (if live/approved) -> PayPal (avoids Polar MoR VAT/tax) -> Polar
+ *  - Asia APAC (SG, MY, TH, VN, ID, KR, IN, CN, BN): HitPay (if live/approved) -> PayPal -> Polar
+ *  - Other Asia (JP, HK, TW, etc.) & International (US, EU, UK, CA, AU, global): PayPal ALWAYS recommended over Polar.sh to avoid high checkout VAT/sales taxes -> Polar only if PayPal is unavailable.
+ */
+export function recommendPaymentMethod(input: PaymentRecommendationInput): PaymentRecommendation {
+  const code = cleanCountry(input.country);
+  const isPhilippines = code === "PH";
+  const isAsia = Boolean(code && ASIA_COUNTRIES.has(code));
+  const hitpaySupported = Boolean(code && APAC_QR_COUNTRIES.has(code));
+
+  const paymongoApproved = Boolean(input.paymongo?.configured && input.paymongo.mode === "live");
+  const hitpayApproved = Boolean(input.hitpay?.configured && input.hitpay.mode === "live" && !input.hitpay.devOnly);
+  const paypalAvailable = input.paypalReady !== false;
+
+  if (isPhilippines && paymongoApproved) {
+    return { method: "paymongo", isAsia: true, isPhilippines: true, paymongoApproved, hitpayApproved, reason: "ph-paymongo" };
+  }
+  if (hitpaySupported && hitpayApproved) {
+    return { method: "hitpay", isAsia: true, isPhilippines, paymongoApproved, hitpayApproved, reason: "asia-hitpay" };
+  }
+  if (paypalAvailable) {
+    return {
+      method: "paypal",
+      isAsia,
+      isPhilippines,
+      paymongoApproved,
+      hitpayApproved,
+      reason: isAsia ? "asia-paypal" : "intl-paypal",
+    };
+  }
+  return { method: "polar", isAsia, isPhilippines, paymongoApproved, hitpayApproved, reason: "fallback-polar" };
+}

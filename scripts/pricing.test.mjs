@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLANS, planCompareUsd, planForPayment, planIds, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct } from '../lib/plans.ts';
-import { HIGH_USD, REGULAR_USD, pesoFor, priceLine, pricingFor, regionOf, usdFor } from '../lib/pricing.ts';
+import { HIGH_USD, REGULAR_USD, isAsiaCountry, pesoFor, priceLine, pricingFor, recommendPaymentMethod, regionOf, usdFor } from '../lib/pricing.ts';
 import { passMinimum, passQuote, readPassOrder } from '../lib/server/price-quote.ts';
 
 test('every country pays the exact same uniform Christmas Sale dollar price with regular strikethrough prices', () => {
@@ -93,4 +93,94 @@ test('a quote is signed for one buyer, one pass and one price', async t => {
   assert.equal(await passMinimum({ plan: 'year', uid: 'uid-1' }), '14.99');
   assert.equal(readPassOrder('PASS:year:uid-1:14.99'), null);
   assert.equal(readPassOrder('GIFT:APH-1'), null);
+});
+
+test('country-aware gateway recommendation avoids high checkout taxes for Asia and international visitors', () => {
+  // International (US, GB, DE, CA, AU, unknown): ALWAYS recommend PayPal over Polar.sh when PayPal is available.
+  for (const country of ['US', 'GB', 'DE', 'FR', 'CA', 'AU', 'BR', null]) {
+    const rec = recommendPaymentMethod({
+      country,
+      paypalReady: true,
+      polarReady: true,
+      paymongo: { configured: true, mode: 'live' },
+      hitpay: { configured: true, mode: 'live' },
+    });
+    assert.equal(rec.method, 'paypal', `international ${country} should recommend PayPal`);
+    assert.equal(rec.reason, 'intl-paypal');
+    assert.equal(rec.isAsia, false);
+  }
+  // International fallback to Polar only when PayPal is explicitly unavailable.
+  assert.equal(
+    recommendPaymentMethod({ country: 'US', paypalReady: false, polarReady: true }).method,
+    'polar',
+  );
+
+  // Philippines (PH): PayMongo if live/approved -> HitPay if live/approved -> PayPal (avoiding Polar tax) when neither is live.
+  assert.equal(isAsiaCountry('PH'), true);
+  assert.equal(
+    recommendPaymentMethod({
+      country: 'PH',
+      paypalReady: true,
+      polarReady: true,
+      paymongo: { configured: true, mode: 'live' },
+      hitpay: { configured: true, mode: 'live' },
+    }).method,
+    'paymongo',
+  );
+  assert.equal(
+    recommendPaymentMethod({
+      country: 'PH',
+      paypalReady: true,
+      polarReady: true,
+      paymongo: { configured: true, mode: 'test' }, // test mode is NOT approved for live users!
+      hitpay: { configured: true, mode: 'live' },
+    }).method,
+    'hitpay',
+  );
+  {
+    const rec = recommendPaymentMethod({
+      country: 'PH',
+      paypalReady: true,
+      polarReady: true,
+      paymongo: { configured: true, mode: 'test' },
+      hitpay: { configured: true, mode: 'live', devOnly: true },
+    });
+    assert.equal(rec.method, 'paypal');
+    assert.equal(rec.reason, 'asia-paypal');
+  }
+
+  // Asia APAC (SG, MY, TH, VN, ID, KR, IN, CN, BN): HitPay when live & approved, otherwise PayPal (never Polar first!).
+  for (const country of ['SG', 'MY', 'TH', 'VN', 'ID', 'KR', 'IN', 'CN', 'BN']) {
+    assert.equal(isAsiaCountry(country), true, country);
+    const liveRec = recommendPaymentMethod({
+      country,
+      paypalReady: true,
+      polarReady: true,
+      hitpay: { configured: true, mode: 'live' },
+    });
+    assert.equal(liveRec.method, 'hitpay', `${country} with live HitPay`);
+    assert.equal(liveRec.reason, 'asia-hitpay');
+
+    const pendingRec = recommendPaymentMethod({
+      country,
+      paypalReady: true,
+      polarReady: true,
+      hitpay: { configured: true, mode: 'sandbox' },
+    });
+    assert.equal(pendingRec.method, 'paypal', `${country} before HitPay approval falls back to PayPal`);
+    assert.equal(pendingRec.reason, 'asia-paypal');
+  }
+
+  // Non-HitPay Asia (JP, HK, TW): recommend PayPal with Asia tax-saving guidance.
+  for (const country of ['JP', 'HK', 'TW']) {
+    const rec = recommendPaymentMethod({
+      country,
+      paypalReady: true,
+      polarReady: true,
+      hitpay: { configured: true, mode: 'live' },
+    });
+    assert.equal(rec.method, 'paypal', country);
+    assert.equal(rec.reason, 'asia-paypal');
+    assert.equal(rec.isAsia, true);
+  }
 });
