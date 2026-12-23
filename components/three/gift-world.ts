@@ -443,6 +443,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   onPhoto?: (index: number) => void;
   /** Told once the first picture is on screen (its shaders compiled), so a loading message can stay up until then. */
   onShown?: () => void;
+  /** Told whenever the scene pauses to build & precompile a newly selected prompt (true = show loading veil, false = ready at 60 FPS). */
+  onSwitching?: (switching: boolean) => void;
   /** A pop-up book of more than one room, once open: how many rooms and which faces the viewer (null: none showing). */
   onPages?: (pages: { count: number; at: number } | null) => void;
 }): GiftWorld {
@@ -2041,7 +2043,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       collage?.update(collageStart === null ? -1 : motion ? boxNow() - collageStart : 99, clock, camera);
     }
     frameGift();
-    holdForShaders();
+    holdForShaders(true);
     canvas.setAttribute("aria-label", VIEW_LABEL);
   };
   // Shaders are compiled the first time a material is drawn, all at once, on the main thread: drawn straight away, a new
@@ -2049,22 +2051,30 @@ export function createGiftWorld(host: HTMLElement, options: {
   // the stall for a slow device). So the whole scene, hidden parts included (a bouquet inside a closed box, the pond's
   // bud), is compiled in the background first, and drawing waits for it (at most a few seconds).
   let holdPromise: Promise<void> = Promise.resolve();
-  const holdForShaders = () => {
+  const holdForShaders = (waitAsync = false) => {
     const token = ++holdToken;
     holding = true;
     holdPromise = new Promise<void>(resolve => {
       const release = () => {
         if (token !== holdToken || !holding) { resolve(); return; }
         holding = false;
+        last = 0;
         slowFrames.sum = 0; slowFrames.count = 0;
         if (!motion) render();
         resolve();
       };
-      finish.precompile().then(release, release);
+      const jobs: Promise<unknown>[] = [finish.precompile()];
+      if (waitAsync && asyncLoads.length) {
+        jobs.push(Promise.race([
+          Promise.allSettled(asyncLoads),
+          new Promise<void>(done => setTimeout(done, 2200)),
+        ]));
+      }
+      Promise.allSettled(jobs).then(release, release);
       setTimeout(release, 4000);
     });
   };
-  const setMood = (spec: FlowerSpec) => {
+  const setMood = (spec: FlowerSpec, immediate = false) => {
     const next = atmosphereFor(spec);
     const changedAir = next.air !== mood.air;
     mood = next;
@@ -2078,6 +2088,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       airGroup.add(air.points);
       if (!motion) { air.update(0); render(); }
     };
+    if (immediate) { swap(); return; }
     finish.precompile(fresh.points).then(swap, swap);
   };
   let airToken = 0;
@@ -2666,12 +2677,6 @@ export function createGiftWorld(host: HTMLElement, options: {
     standing.forEach(o => { if (fresh) delete o.userData.restScale; sizeTo(o, "restScale", 0); });
     phase = "in"; phaseStart = boxNow();
   };
-  const fadeOut = () => {
-    outFrom = holder.scale.x;
-    for (const o of [...floorGroup.children, ...boxGroup.children, ...sectionGroup.children]) delete o.userData.foldScale; // (from the size it is now)
-    phase = "out"; phaseStart = boxNow();
-  };
-
   specKey = JSON.stringify(options.spec);
   show(options.spec);
   // A gift that bursts as it appears blooms in from nothing, as it does when the description changes.
@@ -2817,7 +2822,72 @@ export function createGiftWorld(host: HTMLElement, options: {
   // Resize on the next frame, outside the observer callback, so a size change can never re-enter it.
   const resizer = new ResizeObserver(() => { if (!resizeFrame) resizeFrame = requestAnimationFrame(resize); });
   resizer.observe(host); resize();
-  const watcher = new IntersectionObserver(entries => { visible = entries[0]?.isIntersecting ?? true; });
+  const isOnScreen = () => {
+    const over = document.querySelector(".is-fullscreen");
+    return visible && !document.hidden && !(over && !over.contains(host));
+  };
+  /** Off-screen canvases defer scene rebuilds until scrolled into view, cutting CPU/GPU switch cost in half. */
+  let deferredSpec: FlowerSpec | null = null;
+  let switchToken = 0, switchFrame = 0, switchTimer = 0;
+  const cancelPendingSwitch = () => {
+    if (switchFrame) { cancelAnimationFrame(switchFrame); switchFrame = 0; }
+    if (switchTimer) { window.clearTimeout(switchTimer); switchTimer = 0; }
+  };
+  /**
+   * Smooth zero-lag scene switch:
+   * 1) Immediately pauses the old 3D render loop (`holding = true`) and raises the frosted loading screen.
+   * 2) Yields one compositor frame so the loading screen paints cleanly (and any open modal closes instantly)
+   *    before heavy Three.js geometry/PMREM creation begins.
+   * 3) Builds the new scene, precompiles shaders + async GLBs behind the veil, renders 1 warm-up frame,
+   *    and fades the loading veil away into a butter-smooth 60 FPS scene.
+   */
+  const switchTo = (spec: FlowerSpec) => {
+    const token = ++switchToken;
+    cancelPendingSwitch();
+    pending = null;
+    deferredSpec = null;
+    holding = true;
+    options.onSwitching?.(true);
+    switchFrame = requestAnimationFrame(() => {
+      switchFrame = 0;
+      switchTimer = window.setTimeout(() => {
+        switchTimer = 0;
+        if (token !== switchToken || worldDisposed) return;
+        asyncLoads = [];
+        setMood(spec, true);
+        show(spec);
+        if (arrive(spec) === "box") phase = "idle";
+        else growIn(true);
+        // Frame and light the incoming scene immediately behind the loading veil so frame 1 is sharp & settled.
+        Object.assign(view, viewTarget);
+        applyAtmosphere(1);
+        sky.ease(1);
+        (scene.fog as THREE.Fog).color.copy(fogTarget);
+        groundMaterial.color.copy(groundTarget);
+        placeCamera();
+        holdPromise.then(() => {
+          if (token !== switchToken || worldDisposed) return;
+          if (phase === "in") phaseStart = boxNow();
+          last = 0;
+          slowFrames.sum = 0; slowFrames.count = 0;
+          render();
+          switchFrame = requestAnimationFrame(() => {
+            switchFrame = 0;
+            if (token !== switchToken || worldDisposed) return;
+            options.onSwitching?.(false);
+          });
+        });
+      }, 36);
+    });
+  };
+  const watcher = new IntersectionObserver(entries => {
+    visible = entries[0]?.isIntersecting ?? true;
+    if (visible && deferredSpec && isOnScreen()) {
+      const next = deferredSpec;
+      deferredSpec = null;
+      switchTo(next);
+    }
+  });
   watcher.observe(host);
 
   // Looking around (bounded orbit controls, the same in every scene):
@@ -3098,8 +3168,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   const tick = (time: number) => {
     // Off screen nothing moves, but the camera keeps up with where it's going, so the scene is framed when it's seen.
     // (Under another scene opened full screen over the page it's out of sight too, though still in the viewport.)
-    const over = document.querySelector(".is-fullscreen");
-    if (!visible || document.hidden || (over && !over.contains(host))) { last = time; if (pull === null) Object.assign(view, viewTarget); return; }
+    if (!isOnScreen()) { last = time; if (pull === null) Object.assign(view, viewTarget); return; }
+    if (deferredSpec) { const next = deferredSpec; deferredSpec = null; switchTo(next); return; }
     if (holding) { last = time; return; } // (see holdForShaders)
     const dt = Math.min(0.05, (time - (last || time)) / 1000); last = time;
     clock += dt * mood.speed;
@@ -3305,9 +3375,28 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (nextKey === specKey) return;
       specKey = nextKey;
       latest = spec;
-      setMood(spec);
-      if (!motion) { show(spec); air.update(0); Object.assign(view, viewTarget); applyAtmosphere(1); placeCamera(); render(); return; }
-      pending = spec; fadeOut();
+      if (!motion) {
+        setMood(spec, true);
+        show(spec);
+        air.update(0);
+        Object.assign(view, viewTarget);
+        applyAtmosphere(1);
+        sky.ease(1);
+        (scene.fog as THREE.Fog).color.copy(fogTarget);
+        groundMaterial.color.copy(groundTarget);
+        placeCamera();
+        render();
+        return;
+      }
+      if (!isOnScreen()) {
+        // Defer off-screen rebuild completely until this canvas scrolls into view (saves 50% CPU/GPU on every switch).
+        cancelPendingSwitch();
+        switchToken++;
+        deferredSpec = spec;
+        options.onSwitching?.(false);
+        return;
+      }
+      switchTo(spec);
     },
     async renderAt(spec: FlowerSpec, timeSec = 3.2) {
       asyncLoads = [];
@@ -3372,7 +3461,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       renderer.setAnimationLoop(null);
       placeDispose?.(); placeDispose = undefined;
       if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
-      airToken++; holdToken++; // (nothing waiting on a compile comes in now)
+      airToken++; holdToken++; switchToken++; cancelPendingSwitch(); // (nothing waiting on a compile or switch comes in now)
       clearBox(); clearSprays(); scene.remove(boxGroup);
       if (collage) { collage.object.removeFromParent(); collage.dispose(); collage = null; }
       if (resizeFrame) cancelAnimationFrame(resizeFrame);

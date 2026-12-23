@@ -441,7 +441,7 @@ const exampleGift: GiftData = {
 };
 
 /** How long typing has to pause before the 3D scene regrows. */
-const TYPING_SETTLE_MS = 1500;
+const TYPING_SETTLE_MS = 950;
 
 /**
  * Gifts wrapped on this device lately but not sent yet. Wrapping the very same gift again before it's sent (after
@@ -1322,7 +1322,7 @@ export default function Home() {
               } as CSSProperties) : undefined}
             >
               <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
-              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} /></div>
+              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} /></div>
               <div className="stage-label glass" aria-live="polite">
                 <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
                 <strong>{scene.title}</strong>
@@ -1495,7 +1495,7 @@ export default function Home() {
             <div className="studio-layout">
               <aside className={`bouquet-preview mood-${backdrop}`} aria-label={t("Your digital bouquet and love note preview")}>
                 <div className="preview-topline"><span>{t("LIVE GIFT PREVIEW")}</span><span className="preview-actions">{surprise && motion && <button type="button" className="studio-expand-btn" onClick={() => setReplayRequest(n => n + 1)}><RotateCcw size={13} strokeWidth={1.7} /> {t("Replay surprise")}</button>}<button type="button" className="studio-expand-btn" onClick={openFullscreen}><Maximize2 size={13} strokeWidth={1.7} /> {t("Full screen")}</button></span></div>
-                <div className="studio-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} /></div>
+                <div className="studio-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} /></div>
                 <div className="preview-caption">
                   <p>{scene.title}<span><Rotate3D size={13} /> <span className="hint-mouse">{t("Move over the 3D scene to look around")}</span><span className="hint-touch">{t("Drag the 3D scene to look around")}</span></span></p>
                   <label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion} /> {t("Gentle motion")}</label>

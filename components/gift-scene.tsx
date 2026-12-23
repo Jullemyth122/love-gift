@@ -18,6 +18,8 @@ export default function GiftScene({
   onPhoto,
   insetRight = 0,
   controls = true,
+  typing = false,
+  sceneTitle,
 }: {
   gift: GiftData["gift"];
   motion?: boolean;
@@ -37,6 +39,10 @@ export default function GiftScene({
   insetRight?: number;
   /** On-screen buttons to turn, zoom and reset the view (for anyone who can't, or would rather not, drag). */
   controls?: boolean;
+  /** True while the user is actively typing a new prompt before the settle timer triggers the 3D rebuild. */
+  typing?: boolean;
+  /** Human-readable title of the current/incoming scene shown on the loading veil. */
+  sceneTitle?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<GiftWorld | null>(null);
@@ -57,6 +63,7 @@ export default function GiftScene({
   }, [collageKey]);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [switching, setSwitching] = useState(false);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
 
@@ -72,6 +79,7 @@ export default function GiftScene({
     let disposed = false;
     setFailed(false);
     setReady(false);
+    setSwitching(false);
     setPages(null);
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
@@ -81,7 +89,8 @@ export default function GiftScene({
             gift, spec: latest.current, stage, motion, opening, onOpened: () => opened.current?.(),
             collage: latestCollage.current, onPhoto: tapped.current ? (i: number) => tapped.current?.(i) : undefined,
             // (The loading message stays until the first picture is drawn, once its shaders have compiled.)
-            onShown: () => { if (!disposed) setReady(true); },
+            onShown: () => { if (!disposed) { setReady(true); setSwitching(false); } },
+            onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
           });
           world.current.setInsetRight(inset.current);
@@ -107,18 +116,31 @@ export default function GiftScene({
   useEffect(() => { if (openRequest) world.current?.open(); }, [openRequest]);
   useEffect(() => { if (replayRequest) world.current?.replay(); }, [replayRequest]);
 
+  const showLoader = (!ready || switching) && !failed;
+
   return (
     <div className="scene-wrap">
-      <div className={`three-host${ready ? " is-ready" : ""}`} ref={host} hidden={failed} />
-      {!ready && !failed && (
-        <div className="scene-loading" role="status" aria-live="polite">
-          <span className="scene-loading-bloom" aria-hidden="true">
-            <Flower2 size={34} strokeWidth={1.3} />
-          </span>
-          <p>Growing your flowers…</p>
+      <div className={`three-host${ready ? " is-ready" : ""}${switching ? " is-switching" : ""}`} ref={host} hidden={failed} />
+      {showLoader && (
+        <div className={`scene-loading${switching && ready ? " is-switching" : ""}`} role="status" aria-live="polite">
+          <div className="scene-loading-card">
+            <span className="scene-loading-bloom" aria-hidden="true">
+              <span className="scene-loading-ring" />
+              <Flower2 size={30} strokeWidth={1.35} />
+            </span>
+            <p className="scene-loading-label">{switching && ready ? "Preparing your 3D scene…" : "Growing your flowers…"}</p>
+            {sceneTitle && <span className="scene-loading-title">{sceneTitle}</span>}
+            <span className="scene-loading-bar" aria-hidden="true"><span className="scene-loading-bar-fill" /></span>
+          </div>
         </div>
       )}
-      {ready && !failed && controls && (
+      {ready && !switching && typing && !failed && (
+        <div className="scene-typing-pill" role="status" aria-live="polite">
+          <span className="scene-typing-dot" aria-hidden="true" />
+          <span>Ready to grow your new scene…</span>
+        </div>
+      )}
+      {ready && !switching && !failed && controls && (
         <div className="scene-controls" role="toolbar" aria-label="Move the 3D view" style={insetRight ? { right: insetRight + 12 } : undefined}>
           <button type="button" aria-label="Turn left" title="Turn left" onClick={() => world.current?.look(-12, 0)}><ChevronLeft size={16} strokeWidth={2} aria-hidden="true" /></button>
           <button type="button" aria-label="Turn right" title="Turn right" onClick={() => world.current?.look(12, 0)}><ChevronRight size={16} strokeWidth={2} aria-hidden="true" /></button>
