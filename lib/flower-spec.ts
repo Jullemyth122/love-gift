@@ -19,7 +19,17 @@ export type AuroraColor = "green" | "red" | "pink" | "blue" | "lavender" | "yell
  * bouquet on the sand; with none, the fish are the gift. Nothing that lives on land comes down there (no cats, people,
  * robots or gifts on the floor), and no weather.
  */
-export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterfall" | "meadow" | "moonpond" | "photobouquet" | "conebouquet" | "conecup" | "flowerbox" | "heartbox" | "christmas" | "diorama" | "underwater" | "lanternhill" | "portrait";
+export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterfall" | "meadow" | "moonpond" | "photobouquet" | "conebouquet" | "conecup" | "flowerbox" | "heartbox" | "christmas" | "diorama" | "holidaytree" | "underwater" | "lanternhill" | "portrait";
+export type HolidayTreeSpecies = "classicFir" | "frostedPine" | "blueSpruce";
+export type HolidayTreeShape = "slim" | "classic" | "full";
+export type HolidayTreeWorld = "village" | "house" | "studio";
+export type HolidayTreeLights = "warm" | "multi" | "ice";
+export interface HolidayTreeSpec {
+  species: HolidayTreeSpecies;
+  shape: HolidayTreeShape;
+  world: HolidayTreeWorld;
+  lights: HolidayTreeLights;
+}
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
@@ -197,6 +207,8 @@ export type FlowerSpec = {
   robotFestive?: { hat: boolean; cape: boolean; display: boolean };
   /** One of the 12 Low-Poly Christmas Dioramas (always set when `setting === "diorama"`). */
   diorama?: ChristmasDioramaId;
+  /** Botanical 3D Holiday Tree Designer ("Pineprint"-style instanced conifer, sculpted ornaments, lights & Christmas houses world). */
+  holidayTree?: HolidayTreeSpec;
   /** Optional flying 3D Papercraft Santa & Reindeer Sleigh soaring overhead in compatible outdoor scenes (WALL-E & EVE, meadows, snowy fields, outdoor Christmas dioramas). */
   santaSleigh?: true;
   /** Preferred solo character silhouette inside `papercraftCozyHome` when a girl/woman is explicitly requested. */
@@ -268,9 +280,9 @@ const defaultColor: Record<FlowerKind, ColorName> = {
 };
 const accents: ColorName[] = ["pink", "yellow", "orange", "lavender", "white", "blue"];
 // The moonlit pond has one flower of its own; the little ones around it come with the photos, one for each.
-const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, diorama: 5, underwater: 12, lanternhill: 15, portrait: 1 };
-const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 12], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
-const settingPriority: Setting[] = ["underwater", "diorama", "christmas", "photobouquet", "conecup", "conebouquet", "heartbox", "flowerbox", "lanternhill", "moonpond", "waterfall", "pond", "meadow", "portrait", "spray", "single", "vase", "bouquet"];
+const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, diorama: 5, holidaytree: 6, underwater: 12, lanternhill: 15, portrait: 1 };
+const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 12], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], holidaytree: [1, 10], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
+const settingPriority: Setting[] = ["underwater", "holidaytree", "diorama", "christmas", "photobouquet", "conecup", "conebouquet", "heartbox", "flowerbox", "lanternhill", "moonpond", "waterfall", "pond", "meadow", "portrait", "spray", "single", "vase", "bouquet"];
 /** Words that may sit between a color and its flower without breaking the link: "pink and red roses", "a few soft white tulips". */
 const colorJoiners = new Set(["and", "or", "n", "a", "an", "few", "some", "little", "small", "big", "tiny", "bright", "pale", "light", "pastel", "fresh", "lovely", "beautiful", "pretty", "long", "stemmed", "garden", "wild"]);
 
@@ -1015,6 +1027,58 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   }
 
   let setting = settingPriority.find(s => settings.has(s));
+  // Pineprint-inspired Botanical 3D Holiday Tree Designer + Storybook Christmas Houses World!
+  // Keeps existing papercraft trees & paper houses untouched while capturing "Christmas tree", "holiday tree",
+  // "classic fir", "frosted pine", "blue spruce", "Pineprint", and "Christmas day" tree/houses prompts cleanly.
+  const isPaperPrompt = Boolean(diorama && diorama.startsWith("papercraft") && diorama !== "papercraftSantaSleigh")
+    || /\b(?:papercraft\s+(?:floral\s+)?christmas\s+tree|paper\s+house)\b/i.test(lowerAll);
+  const askedHolidayTree = !isPaperPrompt && !settings.has("underwater") && (
+    /\b(?:christmas\s+trees?|holiday\s+trees?|xmas\s+trees?|pineprint|tree\s+designer|ornament\s+tree|classic\s+fir|frosted\s+pine|blue\s+spruce|silver\s+spruce|fir\s+tree|spruce\s+tree|festive\s+tree)\b/i.test(lowerAll)
+    || (/\bchristmas\s+day\b/i.test(lowerAll) && !settings.has("christmas") && (!diorama || /\b(?:houses?|village|tree|living\s+room)\b/i.test(lowerAll)))
+  );
+  let holidayTree: HolidayTreeSpec | undefined;
+  if (askedHolidayTree) {
+    if (diorama === "papercraftSantaSleigh" || /\bflying\s+(?:papercraft\s+)?(?:santa|reindeer)\b/i.test(lowerAll)) {
+      santaSleighOverlay = true;
+    }
+    setting = "holidaytree";
+    settings.add("holidaytree");
+    diorama = undefined;
+    const species: HolidayTreeSpecies = /\b(?:frosted|flocked|snowy\s+pine|snow[\s-]dusted)\b/i.test(lowerAll)
+      ? "frostedPine"
+      : /\b(?:blue\s+spruce|silver\s+spruce|spruce)\b/i.test(lowerAll)
+        ? "blueSpruce"
+        : "classicFir";
+    const shape: HolidayTreeShape = /\b(?:slim|slender|narrow)\b/i.test(lowerAll)
+      ? "slim"
+      : /\b(?:full|grand|lush|wide|giant)\b/i.test(lowerAll)
+        ? "full"
+        : "classic";
+    const world: HolidayTreeWorld = /\b(?:pineprint|tree\s+designer|white\s+studio|white\s+background|clean\s+background|studio\s+backdrop|in\s+a\s+studio|on\s+white)\b/i.test(lowerAll)
+      ? "studio"
+      : /\b(?:inside|living\s+room|indoor|indoors|fireplace|hearth|cozy\s+house|christmas\s+house\s+inside|by\s+the\s+fire)\b/i.test(lowerAll) && !/\b(?:houses|village|courtyard|neighborhood|street|outdoors?|outside|snowy\s+houses)\b/i.test(lowerAll)
+        ? "house"
+        : "village";
+    const lights: HolidayTreeLights = /\b(?:multicolor|multi[\s-]color|rainbow\s+lights|colorful\s+lights|festive\s+lights)\b/i.test(lowerAll)
+      ? "multi"
+      : /\b(?:ice\s+lights|icy\s+lights|blue\s+lights|silver\s+lights|cool\s+lights)\b/i.test(lowerAll)
+        ? "ice"
+        : "warm";
+    holidayTree = { species, shape, world, lights };
+    // Crisp bright Christmas Day by default; explicit sunset/dawn/night/aurora always wins even if "Christmas day" is written!
+    if (/\b(?:at\s+sunset|sunset|golden\s+hour)\b/i.test(lowerAll)) sky = "sunset";
+    else if (/\b(?:at\s+dawn|sunrise|dawn)\b/i.test(lowerAll)) sky = "dawn";
+    else if (effects.has("aurora") || /\b(?:christmas\s+eve|at\s+night|night|midnight|moonlight|starry|under\s+the\s+stars)\b/i.test(lowerAll)) sky = "night";
+    else if (!sky || world === "studio") {
+      impliedSky = "day";
+    }
+    if (world === "village" && !/\b(?:no\s+snow|without\s+snow)\b/i.test(lowerAll)) {
+      weather.add("snow");
+    } else if (world !== "village") {
+      weather.delete("snow");
+      weather.delete("rain");
+    }
+  }
   if (!setting && heartStems) setting = "meadow";
   if (!setting && count === 1) setting = "single";
   // "A group of dandelions", "groups of dandelions", "a clump/cluster of dandelions", or 2..7 dandelions grows a lush wild dandelion clump!
@@ -1212,7 +1276,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   if (boxed) {
     count = said !== undefined ? Math.min(21, Math.max(1, said)) : 12;
     if (!flowers.length && !colors.length) colors.push("red");
-  } else if ((setting === "christmas" || setting === "diorama") && !flowers.length && !counted) count = 0;
+  } else if ((setting === "christmas" || setting === "diorama" || setting === "holidaytree") && !flowers.length && !counted) count = 0;
   // Under the sea with no flower named, the fish are the whole gift.
   if (setting === "underwater" && !flowers.length && !counted) count = 0;
   // A pop-up paper book holds what stands on a floor (a bouquet, a vase, a box, a Christmas gift…), never flowers growing
@@ -1246,14 +1310,14 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     effects.add("petals");
   }
   // 1. Wind-blown dandelion seeds don't belong underwater, inside closed boxes, Christmas snow plates/dioramas, pop-up rooms, or indoor tables/beds.
-  const noSeeds = setting === "underwater" || setting === "christmas" || setting === "diorama" || setting === "flowerbox" || setting === "heartbox" || setting === "conecup"
+  const noSeeds = setting === "underwater" || setting === "christmas" || setting === "diorama" || setting === "holidaytree" || setting === "flowerbox" || setting === "heartbox" || setting === "conecup"
     || book || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
   if (noSeeds) effects.delete("seeds");
   // 2. Photographic cinema grades (35mm grain, moody LUT, golden sunflare) yield to hand-drawn/paper art styles & pop-up books so they never muddy the paper.
   const paperArt = book || style === "toon" || style === "sketch" || style === "watercolor";
   if (paperArt) cinema = undefined;
   // 3. Dry optical sun/camera lens flares don't belong underwater, inside pop-up books, Christmas snow globes/dioramas, or windowless indoor rooms (window sills keep sunlit flares!).
-  const noFlare = setting === "underwater" || setting === "christmas" || setting === "diorama" || book || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
+  const noFlare = setting === "underwater" || setting === "christmas" || setting === "diorama" || (setting === "holidaytree" && holidayTree?.world !== "village") || book || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
   if (noFlare) effects.delete("lensflare");
   // 4. Leaf photosynthesis subsurface glow applies to botanical land foliage, not underwater reefs or indoor bare studio stages with no plants.
   const bareIndoors = bare && (sky ?? impliedSky ?? "day") === "day" && !weather.size && !effects.has("seeds");
@@ -1292,13 +1356,14 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   }
   // Keep volumetric aurora strictly in compatible outdoor skies (exclude underwater, pop-up books, indoor rooms & cozy indoor paper house).
   const noAurora = setting === "underwater" || book || diorama === "papercraftCozyHome" || diorama === "gingerbreadBaker"
+    || (setting === "holidaytree" && holidayTree?.world !== "village")
     || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
   if (noAurora) effects.delete("aurora");
   const mood = moodPriority.find(m => moods.has(m)) ?? (occasion ? occasionMoods[occasion] : undefined) ?? "tender";
   const entries = flowers.length ? flowers : [{ kind: "rose" as const, name: ["rose", "roses"] as [string, string] }];
 
   // Keep Santa's flying sleigh strictly in compatible outdoor scenes (never indoors, underwater, or in a pop-up book!)
-  if (santaSleighOverlay && (setting === "underwater" || book || !!surface || diorama === "papercraftCozyHome" || diorama === "gingerbreadBaker")) {
+  if (santaSleighOverlay && (setting === "underwater" || book || !!surface || diorama === "papercraftCozyHome" || diorama === "gingerbreadBaker" || (setting === "holidaytree" && holidayTree?.world !== "village"))) {
     santaSleighOverlay = false;
   }
   const homeGender: "girl" | "boy" | undefined = diorama === "papercraftCozyHome"
@@ -1332,6 +1397,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(cinema ? { cinema } : {}),
     ...(setting === "christmas" ? { present: present ?? "snowflake" } : isPapercraft && present ? { present } : {}),
     ...(setting === "diorama" ? { diorama: diorama ?? "cabin" } : {}),
+    ...(setting === "holidaytree" && holidayTree ? { holidayTree } : {}),
     ...(fishColor ? { fish: fishColor } : {}),
     ...(heartStems ? { heartStems: true as const } : {}),
     ...(robotFestive ? { robotFestive } : {}),
@@ -1424,6 +1490,7 @@ const settingPhrases: Record<Setting, [string, string]> = {
   flowerbox: ["Round flower box", " in a round flower box"], heartbox: ["Heart-shaped box", " in a heart-shaped box"],
   christmas: ["Christmas gift", " with a Christmas gift"],
   diorama: ["Christmas diorama", " in a Christmas diorama"],
+  holidaytree: ["Holiday Christmas tree", " around a holiday Christmas tree"],
   underwater: ["Under the sea", " under the sea"],
   lanternhill: ["Twilight lantern hillside", " on a twilight lantern hillside"],
   portrait: ["Luminous portrait", ""],
@@ -1576,6 +1643,7 @@ export function describeSpec(spec: FlowerSpec) {
     : spec.setting === "underwater" && spec.count === 1 ? `A single ${flowers} under the sea`
     : spec.setting === "christmas" ? `${presentNames[spec.present ?? "snowflake"].title}${!spec.count ? "" : !wrappedPresents.includes(spec.present ?? "snowflake") ? ` with ${flowers}` : spec.count === 1 ? ` with a single ${flowers}` : ` of ${flowers}`}`
     : spec.setting === "diorama" ? `${dioramaNames[spec.diorama ?? "cabin"].title}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
+    : spec.setting === "holidaytree" ? `${holidayTreeTitle(spec.holidayTree)}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
     : `${capitalize(flowers)}${settingPhrases[spec.setting][1]}${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`;
   const plural = (word: string) => word === "koi" ? "koi" : /[^aeiou]y$/.test(word) ? word.slice(0, -1) + "ies" : word + "s";
   const robots = spec.creatures.filter(c => c.kind === "robot").map(c => c.species);
@@ -1655,6 +1723,10 @@ export function describeSpec(spec: FlowerSpec) {
         dioramaNames[spec.diorama ?? "cabin"].name,
         "Christmas diorama",
         ...(spec.count ? [capitalize(spec.flowers.map(f => f.name[1]).join(" & ")), named.length || spec.colorful ? capitalize(colorPhrase) : "Their natural colors"] : []),
+      ] : spec.setting === "holidaytree" ? [
+        holidayTreeSpeciesTag[spec.holidayTree?.species ?? "classicFir"],
+        holidayTreeWorldTag[spec.holidayTree?.world ?? "village"],
+        ...(spec.count ? [capitalize(spec.flowers.map(f => f.name[1]).join(" & ")), named.length || spec.colorful ? capitalize(colorPhrase) : "Their natural colors"] : []),
       ] : [
         capitalize(spec.flowers.map(f => f.name[1]).join(" & ")),
         named.length || spec.colorful ? capitalize(colorPhrase) : "Their natural colors",
@@ -1719,6 +1791,21 @@ const spectrumTags: Record<SpectrumMode, string> = {
   plasmaShock: "Plasma Shockwave",
 };
 const cinemaTags: Record<CinemaLook, string> = { golden: "Cinematic bokeh", film: "35mm film", moody: "Moody editorial" };
+const holidayTreeSpeciesTag: Record<HolidayTreeSpecies, string> = {
+  classicFir: "Classic Fir Tree",
+  frostedPine: "Frosted Pine Tree",
+  blueSpruce: "Blue Spruce Tree",
+};
+const holidayTreeWorldTag: Record<HolidayTreeWorld, string> = {
+  village: "Christmas Houses Village",
+  house: "Cozy Christmas Living Room",
+  studio: "Holiday Tree Studio",
+};
+function holidayTreeTitle(cfg?: HolidayTreeSpec) {
+  const sp = cfg?.species === "frostedPine" ? "A frosted pine Christmas tree" : cfg?.species === "blueSpruce" ? "A blue spruce Christmas tree" : "A classic fir Christmas tree";
+  const loc = cfg?.world === "house" ? " in a cozy Christmas house" : cfg?.world === "studio" ? " with sculpted ornaments" : " in a snowy Christmas houses village";
+  return `${sp}${loc}`;
+}
 
 const paletteWords: Record<string, string> = { blush: "pink", rouge: "red", ivory: "ivory", lavender: "lavender", azure: "ocean blue" };
 

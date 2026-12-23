@@ -682,6 +682,18 @@ export const guideGroups: SampleGroup[] = [
     ],
   },
   {
+    title: "Holiday trees & houses",
+    tip: "Botanical 3D Holiday Trees (Classic Fir, Frosted Pine, Blue Spruce) with sculpted 3D ornaments (gadrooned baubles, vintage camera, snowman, mushroom, cupcake, snow bunny, gingerbread house) and twinkling fairy lights — combine with snowy Christmas houses village, cozy fireplace living room, or crisp white Pineprint studio, plus ANY flowers, Aurora Borealis, WALL-E & EVE, or flying Santa sleigh!",
+    prompts: [
+      "Classic fir Christmas tree in a snowy Christmas houses village on Christmas day with red roses",
+      "Frosted pine Christmas tree with sculpted ornaments and fairy lights inside a cozy Christmas house with fireplace and pink peonies",
+      "Blue spruce Christmas tree in a snowy Christmas houses village at night under the aurora borealis",
+      "Classic fir holiday tree designer studio with sculpted ornaments and warm fairy lights",
+      "Frosted pine Christmas tree with multicolor lights and red roses in a snowy houses village with Wall-E and Eve",
+      "Christmas day classic fir tree in a snowy houses village at sunset with flying papercraft Santa sleigh",
+    ],
+  },
+  {
     title: "Christmas dioramas",
     tip: "Twelve low-poly Christmas winter scenes AND handcrafted 3D pop-up Papercraft worlds — including inside a cozy paper house with a glowing lit Christmas tree, fireplace, person/couple, pet cat & dog, plus flying Santa sleigh dropping folded-paper gifts & flowers, Santa's flower courtyard, snow village, floral Christmas tree, and spring flower conservatory. Every sensible Aphrodite word combines cleanly with them — name ANY flower or mix of flowers, add patterned Christmas gift boxes, change the sky (“at sunset” or “at night”), bring WALL-E, EVE or Snowman, or switch the art style.",
     prompts: [

@@ -1801,10 +1801,12 @@ export function createGiftWorld(host: HTMLElement, options: {
     const singleWindFlowerOutdoor = isSingleOrSpray && !allDandelions && !singleShoreOutdoor && !spec.surface && !inBook && !toon;
     const isPapercraftDiorama = spec.setting === "diorama" && !!spec.diorama?.startsWith("papercraft") && !inBook;
     const isCozyPaperHouse = isPapercraftDiorama && spec.diorama === "papercraftCozyHome";
+    const isHolidayTreeHouse = spec.setting === "holidaytree" && spec.holidayTree?.world === "house" && !inBook;
+    const isHolidayTreeVillage = spec.setting === "holidaytree" && spec.holidayTree?.world === "village" && !inBook;
     const isBakerIndoorHouse = spec.setting === "diorama" && spec.diorama === "gingerbreadBaker" && !inBook;
-    const isDioramaOutdoor = spec.setting === "diorama" && !isBakerIndoorHouse && !isPapercraftDiorama && !inBook;
+    const isDioramaOutdoor = ((spec.setting === "diorama" && !isBakerIndoorHouse && !isPapercraftDiorama) || isHolidayTreeVillage) && !inBook;
     const isBeach = current.surface === "beach" && !inBook;
-    const natural = (!toon || isDioramaOutdoor) && !inBook && !isBakerIndoorHouse && !isPapercraftDiorama && !isBeach && (spec.bare ? robotsOutdoors(spec) : (["pond", "meadow", "waterfall", "diorama", "lanternhill"].includes(spec.setting) || singleDandelionOutdoor || singleWindFlowerOutdoor)); // (toon grass is flat paint; Christmas dioramas stay grounded in the snowy landscape even in Mesh toon!)
+    const natural = (!toon || isDioramaOutdoor) && !inBook && !isBakerIndoorHouse && !isHolidayTreeHouse && !isPapercraftDiorama && !isBeach && (spec.bare ? robotsOutdoors(spec) : (["pond", "meadow", "waterfall", "diorama", "lanternhill"].includes(spec.setting) || isHolidayTreeVillage || singleDandelionOutdoor || singleWindFlowerOutdoor)); // (toon grass is flat paint; Christmas dioramas & holiday villages stay grounded in the snowy landscape even in Mesh toon!)
     if ((groundMaterial.map !== null) !== natural) { groundMaterial.map = natural ? groundNoise : null; groundMaterial.needsUpdate = true; }
     patchy.value = natural ? 1 : 0;
     const sun = new THREE.Vector3(...look.glowDir).normalize();
@@ -1851,11 +1853,13 @@ export function createGiftWorld(host: HTMLElement, options: {
     // eliminating every artificial circular patch! Dioramas clear their entire footprint (`3.45`) so ZERO flowers or trees ever clip any building.
     const fieldClear = singleDandelionOutdoor || singleWindFlowerOutdoor || spec.setting === "meadow" || spec.setting === "lanternhill"
       ? 0
-      : isDioramaOutdoor
-        ? Math.max(3.68, footprint(current.group) + 0.35)
-        : footprint(current.group) + 0.1;
-    let place = isBakerIndoorHouse
-      ? buildProceduralChristmasHouse({ night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", seed: spec.seed })
+      : isHolidayTreeVillage
+        ? 6.45
+        : isDioramaOutdoor
+          ? Math.max(3.68, footprint(current.group) + 0.35)
+          : footprint(current.group) + 0.1;
+    let place = (isBakerIndoorHouse || isHolidayTreeHouse)
+      ? buildProceduralChristmasHouse({ night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", seed: spec.seed, hideCornerTree: isHolidayTreeHouse })
       : current.surface ? surroundings(current.surface, {
           sky: look,
           night: spec.sky === "night",
@@ -1898,7 +1902,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     }
     // Mount real volumetric ray-marched Aurora Borealis sky canopy across ALL outdoor scenes (including outdoor winter papercraft dioramas!),
     // while strictly staying out of enclosed indoor rooms (Cozy Paper House, Baker House, pop-up books, underwater)!
-    if (spec.effects.includes("aurora") && !inBook && !sea && !indoor && !isCozyPaperHouse && !isBakerIndoorHouse) {
+    if (spec.effects.includes("aurora") && !inBook && !sea && !indoor && !isCozyPaperHouse && !isBakerIndoorHouse && !isHolidayTreeHouse) {
       const isAuroraShore = singleShoreOutdoor;
       const wantsMountains = !isPapercraftDiorama && (natural || spec.setting === "pond" || spec.setting === "moonpond" || spec.setting === "waterfall" || spec.setting === "single" || spec.setting === "spray" || spec.setting === "bouquet" || spec.setting === "vase");
       const wantsLake = !isPapercraftDiorama && (natural || spec.setting === "single" || spec.setting === "spray" || spec.setting === "bouquet" || spec.setting === "vase") && !isBeach && spec.setting !== "pond" && spec.setting !== "moonpond" && spec.setting !== "waterfall";

@@ -13,6 +13,8 @@ export interface ChristmasHouseOptions {
   night: boolean;
   sunset?: boolean;
   seed?: number;
+  /** Hide the secondary corner cone tree when a grand centerpiece Botanical Holiday Tree is mounted in the room. */
+  hideCornerTree?: boolean;
 }
 
 function makeWoodPlankTex(baseHex: string, seed = 41) {
@@ -472,6 +474,7 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
   group.add(shelf);
 
   // 6. Vibrant Corner Decorated Christmas Tree in Back-Left Corner (`x = -3.85, z = -3.05`) + Gifts!
+  if (!options.hideCornerTree) {
   const cornerTree = new THREE.Group();
   cornerTree.position.set(-3.85, 0, backZ + 1.15);
   const cTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 0.55, 7), beamMat);
@@ -508,6 +511,7 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
     cornerTree.add(gift);
   }
   group.add(cornerTree);
+  }
 
   // 7. Energetic Warm Golden Kitchen Sparkle Motes drifting softly in the room air!
   const moteCount = 44;

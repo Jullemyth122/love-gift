@@ -76,7 +76,7 @@ const promptGuide: { label: string; hint: string; examples: string[] }[] = [
   { label: "ASCII & glass", hint: "Optional: draw any scene in living ASCII art, retro pixel art, both combined, or shattered glass shards on every flower.", examples: ["ASCII art", "pixel art", "ASCII pixel art", "with broken glass", "in shattered glass"] },
   { label: "Cinematic & film", hint: "Optional: telephoto shallow bokeh, golden sunflare & god rays, 35mm analog film grain & halation, or dark moody editorial color grading.", examples: ["cinematic view", "with lens flare", "with dreamy bokeh", "with Fresnel glow", "with sunlit leaves", "with photosynthesis", "35mm analog film", "with film grain", "dark moody editorial"] },
   { label: "Paper & origami", hint: "Optional: a pop-up paper book, drawn in ink, with origami gifts.", examples: ["in a pop-up book", "in a toon room", "a dollhouse", "a waterfall in a pop-up book", "hand-drawn", "with paper cranes", "with origami hearts", "with a paper boat", "with a jar of lucky stars"] },
-  { label: "Christmas", hint: "Optional: Cozy inside-the-house papercraft living room (day or night) with couple, pets & glowing tree, flying papercraft Santa sleigh over WALL-E & EVE or flower meadows, cozy snow dioramas, Santa hats & capes, or Christmas gift boxes.", examples: ["Sunny day papercraft cozy Christmas house with a couple", "Papercraft cozy Christmas house with pets", "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh", "Papercraft flying reindeer with Santa", "Papercraft Santa flowers", "Papercraft Christmas village at night", "Cozy snowy cabin", "Santa’s sleigh", "a snowflake Christmas gift", "a gingerbread house"] },
+  { label: "Christmas", hint: "Optional: Botanical 3D Holiday Trees (Classic Fir, Frosted Pine, Blue Spruce) with sculpted ornaments & fairy lights in a Christmas Day snowy houses village, cozy fireplace living room, or crisp white Pineprint studio — plus papercraft cozy houses, flying Santa sleigh, snow dioramas & gift boxes.", examples: ["Classic fir Christmas tree in a snowy Christmas houses village on Christmas day with red roses", "Frosted pine Christmas tree inside a cozy Christmas house with fireplace", "Classic fir holiday tree designer studio with sculpted ornaments", "Blue spruce Christmas tree in a snowy houses village under the aurora borealis", "Sunny day papercraft cozy Christmas house with a couple", "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh", "Cozy snowy cabin", "a snowflake Christmas gift"] },
 ];
 /** Phrases that read on from what's already written ("…roses in a glass vase"); anything else joins with a comma. */
 const CONNECTS = /^(in|on|at|by|with|beneath|under|over|inside|from)\b/i;
@@ -107,7 +107,14 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page (all Christmas for the holiday season); the rest are in “More prompt ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (9 curated Christmas highlights — shown exclusively on the front page for the holiday season.)
+  // (Curated Christmas highlights — shown exclusively on the front page for the holiday season.)
+  {
+    label: "Christmas Day tree & houses",
+    featured: true,
+    swatch: "pine",
+    occasion: "Merry Christmas",
+    prompt: "Classic fir Christmas tree in a snowy Christmas houses village on Christmas day with red roses",
+  },
   {
     label: "Cozy paper house & pets",
     featured: true,

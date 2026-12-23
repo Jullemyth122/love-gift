@@ -129,10 +129,11 @@ export function skyFor(spec: FlowerSpec): SkyLook {
   // A Christmas gift at night stands in the deep navy of a winter shop window, never tinted by flowers.
   if (spec.setting === "christmas" && spec.sky === "night") return christmasNight;
   if (spec.style === "toon" && spec.sky === "day") return dressed(spec.weather.some(w => w !== "mist") ? toonOvercast : toonPaper, themeColor(spec), 0.16);
-  // The open field by night (the robots, a meadow, a pond, a waterfall, or a Christmas winter diorama):
+  // The open field by night (the robots, a meadow, a pond, a waterfall, or a Christmas winter diorama/holiday tree village):
   // the tender moonlit blue nocturne with glowing full moon and silver horizon over the snowy hills.
-  if (spec.sky === "night" && spec.style !== "toon" && (robotsOutdoors(spec) || (!spec.bare && ["pond", "meadow", "waterfall", "diorama"].includes(spec.setting)))) {
-    const theme = (spec.bare || spec.setting === "diorama") ? undefined : themeColor(spec);
+  const isHolidayVillage = spec.setting === "holidaytree" && spec.holidayTree?.world === "village";
+  if (spec.sky === "night" && spec.style !== "toon" && (robotsOutdoors(spec) || (!spec.bare && (["pond", "meadow", "waterfall", "diorama"].includes(spec.setting) || isHolidayVillage)))) {
+    const theme = (spec.bare || spec.setting === "diorama" || isHolidayVillage) ? undefined : themeColor(spec);
     return theme ? { ...robotNight, horizon: mix(robotNight.horizon, flowerSkies[theme].top, 0.25) } : robotNight;
   }
   const look = skyOf(spec);
@@ -162,7 +163,7 @@ export function groundFor(spec: FlowerSpec, sky: SkyLook) {
   if (spec.setting === "portrait") return new THREE.Color("#020308");
   if (spec.setting === "lanternhill") return new THREE.Color("#0b1424");
   if (spec.setting === "moonpond") return new THREE.Color("#04070f");
-  if (spec.setting === "diorama") return new THREE.Color(spec.sky === "night" ? "#6d7fa8" : "#e3ecf7").lerp(new THREE.Color(sky.horizon), 0.18);
+  if (spec.setting === "diorama" || (spec.setting === "holidaytree" && spec.holidayTree?.world === "village")) return new THREE.Color(spec.sky === "night" ? "#6d7fa8" : "#e3ecf7").lerp(new THREE.Color(sky.horizon), 0.18);
   // (The sand under the water, tinged with its blue: the light thrown back up.)
   if (spec.setting === "underwater") return new THREE.Color(SAND).lerp(new THREE.Color(sky.bottom), 0.4);
   if (natural.includes(spec.setting) || robotsOutdoors(spec)) {

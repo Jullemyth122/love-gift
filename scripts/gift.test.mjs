@@ -114,9 +114,9 @@ test('every sample prompt grows a real scene with a named flower, named robots, 
   const robots=flowerSpec(prompt).creatures.filter(c=>c.kind==='robot');
   // (A Christmas gift or low-poly Christmas diorama is a scene of its own: flowers only if named.)
   const present=readConcepts(prompt).some(m=>m.concept.group==='present'||m.concept.group==='diorama');
-  // (So is the sea: with no flower named, its fish are the gift.)
-  const sea=flowerSpec(prompt).setting==='underwater';
-  assert.ok(flowers.length>0||robots.length>0||present||sea,`no flower, robot, Christmas gift/diorama or sea understood in: ${prompt}`);
+  // (So is the sea or a botanical holiday Christmas tree: with no flower named, the scene is the gift.)
+  const sea=flowerSpec(prompt).setting==='underwater'||flowerSpec(prompt).setting==='holidaytree';
+  assert.ok(flowers.length>0||robots.length>0||present||sea,`no flower, robot, Christmas gift/diorama, holiday tree or sea understood in: ${prompt}`);
  }
  assert.ok(allSamples.length>=80);
  assert.equal(new Set(allSamples).size,allSamples.length); // no prompt listed twice
@@ -1474,4 +1474,50 @@ test('spectrum & quadrants: all 5 SceneGraph2_1-2_5 4-slice quadrant suites and 
  for(const p of guideGroups.find(g=>g.title==='Spectrum & Quadrants').prompts){
   assert.ok(flowerSpec(p).spectrum,p);
  }
+});
+
+test('botanical 3D holiday tree designer & Christmas houses world parses species, worlds, lights & combines cleanly without clashing with papercraft',()=>{
+ const villageDay=flowerSpec('Classic fir Christmas tree in a snowy Christmas houses village on Christmas day with red roses');
+ assert.equal(villageDay.setting,'holidaytree');
+ assert.equal(villageDay.holidayTree?.species,'classicFir');
+ assert.equal(villageDay.holidayTree?.world,'village');
+ assert.equal(villageDay.sky,'day');
+ assert.ok(villageDay.weather.includes('snow'));
+ assert.ok(villageDay.flowers.some(f=>f.kind==='rose'));
+
+ const indoorHouse=flowerSpec('Frosted pine Christmas tree with sculpted ornaments and fairy lights inside a cozy Christmas house with fireplace and pink peonies');
+ assert.equal(indoorHouse.setting,'holidaytree');
+ assert.equal(indoorHouse.holidayTree?.species,'frostedPine');
+ assert.equal(indoorHouse.holidayTree?.world,'house');
+ assert.ok(!indoorHouse.weather.includes('snow'));
+ assert.ok(indoorHouse.flowers.some(f=>f.kind==='peony'));
+
+ const studioTree=flowerSpec('Classic fir holiday tree designer studio with sculpted ornaments and warm fairy lights');
+ assert.equal(studioTree.setting,'holidaytree');
+ assert.equal(studioTree.holidayTree?.world,'studio');
+ assert.equal(studioTree.count,0);
+ assert.equal(studioTree.sky,'day');
+
+ const auroraSpruce=flowerSpec('Blue spruce Christmas tree in a snowy Christmas houses village at night under the aurora borealis');
+ assert.equal(auroraSpruce.setting,'holidaytree');
+ assert.equal(auroraSpruce.holidayTree?.species,'blueSpruce');
+ assert.equal(auroraSpruce.holidayTree?.world,'village');
+ assert.equal(auroraSpruce.sky,'night');
+ assert.ok(auroraSpruce.effects.includes('aurora'));
+
+ const multiRobots=flowerSpec('Frosted pine Christmas tree with multicolor lights and red roses in a snowy houses village with Wall-E and Eve');
+ assert.equal(multiRobots.setting,'holidaytree');
+ assert.equal(multiRobots.bare,undefined);
+ assert.equal(multiRobots.holidayTree?.lights,'multi');
+ assert.ok(multiRobots.creatures.some(c=>c.species==='WALL-E'));
+ assert.ok(multiRobots.creatures.some(c=>c.species==='EVE'));
+
+ const sunsetSleigh=flowerSpec('Christmas day classic fir tree in a snowy houses village at sunset with flying papercraft Santa sleigh');
+ assert.equal(sunsetSleigh.setting,'holidaytree');
+ assert.equal(sunsetSleigh.sky,'sunset');
+ assert.equal(sunsetSleigh.santaSleigh,true);
+
+ // Existing papercraft tree & paper house stay completely untouched!
+ assert.equal(flowerSpec('Papercraft floral Christmas tree with golden stars').diorama,'papercraftFlowerTree');
+ assert.equal(flowerSpec('Inside a paper house with a couple, pet cat, dog, lit Christmas tree and pink peonies').diorama,'papercraftCozyHome');
 });

@@ -35,8 +35,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "nature",
     label: "Nature & Worlds",
-    description: "Swash ocean beaches, Christmas dioramas, dandelion fields & blowing wishes, coral reefs under the sea, cafés & rainy windows.",
-    groups: ["Ocean & Swash Beach", "Christmas dioramas", "Dandelions & wishes", "Under the sea", "Places to set them down"],
+    description: "Botanical 3D Holiday Trees & Christmas houses worlds, Swash ocean beaches, Christmas dioramas, dandelion fields & blowing wishes, coral reefs under the sea, cafés & rainy windows.",
+    groups: ["Holiday trees & houses", "Ocean & Swash Beach", "Christmas dioramas", "Dandelions & wishes", "Under the sea", "Places to set them down"],
   },
   {
     id: "characters",

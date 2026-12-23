@@ -16,6 +16,7 @@ import { coneCup } from "./cone-cup";
 import { flowerBox } from "./flower-box";
 import { christmasGift } from "./christmas";
 import { christmasDioramaArrangement } from "./christmas-dioramas/dioramaRegistry";
+import { buildHolidayTreeArrangement } from "./holiday-tree";
 import { decorateLuminousBloom, luminousPortrait } from "./luminous";
 import { lanternHillside } from "./lanternHill";
 import type { CollageScene } from "./collage";
@@ -4229,6 +4230,7 @@ export function buildArrangement(spec: FlowerSpec, kit: Kit, dense = false, avoi
       case "heartbox": return flowerBox(spec, kit, "heart");
       case "christmas": return christmasGift(spec, kit);
       case "diorama": return christmasDioramaArrangement(spec, kit);
+      case "holidaytree": return buildHolidayTreeArrangement(spec, kit);
       case "lanternhill": return lanternHillside(spec, kit, dense);
       case "portrait": return luminousPortrait(spec, kit);
       case "waterfall": return waterfall(spec, kit, dense);
