@@ -107,13 +107,27 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page (all Christmas for the holiday season); the rest are in “More prompt ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated Christmas highlights — shown exclusively on the front page for the holiday season.)
+  // (Curated front-page highlights — crisp selection of holiday favorites & green aurora dandelion.)
   {
-    label: "Christmas Day tree & houses",
+    label: "Christmas Day sunset & sleigh",
+    featured: true,
+    swatch: "gold",
+    occasion: "Merry Christmas",
+    prompt: "Christmas day classic fir tree in a snowy houses village at sunset with flying papercraft Santa sleigh",
+  },
+  {
+    label: "Dandelion & green aurora",
     featured: true,
     swatch: "pine",
+    occasion: "Thinking of you",
+    prompt: "A single dandelion blowing in the wind with snowflakes under the green aurora borealis",
+  },
+  {
+    label: "WALL-E, EVE & Santa sleigh",
+    featured: true,
+    swatch: "red",
     occasion: "Merry Christmas",
-    prompt: "Classic fir Christmas tree in a snowy Christmas houses village on Christmas day with red roses",
+    prompt: "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh",
   },
   {
     label: "Cozy paper house & pets",
@@ -130,46 +144,11 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "Sunny day papercraft cozy Christmas house with a couple, pet cat, dog, glowing tree and red roses",
   },
   {
-    label: "WALL-E, EVE & Santa sleigh",
-    featured: true,
-    swatch: "red",
-    occasion: "Merry Christmas",
-    prompt: "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh",
-  },
-  {
     label: "Flying Santa sleigh & roses",
     featured: true,
     swatch: "christmas",
     occasion: "Merry Christmas",
     prompt: "Papercraft flying reindeer with Santa and red roses",
-  },
-  {
-    label: "Santa’s flower courtyard",
-    featured: true,
-    swatch: "pink",
-    occasion: "Merry Christmas",
-    prompt: "Papercraft Santa flowers with pink peonies",
-  },
-  {
-    label: "Christmas village at night",
-    featured: true,
-    swatch: "night",
-    occasion: "Merry Christmas",
-    prompt: "Papercraft Christmas village at night with blue roses",
-  },
-  {
-    label: "Floral Christmas tree",
-    featured: true,
-    swatch: "pine",
-    occasion: "Merry Christmas",
-    prompt: "Papercraft floral Christmas tree with golden stars",
-  },
-  {
-    label: "WALL-E & EVE Christmas",
-    featured: true,
-    swatch: "red",
-    occasion: "Merry Christmas",
-    prompt: "Wall-E and Eve with Santa hats, velvet capes and Christmas stockings",
   },
   {
     label: "Cozy snowy cabin",
@@ -178,16 +157,39 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "Merry Christmas",
     prompt: "Cozy snowy cabin with red roses at sunset",
   },
+  // (Additional holiday & year-round scenes, browsable inside “More prompt ideas”.)
+  {
+    label: "Santa’s flower courtyard",
+    swatch: "pink",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft Santa flowers with pink peonies",
+  },
+  {
+    label: "Christmas village at night",
+    swatch: "night",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft Christmas village at night with blue roses",
+  },
+  {
+    label: "Floral Christmas tree",
+    swatch: "pine",
+    occasion: "Merry Christmas",
+    prompt: "Papercraft floral Christmas tree with golden stars",
+  },
+  {
+    label: "WALL-E & EVE Christmas",
+    swatch: "red",
+    occasion: "Merry Christmas",
+    prompt: "Wall-E and Eve with Santa hats, velvet capes and Christmas stockings",
+  },
   {
     label: "Santa’s sleigh & robots",
-    featured: true,
     swatch: "gold",
     occasion: "Merry Christmas",
     prompt: "Santa's sleigh with Wall-E and Eve in Santa hats",
   },
   {
     label: "Snowflake Christmas box",
-    featured: true,
     swatch: "blue",
     occasion: "Merry Christmas",
     prompt: "A mesh toon snowflake Christmas gift",
