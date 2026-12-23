@@ -2843,6 +2843,7 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   const switchTo = (spec: FlowerSpec) => {
     const token = ++switchToken;
+    const startedAt = performance.now();
     cancelPendingSwitch();
     pending = null;
     deferredSpec = null;
@@ -2871,13 +2872,18 @@ export function createGiftWorld(host: HTMLElement, options: {
           last = 0;
           slowFrames.sum = 0; slowFrames.count = 0;
           render();
-          switchFrame = requestAnimationFrame(() => {
-            switchFrame = 0;
-            if (token !== switchToken || worldDisposed) return;
-            options.onSwitching?.(false);
-          });
+          // Keep the frosted veil up for at least 280ms so fast scenes fade calmly instead of flickering for 1 frame.
+          const remaining = Math.max(0, 280 - (performance.now() - startedAt));
+          switchTimer = window.setTimeout(() => {
+            switchTimer = 0;
+            switchFrame = requestAnimationFrame(() => {
+              switchFrame = 0;
+              if (token !== switchToken || worldDisposed) return;
+              options.onSwitching?.(false);
+            });
+          }, remaining);
         });
-      }, 36);
+      }, 40);
     });
   };
   const watcher = new IntersectionObserver(entries => {
