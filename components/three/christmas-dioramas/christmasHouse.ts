@@ -192,8 +192,37 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
   const pineBrightMat = new THREE.MeshStandardMaterial({ color: "#28994b", roughness: 0.68, flatShading: true });
   const redMat = new THREE.MeshStandardMaterial({ color: "#dc2630", roughness: 0.45, flatShading: true });
   const goldMat = new THREE.MeshStandardMaterial({ color: "#f6c43a", roughness: 0.28, metalness: 0.65, flatShading: true });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: "#d6cabd", roughness: 0.86, flatShading: true });
-  const stoneDarkMat = new THREE.MeshStandardMaterial({ color: "#a89b8d", roughness: 0.88, flatShading: true });
+  // Rich cobblestone/hearthstone masonry albedo & bump texture for the fireplace!
+  const hearthStoneTex = paint(256, (g, s) => {
+    g.fillStyle = "#8a7e72";
+    g.fillRect(0, 0, s, s);
+    const r2 = random(seed + 77);
+    const rows = 8;
+    const rh = s / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = 4 + (r % 2);
+      const cw = s / cols;
+      const off = (r % 2) * cw * 0.48;
+      for (let c = -1; c <= cols; c++) {
+        const lum = 186 + Math.floor(r2() * 44);
+        const warm = Math.floor(r2() * 14);
+        g.fillStyle = `rgb(${lum},${lum - 10 - warm},${lum - 22 - warm})`;
+        g.beginPath();
+        g.roundRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6, 6);
+        g.fill();
+      }
+    }
+  });
+  hearthStoneTex.wrapS = hearthStoneTex.wrapT = THREE.RepeatWrapping;
+  hearthStoneTex.repeat.set(1.5, 2.2);
+  hearthStoneTex.colorSpace = THREE.SRGBColorSpace;
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: hearthStoneTex,
+    bumpMap: hearthStoneTex,
+    bumpScale: 0.035,
+    roughness: 0.88,
+  });
+  const stoneDarkMat = new THREE.MeshStandardMaterial({ color: "#8c7f72", bumpMap: hearthStoneTex, bumpScale: 0.025, roughness: 0.90 });
   const sootMat = new THREE.MeshStandardMaterial({ color: "#1d1a1c", roughness: 0.92 });
   const bulbMat = new THREE.MeshStandardMaterial({
     color: "#fff0b0",
@@ -353,17 +382,25 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
   frameBar(0.065, winH - 0.10, 0.08, 0, 0, 0.065);
   frameBar(winW - 0.10, 0.065, 0.08, 0, 0.10, 0.065);
 
-  // Vibrant festive crimson curtains flanking the kitchen window + wooden curtain rod
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, winW + 0.95, 8).rotateZ(Math.PI * 0.5), beamMat);
+  // Draped pleated festive velvet curtains flanking the window + wooden curtain rod
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, winW + 1.05, 8).rotateZ(Math.PI * 0.5), beamMat);
   rod.position.set(0, winH * 0.5 + 0.16, 0.16);
   winGroup.add(rod);
+  const velvetMat = new THREE.MeshStandardMaterial({ color: "#b61c28", roughness: 0.78 });
   for (const sx of [-1, 1]) {
-    const curt = new THREE.Mesh(new THREE.BoxGeometry(0.42, winH + 0.34, 0.12), redMat);
-    curt.position.set(sx * (winW * 0.5 + 0.18), -0.02, 0.16);
-    curt.rotation.z = sx * -0.04;
-    winGroup.add(curt);
-    const finial = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 0), goldMat);
-    finial.position.set(sx * (winW * 0.5 + 0.52), winH * 0.5 + 0.16, 0.16);
+    for (let fold = 0; fold < 3; fold++) {
+      const fx = sx * (winW * 0.5 + 0.12 + fold * 0.115);
+      const curt = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.082, winH + 0.36, 8), velvetMat);
+      curt.position.set(fx, -0.02, 0.16 + (fold % 2) * 0.02);
+      curt.rotation.z = sx * -0.025;
+      winGroup.add(curt);
+    }
+    // Gold braided curtain tieback sash
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.024, 6, 12).rotateX(Math.PI * 0.5), goldMat);
+    tie.position.set(sx * (winW * 0.5 + 0.22), -0.35, 0.18);
+    winGroup.add(tie);
+    const finial = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 1), goldMat);
+    finial.position.set(sx * (winW * 0.5 + 0.54), winH * 0.5 + 0.16, 0.16);
     winGroup.add(finial);
   }
   // Evergreen holiday wreath with scarlet bow centered right on the window!
@@ -393,13 +430,45 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
   const breast = new THREE.Mesh(new THREE.BoxGeometry(1.68, 2.95, 0.62), stoneMat);
   breast.position.set(0, 3.42, -0.06);
   hearth.add(breast);
-  const fbox = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.32, 0.60), sootMat);
-  fbox.position.set(0, 0.86, -0.06);
-  hearth.add(fbox);
-  // Warm timber mantel shelf + glowing candles + 3 hanging red-and-white Christmas stockings!
-  const mantel = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.14, 0.88), beamMat);
+  // Open recessed brick firebox chamber (back wall + side liners, leaving front completely open for the crackling flames!)
+  const fBack = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.32, 0.08), sootMat);
+  fBack.position.set(0, 0.86, -0.30);
+  const fFloor = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.05, 0.64), sootMat);
+  fFloor.position.set(0, 0.22, -0.01);
+  // Warm glowing firebrick backplate bounce behind the flames!
+  const hearthGlowPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.86, 0.88),
+    new THREE.MeshBasicMaterial({ color: "#ff7a1c", transparent: true, opacity: night ? 0.38 : 0.28 }),
+  );
+  hearthGlowPlate.position.set(0, 0.68, -0.25);
+  hearthGlowPlate.userData.noAO = true;
+  hearth.add(fBack, fFloor, hearthGlowPlate);
+  // Warm timber mantel shelf + lush evergreen mantel garland with twinkling fairy lights + candles + stockings!
+  const mantel = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.15, 0.90), beamMat);
   mantel.position.set(0, 1.98, 0.06);
   hearth.add(mantel);
+  for (let gi = 0; gi < 11; gi++) {
+    const u = gi / 10;
+    const gx = (u - 0.5) * 2.15;
+    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), gi % 2 === 0 ? pineMat : pineBrightMat);
+    puff.scale.set(1.3, 0.85, 0.9);
+    puff.position.set(gx, 2.09, 0.42 + Math.sin(u * Math.PI) * 0.04);
+    hearth.add(puff);
+    if (gi % 2 === 1) {
+      const mBulb = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), bulbMat);
+      mBulb.position.set(gx, 2.10, 0.52);
+      mBulb.userData.noAO = true;
+      hearth.add(mBulb);
+      twinklingBulbs.push({ mesh: mBulb, phase: gi * 1.3 });
+    }
+  }
+  // Ornate gold-framed winter holiday painting centered on the chimney breast above the mantel!
+  const frameOuter = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.78, 0.06), goldMat);
+  frameOuter.position.set(0, 2.86, 0.27);
+  const painting = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.62), new THREE.MeshBasicMaterial({ map: vistaTex }));
+  painting.position.set(0, 2.86, 0.305);
+  painting.userData.noAO = true;
+  hearth.add(frameOuter, painting);
   for (const sx of [-0.88, 0.88]) {
     const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.068, 0.28, 8), trimMat);
     candle.position.set(sx, 2.19, 0.14);
@@ -430,19 +499,19 @@ export function buildProceduralChristmasHouse(options: ChristmasHouseOptions): S
     hearth.add(log);
   }
   const hearthFire = createProceduralFire({
-    scale: 0.92,
-    sparks: 20,
+    scale: 1.08,
+    sparks: 24,
     smoke: false,
     emberBed: true,
     wind: [0, 0],
     seed: 13.7,
   });
-  hearthFire.group.position.set(0, 0.28, 0.06);
+  hearthFire.group.position.set(0, 0.26, 0.06);
   hearth.add(hearthFire.group);
 
-  // Warm crackling fireplace accent light
-  const fireLight = new THREE.PointLight("#ff9838", night ? 3.2 : 1.9, 10.5, 1.8);
-  fireLight.position.set(0, 0.95, 0.78);
+  // Warm crackling fireplace accent light illuminating the room, tree & peonies
+  const fireLight = new THREE.PointLight("#ff9436", night ? 3.5 : 2.35, 11.5, 1.75);
+  fireLight.position.set(0, 0.95, 0.82);
   hearth.add(fireLight);
   group.add(hearth);
 

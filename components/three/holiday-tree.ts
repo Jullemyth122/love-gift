@@ -461,238 +461,683 @@ function buildWrappedGift(w: number, h: number, d: number, boxHex: string, ribHe
   return g;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Cached Blender 5.1 Architectural Village Kit + Procedural PBR Surface Maps
+// ─────────────────────────────────────────────────────────────────────────────
+const VILLAGE_KIT_URL = "/models/christmas/village-kit.glb?v=1";
+
+interface VillageTemplates {
+  chalet: THREE.Object3D;
+  manor: THREE.Object3D;
+  bakery: THREE.Object3D;
+  lamp: THREE.Object3D;
+  spruce: THREE.Object3D;
+}
+
+interface VillagePbrTextures {
+  stuccoBump: THREE.CanvasTexture;
+  woodBump: THREE.CanvasTexture;
+  stoneBump: THREE.CanvasTexture;
+  snowBump: THREE.CanvasTexture;
+  windowGlowTex: THREE.CanvasTexture;
+  haloTex: THREE.CanvasTexture;
+  spillTex: THREE.CanvasTexture;
+}
+
+let cachedPbr: VillagePbrTextures | null = null;
+let cachedVillageKit: Promise<VillageTemplates> | null = null;
+
+function getVillagePbrTextures(): VillagePbrTextures {
+  if (cachedPbr) return cachedPbr;
+
+  const makeNoiseBump = (seed: number, mode: "stucco" | "wood" | "stone" | "snow") => {
+    const rnd = random(seed);
+    const tex = paint(256, (g, s) => {
+      g.fillStyle = "#808080";
+      g.fillRect(0, 0, s, s);
+      if (mode === "stucco") {
+        for (let i = 0; i < 3600; i++) {
+          const v = Math.floor(104 + rnd() * 48);
+          g.fillStyle = `rgb(${v},${v},${v})`;
+          g.fillRect(rnd() * s, rnd() * s, 2 + rnd() * 5, 2 + rnd() * 4);
+        }
+      } else if (mode === "wood") {
+        for (let y = 0; y < s; y += 2) {
+          const v = Math.floor(110 + Math.sin(y * 0.22) * 18 + (rnd() - 0.5) * 28);
+          g.fillStyle = `rgb(${v},${v},${v})`;
+          g.fillRect(0, y, s, 2);
+        }
+        for (let k = 0; k < 24; k++) {
+          const y = rnd() * s;
+          g.fillStyle = "rgba(45,45,45,0.45)";
+          g.fillRect(0, y, s, 1.5);
+        }
+      } else if (mode === "stone") {
+        const rows = 8;
+        const rh = s / rows;
+        for (let r = 0; r < rows; r++) {
+          const cols = 4 + (r % 2);
+          const cw = s / cols;
+          const off = (r % 2) * (cw * 0.45);
+          for (let c = -1; c <= cols; c++) {
+            const shade = Math.floor(132 + rnd() * 68);
+            g.fillStyle = `rgb(${shade},${shade},${shade})`;
+            g.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+          }
+        }
+      } else {
+        for (let i = 0; i < 2400; i++) {
+          const v = Math.floor(116 + rnd() * 44);
+          g.fillStyle = `rgb(${v},${v},${v})`;
+          g.beginPath();
+          g.arc(rnd() * s, rnd() * s, 1 + rnd() * 3.5, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    });
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(mode === "stucco" ? 3 : 2, mode === "stucco" ? 3 : 2);
+    tex.userData.cached = true;
+    return tex;
+  };
+
+  // Rich multi-tone cozy lit Christmas room interior window glow (warm amber center + soft curtain vignette)
+  const windowGlowTex = paint(128, (g, s) => {
+    const grd = g.createRadialGradient(s * 0.5, s * 0.54, s * 0.06, s * 0.5, s * 0.5, s * 0.72);
+    grd.addColorStop(0, "#fff5cc");
+    grd.addColorStop(0.45, "#ffd278");
+    grd.addColorStop(0.82, "#e5963e");
+    grd.addColorStop(1, "#a6541e");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, s, s);
+    // Subtle soft warm interior curtain silhouettes at upper corners
+    g.fillStyle = "rgba(128, 42, 22, 0.24)";
+    g.beginPath();
+    g.moveTo(0, 0); g.lineTo(s * 0.34, 0); g.quadraticCurveTo(s * 0.14, s * 0.42, 0, s * 0.82); g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(s, 0); g.lineTo(s * 0.66, 0); g.quadraticCurveTo(s * 0.86, s * 0.42, s, s * 0.82); g.closePath();
+    g.fill();
+  });
+  windowGlowTex.colorSpace = THREE.SRGBColorSpace;
+  windowGlowTex.userData.cached = true;
+
+  // Soft additive volumetric lantern light halo
+  const haloTex = paint(128, (g, s) => {
+    const grd = g.createRadialGradient(s * 0.5, s * 0.5, 0, s * 0.5, s * 0.5, s * 0.5);
+    grd.addColorStop(0, "rgba(255, 240, 190, 0.95)");
+    grd.addColorStop(0.24, "rgba(255, 204, 118, 0.52)");
+    grd.addColorStop(0.62, "rgba(255, 166, 72, 0.14)");
+    grd.addColorStop(1, "rgba(255, 140, 40, 0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, s, s);
+  });
+  haloTex.colorSpace = THREE.SRGBColorSpace;
+  haloTex.userData.cached = true;
+
+  // Warm snow light spill pool beneath Victorian streetlamps
+  const spillTex = paint(128, (g, s) => {
+    const grd = g.createRadialGradient(s * 0.5, s * 0.5, 0, s * 0.5, s * 0.5, s * 0.5);
+    grd.addColorStop(0, "rgba(255, 210, 130, 0.48)");
+    grd.addColorStop(0.45, "rgba(255, 186, 98, 0.18)");
+    grd.addColorStop(1, "rgba(255, 160, 70, 0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, s, s);
+  });
+  spillTex.colorSpace = THREE.SRGBColorSpace;
+  spillTex.userData.cached = true;
+
+  cachedPbr = {
+    stuccoBump: makeNoiseBump(401, "stucco"),
+    woodBump: makeNoiseBump(402, "wood"),
+    stoneBump: makeNoiseBump(403, "stone"),
+    snowBump: makeNoiseBump(404, "snow"),
+    windowGlowTex,
+    haloTex,
+    spillTex,
+  };
+  return cachedPbr;
+}
+
+function loadVillageKit(): Promise<VillageTemplates> {
+  if (cachedVillageKit) return cachedVillageKit;
+  cachedVillageKit = (async () => {
+    const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+    const gltf = await new GLTFLoader().loadAsync(VILLAGE_KIT_URL);
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const pbr = getVillagePbrTextures();
+
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.userData.cached = true;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      let isGlow = false;
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        const name = m.name || "";
+        m.userData.cached = true;
+        if (name.includes("icicle")) {
+          const ice = new THREE.MeshPhysicalMaterial({
+            color: "#d4f0ff",
+            roughness: 0.08,
+            metalness: 0.04,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.05,
+            ior: 1.31,
+            transparent: true,
+            opacity: 0.82,
+            vertexColors: m.vertexColors,
+          });
+          ice.name = name;
+          ice.userData.cached = true;
+          if (Array.isArray(obj.material)) obj.material[i] = ice;
+          else obj.material = ice;
+          continue;
+        }
+        if (name.includes("window_warm_glow")) {
+          isGlow = true;
+          m.map = pbr.windowGlowTex;
+          m.emissiveMap = pbr.windowGlowTex;
+          m.emissive = new THREE.Color("#ffbe62");
+          m.emissiveIntensity = 1.45;
+          m.roughness = 0.18;
+          m.vertexColors = false;
+        } else if (name.includes("lantern_warm_glow") || name.includes("eaves_fairy_glow")) {
+          isGlow = true;
+          m.emissive = new THREE.Color("#ffd478");
+          m.emissiveIntensity = 2.15;
+          m.toneMapped = false;
+          m.vertexColors = false;
+        } else if (name.includes("wall_plaster")) {
+          m.bumpMap = pbr.stuccoBump;
+          m.bumpScale = 0.028;
+          m.roughness = 0.88;
+        } else if (name.includes("timber") || name.includes("door_oak") || name.includes("shutter")) {
+          m.bumpMap = pbr.woodBump;
+          m.bumpScale = 0.022;
+          m.roughness = 0.76;
+        } else if (name.includes("stone")) {
+          m.bumpMap = pbr.stoneBump;
+          m.bumpScale = 0.042;
+          m.roughness = 0.90;
+        } else if (name.includes("snow_drift")) {
+          m.bumpMap = pbr.snowBump;
+          m.bumpScale = 0.018;
+          m.roughness = 0.68;
+          m.metalness = 0.02;
+        } else if (name.includes("roof_")) {
+          m.bumpMap = pbr.stoneBump;
+          m.bumpScale = 0.025;
+          m.roughness = 0.76;
+        }
+        m.needsUpdate = true;
+      }
+      obj.castShadow = !isGlow;
+      obj.receiveShadow = !isGlow;
+      if (isGlow) obj.userData.noAO = true;
+    });
+
+    const pickNode = (name: string) => {
+      const found = root.getObjectByName(name);
+      if (!found) throw new Error(`Missing ${name} in ${VILLAGE_KIT_URL}`);
+      return found;
+    };
+    return {
+      chalet: pickNode("House_Chalet"),
+      manor: pickNode("House_GableManor"),
+      bakery: pickNode("House_TowerBakery"),
+      lamp: pickNode("Village_Lamp"),
+      spruce: pickNode("Village_Spruce"),
+    };
+  })();
+  return cachedVillageKit;
+}
+
 /**
- * Procedurally generates a storybook European Christmas Houses Village semicircle curving warmly behind
- * the hero Botanical Holiday Tree (snow-laden pitched roofs, glowing mullioned windows, festive wreaths,
- * stone chimneys with gentle drifting smoke, glowing Victorian streetlamps, wooden fences & pine grove).
+ * Builds a realistic snowy Alpine Mountain Range + distant evergreen foothill forest silhouette (2 draw calls total!)
+ * encircling the far horizon behind the Christmas village so every angle has authentic winter depth & aerial perspective.
+ */
+function buildAlpineMountainBackdrop(night: boolean, sunset: boolean, seed: number) {
+  const backdrop = new THREE.Group();
+  const rnd = random(seed ^ 0x51a9);
+
+  // 1. Ridged-multifractal 3D Snowy Alpine Mountain Ring (1 single BufferGeometry draw call!)
+  const radialSegs = 96;
+  const ringSegs = 14;
+  const rInner = 17.5;
+  const rOuter = 44.0;
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  const hash2 = (x: number, y: number) => {
+    const h = Math.sin(x * 127.1 + y * 311.7 + seed * 19.3) * 43758.5453;
+    return h - Math.floor(h);
+  };
+  const vnoise = (x: number, y: number) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+  const ridged = (x: number, y: number) => {
+    let sum = 0, amp = 0.55, freq = 1.0, norm = 0;
+    for (let o = 0; o < 4; o++) {
+      const n = 1.0 - Math.abs(vnoise(x * freq, y * freq) * 2.0 - 1.0);
+      sum += n * n * amp;
+      norm += amp;
+      freq *= 2.08;
+      amp *= 0.48;
+    }
+    return sum / norm;
+  };
+
+  const rockCol = new THREE.Color(night ? "#152136" : sunset ? "#5c4a5e" : "#5a687c");
+  const snowCol = new THREE.Color(night ? "#5c7ca8" : sunset ? "#ffd6be" : "#eef6ff");
+  const mistCol = new THREE.Color(night ? "#13223b" : sunset ? "#f2b8a2" : "#cfe0f4");
+  const tmpCol = new THREE.Color();
+
+  for (let ir = 0; ir <= ringSegs; ir++) {
+    const v = ir / ringSegs;
+    const r = THREE.MathUtils.lerp(rInner, rOuter, v);
+    // Smooth bell envelope rising from valley floor (v=0) to tall alpine peaks (v=0.68) and softening at far edge
+    const env = Math.sin(v * Math.PI) ** 0.78;
+    for (let ia = 0; ia <= radialSegs; ia++) {
+      const u = ia / radialSegs;
+      const ang = u * Math.PI * 2;
+      const x = Math.cos(ang) * r;
+      const z = Math.sin(ang) * r;
+      // Gently carve a scenic U-shaped alpine pass behind the village (-Z, ang ≈ -PI/2) so aurora/sunsets shine through!
+      const backAlign = Math.max(0, -Math.sin(ang));
+      const centralPass = 1.0 - 0.34 * Math.exp(-Math.pow(Math.cos(ang) * 3.4, 2)) * backAlign;
+      const ridge = ridged(x * 0.085 + 3.1, z * 0.085 - 2.4);
+      const peakH = (1.6 + ridge * 9.8) * env * centralPass;
+      const y = peakH - 0.25;
+      positions.push(x, y, z);
+
+      // Natural elevation snowline + aerial perspective atmospheric mist blending
+      const snowMix = THREE.MathUtils.smoothstep(peakH, 1.4, 5.2);
+      tmpCol.copy(rockCol).lerp(snowCol, 0.38 + snowMix * 0.60);
+      // Aerial perspective fades distant bases gently into alpine sky mist
+      const hazeMix = THREE.MathUtils.smoothstep(v, 0.0, 0.28) * 0.28 + (1.0 - THREE.MathUtils.smoothstep(peakH, 0.0, 3.8)) * 0.45;
+      tmpCol.lerp(mistCol, THREE.MathUtils.clamp(hazeMix, 0, 0.72));
+      colors.push(tmpCol.r, tmpCol.g, tmpCol.b);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let ir = 0; ir < ringSegs; ir++) {
+    for (let ia = 0; ia < radialSegs; ia++) {
+      const a = ir * stride + ia;
+      const b = a + 1;
+      const c = (ir + 1) * stride + ia;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const mtnGeo = new THREE.BufferGeometry();
+  mtnGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  mtnGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  mtnGeo.setIndex(indices);
+  mtnGeo.computeVertexNormals();
+  const mtnMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.0,
+    flatShading: false,
+  });
+  const mtnMesh = new THREE.Mesh(mtnGeo, mtnMat);
+  mtnMesh.receiveShadow = false;
+  mtnMesh.castShadow = false;
+  mtnMesh.userData.noAO = true;
+  backdrop.add(mtnMesh);
+
+  // 2. Distant Snow-Dusted Alpine Conifer Foothill Forest Ring (1 InstancedMesh draw call for 110 trees!)
+  const treeCount = 110;
+  const coniferPos: number[] = [];
+  const coniferCol: number[] = [];
+  const pushConiferTier = (y0: number, h: number, r: number, darkHex: string, snowHex: string) => {
+    const segs = 6;
+    const cDark = new THREE.Color(darkHex);
+    const cSnow = new THREE.Color(snowHex);
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      coniferPos.push(
+        Math.cos(a0) * r, y0, Math.sin(a0) * r,
+        Math.cos(a1) * r, y0, Math.sin(a1) * r,
+        0, y0 + h, 0,
+      );
+      coniferCol.push(cDark.r, cDark.g, cDark.b, cDark.r, cDark.g, cDark.b, cSnow.r, cSnow.g, cSnow.b);
+    }
+  };
+  const pineDark = night ? "#12292d" : sunset ? "#263b38" : "#1d4530";
+  const pineSnow = night ? "#7494be" : sunset ? "#f5ccb8" : "#e9f4ff";
+  pushConiferTier(0.25, 1.35, 0.72, pineDark, pineSnow);
+  pushConiferTier(1.05, 1.25, 0.54, pineDark, pineSnow);
+  pushConiferTier(1.85, 1.05, 0.35, pineDark, pineSnow);
+
+  const coniferGeo = new THREE.BufferGeometry();
+  coniferGeo.setAttribute("position", new THREE.Float32BufferAttribute(coniferPos, 3));
+  coniferGeo.setAttribute("color", new THREE.Float32BufferAttribute(coniferCol, 3));
+  coniferGeo.computeVertexNormals();
+  const coniferMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const forest = new THREE.InstancedMesh(coniferGeo, coniferMat, treeCount);
+  forest.userData.noAO = true;
+  const dum = new THREE.Object3D();
+  for (let i = 0; i < treeCount; i++) {
+    // Cluster densely along the back valley rim & foothills behind the village cottages
+    const a = -Math.PI + (i / treeCount) * Math.PI * 2 + (rnd() - 0.5) * 0.08;
+    const dist = 11.2 + rnd() * 11.5;
+    const sc = 0.85 + rnd() * 1.15;
+    dum.position.set(Math.cos(a) * dist, -0.08, Math.sin(a) * dist);
+    dum.rotation.set(0, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.05);
+    dum.scale.set(sc * (0.85 + rnd() * 0.25), sc, sc * (0.85 + rnd() * 0.25));
+    dum.updateMatrix();
+    forest.setMatrixAt(i, dum.matrix);
+  }
+  forest.instanceMatrix.needsUpdate = true;
+  backdrop.add(forest);
+
+  return backdrop;
+}
+
+/**
+ * Builds the Upgraded Blender 5.1 Architectural Christmas Houses Village:
+ *  - 6 sculpted BVH-AO-baked half-timbered European cottages (Chalet, Gable Manor, Tower Bakery) with distinct plaster tints,
+ *    PBR stucco/wood/stone bump maps, warm lit curtained windows, hanging crystal icicles & chimney smoke puffs
+ *  - 4 ornate Victorian cast-iron streetlamps with volumetric glow halos & warm snow light spill pools
+ *  - Overhead glowing holiday festoon string lights strung gracefully across the cobblestone plaza
+ *  - 10 sculpted snow-draped alpine spruces + realistic PBR snowy granite cobblestone plaza + sparkling micro snow crystals
+ *  - Towering snow-capped Alpine Mountain Range & distant conifer valley horizon!
  */
 function buildChristmasHousesVillage(night: boolean, sunset: boolean, seed: number) {
   const village = new THREE.Group();
   const rnd = random(seed ^ 0x71c9);
+  const pbr = getVillagePbrTextures();
 
-  // Subtle snowy cobblestone courtyard disc right beneath the hero tree
-  const plazaTex = paint(512, (g, s) => {
-    g.fillStyle = night ? "#8ea8cc" : sunset ? "#edd8cf" : "#edf4fb";
+  // 1. Realistic PBR Snowy European Fan-Cobblestone Plaza (Albedo + Bump + Icy Roughness Map!)
+  const plazaAlbedo = paint(512, (g, s) => {
+    g.fillStyle = night ? "#7a95ba" : sunset ? "#e8cfc5" : "#e8f1fa";
     g.fillRect(0, 0, s, s);
     const r2 = random(seed + 19);
-    for (let i = 0; i < 420; i++) {
-      const a = r2() * Math.PI * 2;
-      const dist = Math.sqrt(r2()) * (s * 0.44);
-      const x = s * 0.5 + Math.cos(a) * dist;
-      const y = s * 0.5 + Math.sin(a) * dist;
-      const rw = 8 + r2() * 14, rh = 6 + r2() * 11;
-      g.fillStyle = r2() > 0.45 ? "rgba(182, 198, 218, 0.36)" : "rgba(255, 255, 255, 0.52)";
-      g.beginPath();
-      g.ellipse(x, y, rw * 0.5, rh * 0.5, a, 0, Math.PI * 2);
-      g.fill();
+    // Concentric European town-square granite cobblestones dusted with snow!
+    for (let ring = 1; ring <= 14; ring++) {
+      const rr = (ring / 14.5) * (s * 0.44);
+      const count = Math.round(ring * 10);
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + (ring % 2) * 0.14;
+        const cx = s * 0.5 + Math.cos(a) * rr;
+        const cy = s * 0.5 + Math.sin(a) * rr;
+        const snowCovered = r2() < 0.34;
+        const stoneTint = snowCovered
+          ? (night ? "rgba(210, 226, 248, 0.72)" : "rgba(252, 254, 255, 0.82)")
+          : (night ? `rgba(${98 + Math.floor(r2() * 32)}, ${112 + Math.floor(r2() * 30)}, ${138 + Math.floor(r2() * 28)}, 0.52)`
+            : sunset ? `rgba(${168 + Math.floor(r2() * 34)}, ${148 + Math.floor(r2() * 30)}, ${142 + Math.floor(r2() * 26)}, 0.48)`
+            : `rgba(${145 + Math.floor(r2() * 38)}, ${156 + Math.floor(r2() * 35)}, ${172 + Math.floor(r2() * 32)}, 0.46)`);
+        g.fillStyle = stoneTint;
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(a);
+        g.beginPath();
+        g.roundRect(-6.5, -4.5, 13, 9, 3);
+        g.fill();
+        g.restore();
+      }
     }
-    const edge = g.createRadialGradient(s * 0.5, s * 0.5, s * 0.28, s * 0.5, s * 0.5, s * 0.5);
+    // Soft powdery snow feathering along the plaza perimeter so it blends seamlessly into the snowfield!
+    const edge = g.createRadialGradient(s * 0.5, s * 0.5, s * 0.25, s * 0.5, s * 0.5, s * 0.5);
     edge.addColorStop(0, "rgba(255,255,255,0)");
-    edge.addColorStop(1, night ? "rgba(165,190,224,0.85)" : "rgba(244,249,255,0.92)");
+    edge.addColorStop(0.76, night ? "rgba(155,180,214,0.42)" : "rgba(244,249,255,0.48)");
+    edge.addColorStop(1, night ? "rgba(155,180,214,0.96)" : "rgba(244,249,255,0.98)");
     g.fillStyle = edge;
     g.fillRect(0, 0, s, s);
   });
-  plazaTex.colorSpace = THREE.SRGBColorSpace;
-  const plazaMat = new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.88, transparent: true, opacity: 0.94 });
-  const plaza = new THREE.Mesh(new THREE.CircleGeometry(3.85, 40).rotateX(-Math.PI * 0.5), plazaMat);
-  plaza.position.y = 0.012;
+  plazaAlbedo.colorSpace = THREE.SRGBColorSpace;
+  const plazaMat = new THREE.MeshStandardMaterial({
+    map: plazaAlbedo,
+    bumpMap: pbr.stoneBump,
+    bumpScale: 0.025,
+    roughness: 0.72,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(4.4, 48).rotateX(-Math.PI * 0.5), plazaMat);
+  plaza.position.y = 0.014;
   plaza.receiveShadow = true;
   village.add(plaza);
 
-  const snowMat = new THREE.MeshStandardMaterial({ color: night ? "#d4e3f6" : "#f7fbff", roughness: 0.82 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: "#5e3a22", roughness: 0.84 });
-  const darkRoofMat = new THREE.MeshStandardMaterial({ color: "#3d2a2e", roughness: 0.78 });
-  const redRoofMat = new THREE.MeshStandardMaterial({ color: "#8f2c2a", roughness: 0.74 });
-  const slateRoofMat = new THREE.MeshStandardMaterial({ color: "#34465c", roughness: 0.76 });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: "#8c867e", roughness: 0.90 });
-  const pineMat = new THREE.MeshStandardMaterial({ color: "#21502c", roughness: 0.82 });
-  const redBowMat = new THREE.MeshStandardMaterial({ color: "#c92232", roughness: 0.45 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: "#222730", roughness: 0.35, metalness: 0.72 });
-  const winGlowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(night ? "#ffcb6b" : sunset ? "#ffd884" : "#ffe6a6").multiplyScalar(night ? 1.55 : 1.15),
+  // 2. Towering Snowy Alpine Mountain Range & Distant Evergreen Valley Backdrop!
+  village.add(buildAlpineMountainBackdrop(night, sunset, seed));
+
+  // 3. Glittering Foreground Snow Crystals (160 subtle micro-sparkles catching tree & lantern light!)
+  const sparkCount = 160;
+  const sparkPos = new Float32Array(sparkCount * 3);
+  const sparkBaseColors = new Float32Array(sparkCount * 3);
+  const sparkPhases = new Float32Array(sparkCount);
+  for (let i = 0; i < sparkCount; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = 1.15 + Math.sqrt(rnd()) * 5.2;
+    sparkPos[i * 3] = Math.cos(a) * dist;
+    sparkPos[i * 3 + 1] = 0.035 + rnd() * 0.04;
+    sparkPos[i * 3 + 2] = Math.sin(a) * dist - 0.8;
+    const warm = rnd() < 0.35;
+    sparkBaseColors[i * 3] = warm ? 1.0 : 0.86;
+    sparkBaseColors[i * 3 + 1] = warm ? 0.93 : 0.95;
+    sparkBaseColors[i * 3 + 2] = warm ? 0.78 : 1.0;
+    sparkPhases[i] = rnd() * Math.PI * 2;
+  }
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(sparkBaseColors), 3));
+  const sparkMat = new THREE.PointsMaterial({
+    map: pbr.haloTex,
+    size: 0.075,
+    vertexColors: true,
+    transparent: true,
+    opacity: night ? 0.82 : 0.65,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
+  const snowSparkles = new THREE.Points(sparkGeo, sparkMat);
+  snowSparkles.userData.noAO = true;
+  village.add(snowSparkles);
 
-  const houseWallColors = ["#f3e5cf", "#e8c4b0", "#d4e0e8", "#f0d9b8", "#e5c5b8"];
-  const roofMats = [redRoofMat, slateRoofMat, darkRoofMat, redRoofMat, slateRoofMat];
-  const smokePuffs: { mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number; phase: number; speed: number }[] = [];
+  // 4. Overhead Glowing Christmas Festoon String Lights Draped Between the Victorian Streetlamps!
+  const lampPositions: [number, number][] = [[-3.18, -0.42], [3.18, -0.42], [-2.35, -3.55], [2.40, -3.50]];
+  const festoonLinks: [THREE.Vector3, THREE.Vector3][] = [
+    [new THREE.Vector3(-3.18, 2.08, -0.42), new THREE.Vector3(-2.35, 2.08, -3.55)],
+    [new THREE.Vector3(3.18, 2.08, -0.42), new THREE.Vector3(2.40, 2.08, -3.50)],
+    [new THREE.Vector3(-2.35, 2.08, -3.55), new THREE.Vector3(2.40, 2.08, -3.50)],
+  ];
+  const wireMat = new THREE.MeshBasicMaterial({ color: "#1c2028" });
+  const festoonBulbs: { pos: THREE.Vector3; phase: number; color: THREE.Color }[] = [];
+  const festoonHexes = ["#fff0bc", "#ffd170", "#ffe69e"];
+  for (let li = 0; li < festoonLinks.length; li++) {
+    const [p0, p1] = festoonLinks[li];
+    const sag = li === 2 ? 0.56 : 0.34;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 12; s++) {
+      const f = s / 12;
+      const p = new THREE.Vector3().lerpVectors(p0, p1, f);
+      p.y -= Math.sin(f * Math.PI) * sag;
+      pts.push(p);
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.008, 4, false), wireMat);
+    village.add(wire);
+    const bCount = li === 2 ? 14 : 10;
+    for (let b = 1; b < bCount; b++) {
+      const p = curve.getPoint(b / bCount);
+      p.y -= 0.032;
+      festoonBulbs.push({
+        pos: p,
+        phase: rnd() * Math.PI * 2,
+        color: new THREE.Color(festoonHexes[b % festoonHexes.length]).multiplyScalar(night ? 1.75 : 1.35),
+      });
+    }
+  }
+  const festoonGeo = new THREE.SphereGeometry(0.024, 6, 5);
+  const festoonMat = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
+  const festoonMesh = new THREE.InstancedMesh(festoonGeo, festoonMat, festoonBulbs.length);
+  festoonMesh.userData.noAO = true;
+  const fDum = new THREE.Object3D();
+  festoonBulbs.forEach((b, i) => {
+    fDum.position.copy(b.pos);
+    fDum.scale.setScalar(1);
+    fDum.updateMatrix();
+    festoonMesh.setMatrixAt(i, fDum.matrix);
+    festoonMesh.setColorAt(i, b.color);
+  });
+  festoonMesh.instanceMatrix.needsUpdate = true;
+  if (festoonMesh.instanceColor) festoonMesh.instanceColor.needsUpdate = true;
+  village.add(festoonMesh);
 
-  // 6 Storybook Half-Timbered Christmas Houses framing a scenic open central alpine vista behind the tree
-  // so winter skies, dancing auroras, and flying Santa sleighs shine cleanly right above the village square!
-  const houseSpecs: { x: number; z: number; yaw: number; w: number; h: number; d: number; wallIdx: number; roofIdx: number }[] = [
-    { x: -5.45, z: -1.35, yaw: 0.76, w: 2.05, h: 1.85, d: 1.80, wallIdx: 0, roofIdx: 0 },
-    { x: -4.25, z: -4.15, yaw: 0.46, w: 2.25, h: 2.20, d: 1.90, wallIdx: 1, roofIdx: 1 },
-    { x: -2.65, z: -6.75, yaw: 0.22, w: 2.05, h: 1.85, d: 1.75, wallIdx: 2, roofIdx: 2 },
-    { x: 2.75, z: -6.65, yaw: -0.24, w: 2.10, h: 1.90, d: 1.80, wallIdx: 3, roofIdx: 0 },
-    { x: 4.30, z: -4.05, yaw: -0.48, w: 2.25, h: 2.25, d: 1.90, wallIdx: 4, roofIdx: 1 },
-    { x: 5.50, z: -1.30, yaw: -0.76, w: 2.00, h: 1.80, d: 1.75, wallIdx: 0, roofIdx: 2 },
+  // 5. Volumetric Warm Streetlamp Halos & Snow Light-Spill Decals (Zero extra shadow-map cost!)
+  const haloMat = new THREE.SpriteMaterial({
+    map: pbr.haloTex,
+    color: "#ffd07a",
+    transparent: true,
+    opacity: night ? 0.78 : sunset ? 0.56 : 0.34,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const spillMat = new THREE.MeshBasicMaterial({
+    map: pbr.spillTex,
+    transparent: true,
+    opacity: night ? 0.85 : sunset ? 0.55 : 0.25,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const spillGeo = new THREE.CircleGeometry(1.45, 20).rotateX(-Math.PI * 0.5);
+  for (const [lx, lz] of lampPositions) {
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(lx, 2.24, lz);
+    halo.scale.setScalar(night ? 1.15 : 0.78);
+    halo.userData.noAO = true;
+    const spill = new THREE.Mesh(spillGeo, spillMat);
+    spill.position.set(lx, 0.022, lz);
+    spill.userData.noAO = true;
+    village.add(halo, spill);
+  }
+
+  // 6. Chimney Smoke Puffs (positioned right above the 6 Blender houses' fieldstone chimneys!)
+  const houseLayout: {
+    kind: "chalet" | "manor" | "bakery";
+    x: number;
+    z: number;
+    yaw: number;
+    scale: number;
+    wallHex: string;
+    chimLocal: [number, number, number];
+  }[] = [
+    { kind: "bakery", x: -5.65, z: -1.35, yaw: 0.78, scale: 1.00, wallHex: "#f5e3c6", chimLocal: [-0.66, 4.18, -0.18] },
+    { kind: "manor",  x: -4.45, z: -4.35, yaw: 0.48, scale: 1.02, wallHex: "#ecc6b4", chimLocal: [-0.75, 5.06, -0.22] },
+    { kind: "chalet", x: -2.95, z: -7.20, yaw: 0.22, scale: 0.96, wallHex: "#d8e4dc", chimLocal: [0.76,  4.56, -0.16] },
+    { kind: "chalet", x:  3.00, z: -7.10, yaw: -0.24, scale: 0.98, wallHex: "#f2d8a8", chimLocal: [0.76, 4.56, -0.16] },
+    { kind: "manor",  x:  4.50, z: -4.25, yaw: -0.50, scale: 1.03, wallHex: "#dce5f0", chimLocal: [-0.75, 5.06, -0.22] },
+    { kind: "bakery", x:  5.70, z: -1.30, yaw: -0.78, scale: 0.98, wallHex: "#ebd0ba", chimLocal: [-0.66, 4.18, -0.18] },
   ];
 
-  const smokeMat = new THREE.MeshBasicMaterial({ color: "#eef4fb", transparent: true, opacity: night ? 0.30 : 0.42, depthWrite: false });
-  const smokeGeo = new THREE.SphereGeometry(0.14, 8, 6);
-
-  for (let hi = 0; hi < houseSpecs.length; hi++) {
-    const hs = houseSpecs[hi];
-    const house = new THREE.Group();
-    house.position.set(hs.x, 0, hs.z);
-    house.rotation.y = hs.yaw;
-
-    const wallMat = new THREE.MeshStandardMaterial({ color: houseWallColors[hs.wallIdx], roughness: 0.85 });
-    // Stone foundation plinth
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(hs.w + 0.14, 0.24, hs.d + 0.14), stoneMat);
-    plinth.position.y = 0.12;
-    plinth.receiveShadow = true;
-    house.add(plinth);
-
-    // Main timber-framed house body
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(hs.w, hs.h, hs.d), wallMat);
-    walls.position.y = 0.24 + hs.h * 0.5;
-    walls.castShadow = true;
-    walls.receiveShadow = true;
-    house.add(walls);
-
-    // Corner half-timber beams & mid-story horizontal trim
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.10, hs.h + 0.02, 0.10), woodMat);
-        post.position.set(sx * hs.w * 0.5, 0.24 + hs.h * 0.5, sz * hs.d * 0.5);
-        house.add(post);
-      }
-    }
-    const midBeam = new THREE.Mesh(new THREE.BoxGeometry(hs.w + 0.08, 0.09, hs.d + 0.08), woodMat);
-    midBeam.position.y = 0.24 + hs.h * 0.52;
-    house.add(midBeam);
-
-    // Steep storybook gable roof + thick snowdrift cap!
-    const roofH = hs.w * 0.58;
-    const gableShape = new THREE.Shape();
-    gableShape.moveTo(-hs.w * 0.52, 0);
-    gableShape.lineTo(hs.w * 0.52, 0);
-    gableShape.lineTo(0, roofH);
-    gableShape.closePath();
-    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: hs.d, bevelEnabled: false });
-    gableGeo.translate(0, 0, -hs.d * 0.5);
-    const gable = new THREE.Mesh(gableGeo, wallMat);
-    gable.position.y = 0.24 + hs.h;
-    gable.castShadow = true;
-    house.add(gable);
-
-    // Two pitched roof slabs + plush snow blanket slabs
-    const slopeLen = Math.hypot(hs.w * 0.58, roofH + 0.08);
-    const slopeAng = Math.atan2(roofH, hs.w * 0.52);
-    for (const sx of [-1, 1]) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.12, hs.d + 0.34), roofMats[hs.roofIdx]);
-      slab.position.set(sx * hs.w * 0.275, 0.24 + hs.h + roofH * 0.50, 0);
-      slab.rotation.z = -sx * slopeAng;
-      slab.castShadow = true;
-      house.add(slab);
-
-      const snowCap = new THREE.Mesh(new THREE.BoxGeometry(slopeLen + 0.04, 0.13, hs.d + 0.38), snowMat);
-      snowCap.position.set(sx * hs.w * 0.275, 0.24 + hs.h + roofH * 0.50 + 0.10, 0);
-      snowCap.rotation.z = -sx * slopeAng;
-      snowCap.receiveShadow = true;
-      house.add(snowCap);
-    }
-
-    // Front wooden door with arched awning, snow ledge & evergreen holiday wreath!
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.86, 0.06), woodMat);
-    door.position.set(0, 0.24 + 0.43, hs.d * 0.5 + 0.02);
-    const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.042, 6, 12), pineMat);
-    wreath.position.set(0, 0.24 + 0.62, hs.d * 0.5 + 0.07);
-    const bow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.04), redBowMat);
-    bow.position.set(0, 0.24 + 0.76, hs.d * 0.5 + 0.09);
-    house.add(door, wreath, bow);
-
-    // Warm glowing mullioned windows (ground floor left/right + upper attic gable window!)
-    const addWindow = (wx: number, wy: number, ww: number, wh: number) => {
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), winGlowMat);
-      pane.position.set(wx, wy, hs.d * 0.5 + 0.025);
-      pane.userData.noAO = true;
-      const frameT = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.10, 0.055, 0.07), woodMat);
-      frameT.position.set(wx, wy + wh * 0.5, hs.d * 0.5 + 0.03);
-      const frameB = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.14, 0.075, 0.10), snowMat);
-      frameB.position.set(wx, wy - wh * 0.5 - 0.01, hs.d * 0.5 + 0.05);
-      const barV = new THREE.Mesh(new THREE.BoxGeometry(0.032, wh, 0.05), woodMat);
-      barV.position.set(wx, wy, hs.d * 0.5 + 0.035);
-      const barH = new THREE.Mesh(new THREE.BoxGeometry(ww, 0.032, 0.05), woodMat);
-      barH.position.set(wx, wy, hs.d * 0.5 + 0.035);
-      house.add(pane, frameT, frameB, barV, barH);
-    };
-    addWindow(-hs.w * 0.30, 0.24 + hs.h * 0.28, 0.40, 0.46);
-    addWindow(hs.w * 0.30, 0.24 + hs.h * 0.28, 0.40, 0.46);
-    addWindow(-hs.w * 0.24, 0.24 + hs.h * 0.76, 0.38, 0.42);
-    addWindow(hs.w * 0.24, 0.24 + hs.h * 0.76, 0.38, 0.42);
-    addWindow(0, 0.24 + hs.h + roofH * 0.36, 0.34, 0.36);
-
-    // Stone chimney + gentle animated chimney smoke wisps!
-    const chimX = (hi % 2 === 0 ? 1 : -1) * hs.w * 0.28;
-    const chimTopY = 0.24 + hs.h + roofH * 0.85 + 0.34;
-    const chim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 0.34), stoneMat);
-    chim.position.set(chimX, chimTopY - 0.46, -0.18);
-    const chimRim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.42), snowMat);
-    chimRim.position.set(chimX, chimTopY + 0.02, -0.18);
-    house.add(chim, chimRim);
-
-    const worldChim = new THREE.Vector3(chimX, chimTopY + 0.14, -0.18).applyAxisAngle(new THREE.Vector3(0, 1, 0), hs.yaw).add(house.position);
+  const smokePuffs: { mesh: THREE.Mesh; baseX: number; baseY: number; baseZ: number; phase: number; speed: number }[] = [];
+  const smokeMat = new THREE.MeshBasicMaterial({ color: night ? "#a8c0dc" : "#f2f6fb", transparent: true, opacity: night ? 0.28 : 0.38, depthWrite: false });
+  const smokeGeo = new THREE.SphereGeometry(0.15, 8, 6);
+  for (let hi = 0; hi < houseLayout.length; hi++) {
+    const hs = houseLayout[hi];
+    const worldChim = new THREE.Vector3(hs.chimLocal[0] * hs.scale, hs.chimLocal[1] * hs.scale, hs.chimLocal[2] * hs.scale)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), hs.yaw)
+      .add(new THREE.Vector3(hs.x, 0, hs.z));
     for (let k = 0; k < 3; k++) {
       const puff = new THREE.Mesh(smokeGeo, smokeMat);
       puff.userData.noAO = true;
       village.add(puff);
-      smokePuffs.push({ mesh: puff, baseX: worldChim.x, baseY: worldChim.y, baseZ: worldChim.z, phase: hi * 1.3 + k * 2.1, speed: 0.42 + rnd() * 0.14 });
+      smokePuffs.push({ mesh: puff, baseX: worldChim.x, baseY: worldChim.y, baseZ: worldChim.z, phase: hi * 1.4 + k * 2.1, speed: 0.42 + rnd() * 0.14 });
+    }
+  }
+
+  // 7. Mount Sculpted Blender 5.1 Architectural Houses, Victorian Lamps & Snow-Draped Spruces asynchronously from cached GLB!
+  const glbMount = new THREE.Group();
+  village.add(glbMount);
+  let disposed = false;
+
+  loadVillageKit().then((kitModels) => {
+    if (disposed || !glbMount.parent) return;
+
+    // Clone the 6 distinct European storybook houses with bespoke plaster tints!
+    for (const hs of houseLayout) {
+      const src = kitModels[hs.kind];
+      const clone = src.clone(true);
+      clone.position.set(hs.x, 0, hs.z);
+      clone.rotation.y = hs.yaw;
+      clone.scale.setScalar(hs.scale);
+
+      // Tint ONLY wall_plaster per house (cheap shallow material clone) & tune window warmth for day/sunset/night!
+      const wallTint = new THREE.Color(hs.wallHex);
+      clone.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        const nextMats = mats.map((m) => {
+          if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+          const mn = m.name || "";
+          if (mn.includes("wall_plaster")) {
+            const c = m.clone();
+            c.color.copy(wallTint);
+            c.userData.cached = false;
+            return c;
+          }
+          if (mn.includes("window_warm_glow")) {
+            const c = m.clone();
+            c.emissiveIntensity = night ? 2.05 : sunset ? 1.65 : 1.15;
+            c.userData.cached = false;
+            return c;
+          }
+          return m;
+        });
+        child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
+      });
+      glbMount.add(clone);
     }
 
-    village.add(house);
-  }
-
-  // 4 Warm Victorian Snow-Capped Streetlamps flanking the courtyard path
-  const lampPositions: [number, number][] = [[-3.15, -0.45], [3.15, -0.45], [-2.25, -3.45], [2.30, -3.40]];
-  for (const [lx, lz] of lampPositions) {
-    const lamp = new THREE.Group();
-    lamp.position.set(lx, 0, lz);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.32, 8), ironMat);
-    base.position.y = 0.16;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 1.85, 8), ironMat);
-    pole.position.y = 1.05;
-    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.085, 0.26, 6), winGlowMat);
-    lantern.position.y = 2.08;
-    lantern.userData.noAO = true;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 6), snowMat);
-    cap.position.y = 2.26;
-    lamp.add(base, pole, lantern, cap);
-    village.add(lamp);
-  }
-
-  // Cozy snow-dusted background pines framing the open alpine vista & spaces between houses
-  const pineSpots: [number, number, number][] = [
-    [-4.95, -2.85, 0.96], [-3.45, -5.55, 0.92], [-1.35, -7.85, 0.86],
-    [1.35, -7.95, 0.88], [3.55, -5.45, 0.94], [5.05, -2.75, 0.95],
-  ];
-  for (const [px, pz, ps] of pineSpots) {
-    const p = new THREE.Group();
-    p.position.set(px, 0, pz);
-    p.scale.setScalar(ps);
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.55, 6), woodMat);
-    tr.position.y = 0.27;
-    p.add(tr);
-    for (let tier = 0; tier < 4; tier++) {
-      const r = 0.72 - tier * 0.15;
-      const h = 0.78 - tier * 0.08;
-      const y = 0.72 + tier * 0.44;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), pineMat);
-      cone.position.y = y;
-      cone.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.42, 7), snowMat);
-      cap.position.y = y + h * 0.30;
-      p.add(cone, cap);
+    // Mount the 4 ornate sculpted Victorian Cast-Iron Streetlamps!
+    for (let i = 0; i < lampPositions.length; i++) {
+      const [lx, lz] = lampPositions[i];
+      const lamp = kitModels.lamp.clone(true);
+      lamp.position.set(lx, 0, lz);
+      lamp.rotation.y = i % 2 === 0 ? 0.35 : -0.35;
+      glbMount.add(lamp);
     }
-    village.add(p);
-  }
 
-  // Soft warm courtyard fill light on night/sunset scenes so the village houses & snow glow magically
+    // Mount 10 sculpted snow-draped Alpine Spruces framing the cottages & central alpine valley!
+    const spruceSpots: [number, number, number, number][] = [
+      [-5.15, -2.95, 0.96, 0.4], [-3.65, -5.85, 0.94, 1.2], [-1.55, -8.35, 0.88, 2.1],
+      [ 1.55, -8.45, 0.92, 0.8], [ 3.70, -5.75, 0.98, 2.7], [ 5.20, -2.85, 0.96, 1.9],
+      [-6.85,  0.35, 1.02, 0.5], [ 6.95,  0.40, 1.04, 2.3],
+      [-4.95, -7.85, 1.08, 1.1], [ 5.05, -7.75, 1.10, 0.3],
+    ];
+    for (const [px, pz, ps, pyaw] of spruceSpots) {
+      const sp = kitModels.spruce.clone(true);
+      sp.position.set(px, 0, pz);
+      sp.rotation.y = pyaw;
+      sp.scale.setScalar(ps);
+      glbMount.add(sp);
+    }
+  }).catch(() => {});
+
+  // 8. Warm Golden Village Courtyard Bounce Lights (Max 2 lightweight PointLights, zero shadow-map cost!)
+  const plazaGlow = new THREE.PointLight("#ffc36e", night ? 2.8 : sunset ? 1.8 : 0.75, 15, 1.55);
+  plazaGlow.position.set(0, 2.35, -1.6);
+  village.add(plazaGlow);
   if (night || sunset) {
-    const villageLight = new THREE.PointLight("#ffbe6b", night ? 2.4 : 1.4, 14, 1.6);
-    villageLight.position.set(0, 2.2, -1.2);
-    village.add(villageLight);
+    const lampWarmth = new THREE.PointLight("#ffad52", night ? 1.85 : 1.15, 12, 1.65);
+    lampWarmth.position.set(0, 1.85, -4.2);
+    village.add(lampWarmth);
   }
+
+  const liveFestoon = new THREE.Color();
+  const sparkColAttr = sparkGeo.getAttribute("color") as THREE.BufferAttribute;
 
   return {
     group: village,
@@ -700,13 +1145,36 @@ function buildChristmasHousesVillage(night: boolean, sunset: boolean, seed: numb
       for (const s of smokePuffs) {
         const cyc = ((t * s.speed + s.phase) % 3.2) / 3.2;
         s.mesh.position.set(
-          s.baseX + Math.sin(t * 0.8 + s.phase) * 0.14 * cyc + cyc * 0.26,
-          s.baseY + cyc * 1.45,
+          s.baseX + Math.sin(t * 0.8 + s.phase) * 0.14 * cyc + cyc * 0.28,
+          s.baseY + cyc * 1.55,
           s.baseZ + Math.cos(t * 0.6 + s.phase) * 0.10 * cyc,
         );
-        const sc = (0.45 + cyc * 1.35) * Math.sin(cyc * Math.PI);
+        const sc = (0.45 + cyc * 1.38) * Math.sin(cyc * Math.PI);
         s.mesh.scale.setScalar(Math.max(0.001, sc));
       }
+      // Subtle twinkling on overhead festoon string lights
+      for (let i = 0; i < festoonBulbs.length; i++) {
+        const b = festoonBulbs[i];
+        const pulse = 0.78 + 0.26 * Math.sin(t * 2.1 + b.phase);
+        liveFestoon.copy(b.color).multiplyScalar(pulse);
+        festoonMesh.setColorAt(i, liveFestoon);
+      }
+      if (festoonMesh.instanceColor) festoonMesh.instanceColor.needsUpdate = true;
+
+      // Gentle crystalline snow-sparkle glint across the plaza
+      for (let i = 0; i < sparkCount; i++) {
+        const gl = Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + sparkPhases[i]), 3.0);
+        sparkColAttr.setXYZ(
+          i,
+          sparkBaseColors[i * 3] * gl,
+          sparkBaseColors[i * 3 + 1] * gl,
+          sparkBaseColors[i * 3 + 2] * gl,
+        );
+      }
+      sparkColAttr.needsUpdate = true;
+    },
+    dispose() {
+      disposed = true;
     },
   };
 }
