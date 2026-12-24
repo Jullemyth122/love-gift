@@ -39,13 +39,13 @@ const decodePart = <T>(part: string) => JSON.parse(new TextDecoder().decode(from
  * The signed-in person behind a request's `Authorization: Bearer <Firebase ID token>`: the token must be signed by
  * Firebase (Google's published keys), issued for this project, and unexpired.
  */
-export async function verifyUser(request: Request): Promise<{ uid: string; email: string }> {
+export async function verifyUser(request: Request): Promise<{ uid: string; email: string; emailVerified: boolean }> {
   const token = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "")?.[1]?.trim();
   if (!token) throw new AuthError("Please sign in first.");
   const [head, body, signature] = token.split(".");
   if (!head || !body || !signature) throw new AuthError("Your sign-in has expired. Please sign in again.");
   const header = decodePart<{ alg?: string; kid?: string }>(head);
-  const claims = decodePart<{ aud?: string; iss?: string; sub?: string; exp?: number; iat?: number; email?: string }>(body);
+  const claims = decodePart<{ aud?: string; iss?: string; sub?: string; exp?: number; iat?: number; email?: string; email_verified?: boolean }>(body);
   const jwk = header.alg === "RS256" ? (await signingKeys()).find(k => k.kid === header.kid) : undefined;
   if (!jwk) throw new AuthError("Your sign-in has expired. Please sign in again.");
   const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
@@ -55,7 +55,7 @@ export async function verifyUser(request: Request): Promise<{ uid: string; email
     || !claims.exp || claims.exp < now || (claims.iat ?? 0) > now + 300) {
     throw new AuthError("Your sign-in has expired. Please sign in again.");
   }
-  return { uid: claims.sub, email: claims.email || "" };
+  return { uid: claims.sub, email: claims.email || "", emailVerified: Boolean(claims.email_verified) };
 }
 
 /* ---------- The database, with compare-and-set so two payments can't overwrite each other ---------- */
@@ -177,7 +177,7 @@ async function extendOpenGifts(uid: string, giftDays: number) {
  * when their current time ends (free trial or earlier pass), so nothing they had is lost, and gifts they've already
  * sent stay open as long as the pass allows.
  */
-export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo" | "polar" | "hitpay"; ref: string; amount: string }) {
+export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo" | "polar" | "hitpay" | "manual_qr"; ref: string; amount: string }) {
   const claimPath = `passClaims/${encodeURIComponent(cleanGiftId(`${p.provider}_${p.ref}`))}`;
   const claim = { uid: p.uid, plan: p.plan, provider: p.provider, ref: p.ref, amount: p.amount, createdAt: Date.now() };
   if (!(await writeIf(claimPath, NO_RECORD, claim))) {

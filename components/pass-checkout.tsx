@@ -3,10 +3,19 @@
 // Choosing and buying a pass: the three timed plans and the lifetime one below them, then streamlined local & global
 // payment tabs tailored to the visitor's country (Polar for Cards + Alipay/WeChat/UPI/KakaoPay/iDEAL/Apple/Google Pay,
 // HitPay Local QR for APAC countries, PayPal globally, and PayMongo GCash/Maya/QR Ph in the Philippines).
-import { useEffect, useState } from "react";
-import { Check, CreditCard, Globe, Heart, QrCode, ShieldCheck, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, CheckCircle2, Clock3, Copy, CreditCard, Download, Globe, Heart, QrCode, RefreshCw, ShieldCheck, Sparkles, XCircle } from "lucide-react";
 import PaypalCheckout from "@/components/paypal-checkout";
-import { accountRequest, useAccount } from "@/lib/account-store";
+import { accountRequest, refreshAccount, useAccount } from "@/lib/account-store";
+import {
+  basePhpCentavosFor,
+  centavoTagFromSeed,
+  formatPhpCentavos,
+  QR_CHANNEL_MAP,
+  QR_CHANNELS,
+  type ManualQrChannel,
+  type ManualQrOrder,
+} from "@/lib/manual-qr";
 import { describeLimits, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct, PLANS, timedPlanIds, type AccountStatus, type PlanId } from "@/lib/plans";
 import { APAC_QR_COUNTRIES, recommendPaymentMethod, type CheckoutMethod } from "@/lib/pricing";
 import { usePricing } from "@/lib/price-store";
@@ -169,6 +178,17 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   const [quote, setQuote] = useState<{ plan: PlanId; value: string; customId: string } | null>(null);
   const [quoteFailedFor, setQuoteFailedFor] = useState<PlanId | null>(null);
 
+  // Direct QR (GCash / GoTyme / MariBank) text-only receipt state — zero image uploads!
+  const [qrChannel, setQrChannel] = useState<ManualQrChannel>("gcash");
+  const [senderName, setSenderName] = useState("");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [senderLast4, setSenderLast4] = useState("");
+  const [copiedAmount, setCopiedAmount] = useState(false);
+  const [qrOrders, setQrOrders] = useState<ManualQrOrder[]>([]);
+  const [qrChecking, setQrChecking] = useState(false);
+  const [qrSubmitting, setQrSubmitting] = useState(false);
+  const [qrSalt] = useState(() => String(Math.floor(Date.now() / 600_000)));
+
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/polar", { signal: controller.signal }).then(r => r.json() as Promise<{ configured?: boolean }>)
@@ -185,12 +205,17 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   }, []);
 
   const showHitpay = !pricing.country || APAC_QR_COUNTRIES.has(pricing.country);
+  const chosen = PLANS[plan];
+  const quoteFailed = quoteFailedFor === plan;
+  const pesos = pricing.peso || (polarReady === false && (paypalReady === false || quoteFailed));
+  const showManualQr = pesos;
   const recommendation = recommendPaymentMethod({
     country: pricing.country,
     paypalReady,
     polarReady,
     paymongo,
     hitpay,
+    manualQrReady: showManualQr,
   });
 
   // Always default to the lowest-tax recommended gateway for the visitor's country (without overriding a user tap).
@@ -199,11 +224,9 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
     setMethod(recommendation.method);
   }, [pickedMethod, recommendation.method]);
 
-  const chosen = PLANS[plan];
-  const quoteFailed = quoteFailedFor === plan;
-  const pesos = pricing.peso || (polarReady === false && (paypalReady === false || quoteFailed));
   const showPolar = polarReady !== false;
-  const shown = method === "paymongo" && !pesos ? (paypalReady !== false ? "paypal" : "polar")
+  const shown = method === "manual_qr" && !showManualQr ? (paypalReady !== false ? "paypal" : "polar")
+    : method === "paymongo" && !pesos ? (paypalReady !== false ? "paypal" : "polar")
     : method === "hitpay" && !showHitpay ? (paypalReady !== false ? "paypal" : "polar")
     : method === "polar" && !showPolar ? "paypal"
     : method;
@@ -216,9 +239,93 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   const polar = polarMeta(pricing.country);
   const qrMethods = hitpayMethods(pricing.country);
 
+  // Unique centavo-tagged PHP transfer amount (e.g. ₱192.47) so admin matches incoming transfers in seconds without screenshots!
+  const manualQrCentavos = useMemo(() => {
+    const base = basePhpCentavosFor(plan, phpDisplayPrice);
+    const tag = centavoTagFromSeed(`${user?.uid || "guest"}:${plan}:${qrSalt}`);
+    return base + tag;
+  }, [plan, phpDisplayPrice, user?.uid, qrSalt]);
+  const manualQrAmountDisplay = formatPhpCentavos(manualQrCentavos);
+  const activeQr = QR_CHANNEL_MAP[qrChannel];
+
+  const loadMyQrOrders = useCallback(async (checkUnlock = false) => {
+    if (!user) return;
+    setQrChecking(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/manual-qr", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { orders?: ManualQrOrder[] };
+      const list = data.orders || [];
+      setQrOrders(list);
+      if (checkUnlock && list.some(o => o.status === "approved")) {
+        const refreshed = await refreshAccount();
+        if (refreshed?.active) onPurchased(refreshed);
+      }
+    } catch {
+      // Ignore transient poll errors
+    } finally {
+      setQrChecking(false);
+    }
+  }, [user, onPurchased]);
+
+  useEffect(() => {
+    if (user && showManualQr) loadMyQrOrders(false);
+  }, [user, showManualQr, loadMyQrOrders]);
+
+  const latestPendingQr = qrOrders.find(o => o.status === "pending_verification");
+  const latestRejectedQr = !latestPendingQr ? qrOrders.find(o => o.status === "rejected" && Date.now() - o.createdAt < 48 * 3600_000) : undefined;
+
+  useEffect(() => {
+    if (!latestPendingQr || !user) return;
+    const id = window.setInterval(() => { loadMyQrOrders(true); }, 15_000);
+    return () => window.clearInterval(id);
+  }, [latestPendingQr, user, loadMyQrOrders]);
+
+  async function submitManualQrReceipt(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user) { setError(t("Please sign in first.")); return; }
+    setQrSubmitting(true);
+    setError("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/manual-qr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          action: "submit",
+          plan,
+          channel: qrChannel,
+          senderName: senderName.trim(),
+          referenceNumber: referenceNumber.trim(),
+          senderLast4: senderLast4.trim(),
+          expectedCentavos: manualQrCentavos,
+        }),
+      });
+      const data = (await res.json()) as { order?: ManualQrOrder; error?: string };
+      if (!res.ok || !data.order) throw new Error(data.error || "Could not submit your receipt.");
+      setQrOrders(prev => [data.order!, ...prev.filter(o => o.orderId !== data.order!.orderId)]);
+      setReferenceNumber("");
+      setSenderLast4("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit receipt.");
+    } finally {
+      setQrSubmitting(false);
+    }
+  }
+
+  function copyManualAmount() {
+    const plain = (manualQrCentavos / 100).toFixed(2);
+    navigator.clipboard?.writeText(plain).then(() => {
+      setCopiedAmount(true);
+      window.setTimeout(() => setCopiedAmount(false), 1800);
+    }).catch(() => {});
+  }
+
   const recommendedLabel =
-    recommendation.method === "paymongo" ? "GCash · Maya (PayMongo)"
-    : recommendation.method === "hitpay" ? `Local QR (${qrMethods})`
+    recommendation.method === "paymongo" ? "PayMongo · PH Local"
+    : recommendation.method === "manual_qr" ? "Direct QR (GCash · GoTyme · MariBank)"
+    : recommendation.method === "hitpay" ? `HitPay · Local QR (${qrMethods})`
     : recommendation.method === "paypal" ? "PayPal"
     : polar.title;
 
@@ -226,28 +333,34 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
     recommendation.reason === "ph-paymongo"
       ? {
           title: "Recommended for the Philippines · Avoid extra tax",
-          copy: "Use GCash · Maya · QR Ph (PayMongo) to pay the exact local price without extra international checkout taxes.",
+          copy: "Use PayMongo (GCash · Maya · QR Ph) to pay the exact local price without extra international checkout taxes.",
         }
-      : recommendation.reason === "asia-hitpay"
+      : recommendation.reason === "ph-manual-qr"
         ? {
-            title: "Recommended for Asia · Avoid extra tax",
-            copy: `Use Local QR (${qrMethods} via HitPay) to pay in your local currency and avoid high international checkout taxes.`,
+            title: "Recommended for the Philippines · Zero extra tax",
+            copy: "Scan our Direct QR (GCash, GoTyme Bank, or MariBank) and submit your receipt reference number — no screenshot needed, verified in ~5–30 mins. Need instant unlock? PayPal is ready too.",
           }
-        : recommendation.reason === "asia-paypal"
+        : recommendation.reason === "asia-hitpay"
           ? {
-              title: "Recommended for Asia · Avoid high taxes",
-              copy: "Use PayPal to pay the exact USD price and avoid extra checkout VAT/sales taxes. Local Asia gateways (HitPay / PayMongo) are recommended here once approved.",
+              title: "Recommended for Asia · Avoid extra tax",
+              copy: `Use HitPay Local QR (${qrMethods}) to pay in your local currency and avoid high international checkout taxes.`,
             }
-          : recommendation.reason === "intl-paypal"
+          : recommendation.reason === "asia-paypal"
             ? {
-                title: "Recommended internationally · Avoid extra tax",
-                copy: "Use PayPal to avoid extra checkout VAT & sales taxes. Card & Wallets (Polar.sh) is also available if you prefer card checkout.",
+                title: "Recommended for Asia · Avoid high taxes",
+                copy: "Use PayPal to pay the exact USD price and avoid extra checkout VAT/sales taxes. Local Asia gateways (HitPay / PayMongo) activate automatically once approved.",
               }
-            : null;
+            : recommendation.reason === "intl-paypal"
+              ? {
+                  title: "Recommended internationally · Avoid extra tax",
+                  copy: "Use PayPal to avoid extra checkout VAT & sales taxes. Card & Wallets (Polar.sh) is also available if you prefer card checkout.",
+                }
+              : null;
 
   const availableTabs: Array<{ id: CheckoutMethod; title: string; subtitle: string }> = [
-    ...(pesos ? [{ id: "paymongo" as const, title: "GCash · Maya", subtitle: `${phpDisplayPrice} · QR Ph` }] : []),
-    ...(showHitpay ? [{ id: "hitpay" as const, title: `Local QR${hitpay?.configured && (hitpay.mode === "sandbox" || hitpay.devOnly) ? " (Dev)" : ""}`, subtitle: `${localPrice || `$${usd}`} · ${qrMethods}` }] : []),
+    ...(showManualQr ? [{ id: "manual_qr" as const, title: "Direct QR (PH)", subtitle: `${phpDisplayPrice} · GCash · GoTyme · MariBank` }] : []),
+    ...(pesos && paymongo?.configured ? [{ id: "paymongo" as const, title: "PayMongo (PH)", subtitle: `${phpDisplayPrice} · GCash · Maya` }] : []),
+    ...(showHitpay && hitpay?.configured ? [{ id: "hitpay" as const, title: `HitPay QR${hitpay.mode === "sandbox" || hitpay.devOnly ? " (Dev)" : ""}`, subtitle: `${localPrice || `$${usd}`} · ${qrMethods}` }] : []),
     { id: "paypal" as const, title: t("PayPal"), subtitle: `$${usd} ${t("USD")}` },
     ...(showPolar ? [{ id: "polar" as const, title: polar.title, subtitle: `${polarDisplayPrice} · ${polar.shortSub}` }] : []),
   ];
@@ -339,6 +452,156 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
         })}
       </div>
       <div className="payment-channel-box">
+        {shown === "manual_qr" && (
+          <div className="manual-qr-checkout">
+            <div className="manual-qr-eta">
+              <Clock3 size={13} aria-hidden="true" />
+              <span>Manual approval within ~5–30 mins · No receipt image upload needed</span>
+            </div>
+
+            {latestPendingQr ? (
+              <div className="manual-qr-pending" role="status">
+                <div className="manual-qr-pending-head">
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Receipt submitted · Pending verification</strong>
+                    <span>Order <code>{latestPendingQr.orderId}</code> · {QR_CHANNEL_MAP[latestPendingQr.channel]?.label}</span>
+                  </div>
+                </div>
+                <div className="manual-qr-pending-meta">
+                  <span>Amount: <strong>{latestPendingQr.amountDisplay}</strong></span>
+                  <span>Ref: <code>{latestPendingQr.referenceNumber}</code></span>
+                  <span>Pass: <strong>{PLANS[latestPendingQr.plan].label}</strong></span>
+                </div>
+                <p className="payment-channel-desc">
+                  We’re matching your transfer in our bank app now. You’ll also get an email the moment your pass activates — or tap below to check.
+                </p>
+                <button
+                  type="button"
+                  className="secondary-button payment-external-btn"
+                  disabled={qrChecking}
+                  onClick={() => loadMyQrOrders(true)}
+                >
+                  <RefreshCw size={14} className={qrChecking ? "is-spinning" : ""} />
+                  {qrChecking ? "Checking approval…" : "Check approval status"}
+                </button>
+              </div>
+            ) : (
+              <>
+                {latestRejectedQr && (
+                  <p className="manual-qr-rejected" role="alert">
+                    <XCircle size={14} aria-hidden="true" />
+                    <span>
+                      Previous receipt <code>{latestRejectedQr.orderId}</code> was not matched: {latestRejectedQr.reviewNote || "Please double-check your amount and reference number."} You can submit a corrected receipt below.
+                    </span>
+                  </p>
+                )}
+
+                <div className="manual-qr-channels" role="radiogroup" aria-label="Choose QR bank or e-wallet">
+                  {QR_CHANNELS.map(ch => (
+                    <button
+                      type="button"
+                      key={ch.id}
+                      role="radio"
+                      aria-checked={qrChannel === ch.id}
+                      className={`manual-qr-pill${qrChannel === ch.id ? " is-active" : ""}`}
+                      onClick={() => setQrChannel(ch.id)}
+                    >
+                      {ch.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="manual-qr-card">
+                  <div className="manual-qr-amount-row">
+                    <div>
+                      <small>Send exact amount (unique centavo tag)</small>
+                      <strong>{manualQrAmountDisplay}</strong>
+                    </div>
+                    <button type="button" className="copy-acct-btn" onClick={copyManualAmount}>
+                      {copiedAmount ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy amount</>}
+                    </button>
+                  </div>
+
+                  <div className="manual-qr-img-wrap">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- static local QR card */}
+                    <img src={activeQr.qrPath} alt={`${activeQr.label} QR Ph code for ${activeQr.accountName}`} className="manual-qr-img" />
+                  </div>
+
+                  <div className="manual-qr-meta-row">
+                    <div>
+                      <strong>{activeQr.accountName}</strong>
+                      <span>{activeQr.accountHint} · {activeQr.network}</span>
+                    </div>
+                    <a
+                      href={activeQr.qrPath}
+                      download={`aphrodite-${activeQr.id}-qr.png`}
+                      className="copy-acct-btn"
+                    >
+                      <Download size={12} /> Download QR
+                    </a>
+                  </div>
+                </div>
+
+                <form className="manual-qr-form" onSubmit={submitManualQrReceipt}>
+                  <p className="manual-qr-form-title">After paying, enter your receipt details (no screenshot needed):</p>
+                  <label className="manual-qr-field">
+                    <span>Sender name (shown on your GCash / bank app) *</span>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      value={senderName}
+                      onChange={e => setSenderName(e.target.value)}
+                      placeholder="e.g. Juan Dela Cruz"
+                      disabled={qrSubmitting}
+                    />
+                  </label>
+                  <div className="manual-qr-row-2">
+                    <label className="manual-qr-field">
+                      <span>Receipt Reference No. *</span>
+                      <input
+                        type="text"
+                        required
+                        minLength={6}
+                        maxLength={40}
+                        value={referenceNumber}
+                        onChange={e => setReferenceNumber(e.target.value)}
+                        placeholder="e.g. 9018472615293"
+                        disabled={qrSubmitting}
+                      />
+                    </label>
+                    <label className="manual-qr-field">
+                      <span>Last 4 digits (optional)</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={senderLast4}
+                        onChange={e => setSenderLast4(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                        placeholder="e.g. 4821"
+                        disabled={qrSubmitting}
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    className="primary-button payment-external-btn"
+                    disabled={qrSubmitting || !user}
+                  >
+                    <QrCode size={15} />
+                    {!user
+                      ? t("Please sign in first.")
+                      : qrSubmitting
+                        ? "Submitting receipt…"
+                        : `Submit ${manualQrAmountDisplay} Receipt for Verification`}
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        )}
         {shown === "polar" && (
           <div className="polar-checkout">
             {recommendation.method !== "polar" && (

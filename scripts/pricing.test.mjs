@@ -148,6 +148,39 @@ test('country-aware gateway recommendation avoids high checkout taxes for Asia a
     assert.equal(rec.method, 'paypal');
     assert.equal(rec.reason, 'asia-paypal');
   }
+  // When manualQrReady is enabled in PH and neither PayMongo nor HitPay is live yet, recommend Direct QR (0% gateway fee!).
+  {
+    const rec = recommendPaymentMethod({
+      country: 'PH',
+      paypalReady: true,
+      polarReady: true,
+      manualQrReady: true,
+      paymongo: { configured: true, mode: 'test' },
+      hitpay: { configured: true, mode: 'live', devOnly: true },
+    });
+    assert.equal(rec.method, 'manual_qr');
+    assert.equal(rec.reason, 'ph-manual-qr');
+  }
+  // Once PayMongo goes live in PH, it takes priority over Manual QR automatically; international visitors stay on PayPal.
+  assert.equal(
+    recommendPaymentMethod({
+      country: 'PH',
+      paypalReady: true,
+      polarReady: true,
+      manualQrReady: true,
+      paymongo: { configured: true, mode: 'live' },
+    }).method,
+    'paymongo',
+  );
+  assert.equal(
+    recommendPaymentMethod({
+      country: 'US',
+      paypalReady: true,
+      polarReady: true,
+      manualQrReady: true,
+    }).method,
+    'paypal',
+  );
 
   // Asia APAC (SG, MY, TH, VN, ID, KR, IN, CN, BN): HitPay when live & approved, otherwise PayPal (never Polar first!).
   for (const country of ['SG', 'MY', 'TH', 'VN', 'ID', 'KR', 'IN', 'CN', 'BN']) {

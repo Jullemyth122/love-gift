@@ -255,7 +255,7 @@ export const isAsiaCountry = (country?: string | null): boolean => {
   return Boolean(code && ASIA_COUNTRIES.has(code));
 };
 
-export type CheckoutMethod = "paypal" | "polar" | "hitpay" | "paymongo";
+export type CheckoutMethod = "paypal" | "polar" | "hitpay" | "paymongo" | "manual_qr";
 
 export interface PaymentRecommendationInput {
   country?: string | null;
@@ -263,6 +263,8 @@ export interface PaymentRecommendationInput {
   polarReady: boolean | null;
   paymongo?: { configured: boolean; mode?: "test" | "live" } | null;
   hitpay?: { configured: boolean; mode?: "sandbox" | "live"; devOnly?: boolean } | null;
+  /** True when the Direct QR (GCash / GoTyme / MariBank) manual verification flow is enabled in PH. */
+  manualQrReady?: boolean;
 }
 
 export interface PaymentRecommendation {
@@ -277,12 +279,12 @@ export interface PaymentRecommendation {
   /** True when HitPay is live/approved for production checkout (not sandbox/dev-only). */
   hitpayApproved: boolean;
   /** Short reason bucket used to render clear tax-saving guidance in the UI. */
-  reason: "ph-paymongo" | "asia-hitpay" | "asia-paypal" | "intl-paypal" | "fallback-polar";
+  reason: "ph-paymongo" | "ph-manual-qr" | "asia-hitpay" | "asia-paypal" | "intl-paypal" | "fallback-polar";
 }
 
 /**
  * Picks the recommended lowest-tax payment gateway based on the visitor's country and live gateway approvals:
- *  - Philippines (PH): PayMongo (if live/approved) -> HitPay (if live/approved) -> PayPal (avoids Polar MoR VAT/tax) -> Polar
+ *  - Philippines (PH): PayMongo (if live/approved) -> HitPay (if live/approved) -> Direct QR (if enabled) -> PayPal -> Polar
  *  - Asia APAC (SG, MY, TH, VN, ID, KR, IN, CN, BN): HitPay (if live/approved) -> PayPal -> Polar
  *  - Other Asia (JP, HK, TW, etc.) & International (US, EU, UK, CA, AU, global): PayPal ALWAYS recommended over Polar.sh to avoid high checkout VAT/sales taxes -> Polar only if PayPal is unavailable.
  */
@@ -301,6 +303,9 @@ export function recommendPaymentMethod(input: PaymentRecommendationInput): Payme
   }
   if (hitpaySupported && hitpayApproved) {
     return { method: "hitpay", isAsia: true, isPhilippines, paymongoApproved, hitpayApproved, reason: "asia-hitpay" };
+  }
+  if (isPhilippines && input.manualQrReady) {
+    return { method: "manual_qr", isAsia: true, isPhilippines: true, paymongoApproved, hitpayApproved, reason: "ph-manual-qr" };
   }
   if (paypalAvailable) {
     return {

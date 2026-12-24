@@ -6,7 +6,8 @@
 import Link from "next/link";
 import { CreatorCode } from "@/components/creator-code";
 import { useEffect, useRef, useState } from "react";
-import { Clock3, LogOut, Sparkles, UserRound } from "lucide-react";
+import { Clock3, LogOut, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { ADMIN_EMAIL } from "@/lib/manual-qr";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { HITPAY_SESSION_KEY, PASS_SESSION_KEY, PassCheckout, POLAR_SESSION_KEY } from "@/components/pass-checkout";
 import { hasSeenPriceNoticeLocally, markPriceNoticeSeenLocally, PriceNoticeDialog } from "@/components/price-notice-dialog";
@@ -279,6 +280,11 @@ export function AccountButton() {
               {account && <p className={`account-access${account.active ? "" : " is-ended"}`}><Clock3 size={13} /> {accessLabel(account)}</p>}
               {account?.active && <p className="account-sends">{describeSends(account)}</p>}
               {account?.tier !== "lifetime" && <button type="button" role="menuitem" onClick={() => { setMenu(false); openPlans(); }}><Sparkles size={14} /> {account?.source === "pass" ? t("Add more time") : t("Get a pass")}</button>}
+              {user.email?.toLowerCase() === ADMIN_EMAIL && (
+                <a href="/admin" role="menuitem" className="account-menu-link" onClick={() => setMenu(false)}>
+                  <ShieldCheck size={14} /> Admin · QR Receipts
+                </a>
+              )}
               <button type="button" role="menuitem" onClick={() => { setMenu(false); signOut(); }}><LogOut size={14} /> {t("Sign out")}</button>
             </div>
           )}
