@@ -359,8 +359,8 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
 
   const availableTabs: Array<{ id: CheckoutMethod; title: string; subtitle: string }> = [
     ...(showManualQr ? [{ id: "manual_qr" as const, title: "Direct QR (PH)", subtitle: `${phpDisplayPrice} · GCash · GoTyme · MariBank` }] : []),
-    ...(pesos && paymongo?.configured ? [{ id: "paymongo" as const, title: "PayMongo (PH)", subtitle: `${phpDisplayPrice} · GCash · Maya` }] : []),
-    ...(showHitpay && hitpay?.configured ? [{ id: "hitpay" as const, title: `HitPay QR${hitpay.mode === "sandbox" || hitpay.devOnly ? " (Dev)" : ""}`, subtitle: `${localPrice || `$${usd}`} · ${qrMethods}` }] : []),
+    ...(pesos ? [{ id: "paymongo" as const, title: "GCash · Maya", subtitle: `${phpDisplayPrice} · PayMongo QR Ph` }] : []),
+    ...(showHitpay ? [{ id: "hitpay" as const, title: `Local QR${hitpay?.configured && (hitpay.mode === "sandbox" || hitpay.devOnly) ? " (Dev)" : ""}`, subtitle: `${localPrice || `$${usd}`} · ${qrMethods}` }] : []),
     { id: "paypal" as const, title: t("PayPal"), subtitle: `$${usd} ${t("USD")}` },
     ...(showPolar ? [{ id: "polar" as const, title: polar.title, subtitle: `${polarDisplayPrice} · ${polar.shortSub}` }] : []),
   ];
