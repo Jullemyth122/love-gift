@@ -7,7 +7,7 @@ import Link from "next/link";
 import { ArrowLeft, Check, CheckCircle2, Clock3, Copy, LogOut, RefreshCw, Search, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import { SignInButtons } from "@/components/account-button";
 import { signOut, startAccount, useAccount } from "@/lib/account-store";
-import { ADMIN_EMAIL, QR_CHANNEL_MAP, type ManualQrOrder, type ManualQrStatus } from "@/lib/manual-qr";
+import { ADMIN_EMAIL, formatTransferDateTime, QR_CHANNEL_MAP, type ManualQrOrder, type ManualQrStatus } from "@/lib/manual-qr";
 import { PLANS } from "@/lib/plans";
 
 type FilterTab = "pending_verification" | "approved" | "rejected" | "all";
@@ -88,7 +88,10 @@ export default function AdminQrVerificationPage() {
         o.normalizedRef.toLowerCase().includes(q) ||
         o.senderName.toLowerCase().includes(q) ||
         o.buyerEmail.toLowerCase().includes(q) ||
-        o.amountDisplay.toLowerCase().includes(q)
+        o.amountDisplay.toLowerCase().includes(q) ||
+        (o.amountSentDisplay || "").toLowerCase().includes(q) ||
+        (o.transferDateTime || "").toLowerCase().includes(q) ||
+        formatTransferDateTime(o.transferDateTime).toLowerCase().includes(q)
       );
     });
   }, [orders, filter, query]);
@@ -279,13 +282,22 @@ export default function AdminQrVerificationPage() {
                   const plan = PLANS[order.plan];
                   const busy = actionBusyId === order.orderId;
                   const meta = statusMeta[order.status];
+                  const sentDisplay = order.amountSentDisplay || order.amountDisplay;
+                  const hasSentField = typeof order.amountSentCentavos === "number";
+                  const amountExact = !hasSentField || order.amountSentCentavos === order.expectedCentavos;
+                  const prettyTransferTime = formatTransferDateTime(order.transferDateTime);
                   return (
                     <article key={order.orderId} className={`admin-order-card ${meta.cls}`}>
                       <div className="admin-order-top">
                         <div className="admin-order-amount">
-                          <strong>{order.amountDisplay}</strong>
+                          <strong>{sentDisplay}</strong>
                           <span className="admin-pill admin-pill-channel">{ch?.label || order.channel}</span>
                           <span className="admin-pill admin-pill-plan">{plan?.label || order.plan}</span>
+                          {hasSentField && (
+                            amountExact
+                              ? <span className="admin-pill admin-pill-match">Exact match</span>
+                              : <span className="admin-pill admin-pill-mismatch">Expected {order.amountDisplay}</span>
+                          )}
                         </div>
                         <span className={`admin-status-badge ${meta.cls}`}>{meta.label}</span>
                       </div>
@@ -305,12 +317,20 @@ export default function AdminQrVerificationPage() {
                           </div>
                         </div>
                         <div>
+                          <small>Receipt Date &amp; Time</small>
+                          <p>{prettyTransferTime || formatTime(order.createdAt)}</p>
+                        </div>
+                        <div>
                           <small>Sender Name</small>
-                          <p>{order.senderName}{order.senderLast4 ? ` (•••${order.senderLast4})` : ""}</p>
+                          <p>{order.senderName}</p>
                         </div>
                         <div>
                           <small>Buyer Account</small>
                           <p>{order.buyerEmail || order.uid}</p>
+                        </div>
+                        <div>
+                          <small>Amount Sent · Expected</small>
+                          <p>{sentDisplay}{!amountExact ? ` (expected ${order.amountDisplay})` : ""}</p>
                         </div>
                         <div>
                           <small>Order ID · Submitted</small>

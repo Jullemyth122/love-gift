@@ -8,8 +8,11 @@ import {
   basePhpCentavosFor,
   centavoTagFromSeed,
   formatPhpCentavos,
+  formatTransferDateTime,
   isManualQrChannel,
   normalizeReferenceNumber,
+  nowLocalDateTimeInput,
+  parsePhpToCentavos,
 } from '../lib/manual-qr.ts';
 import { PLANS } from '../lib/plans.ts';
 import {
@@ -66,23 +69,37 @@ test('admin identity strictly locks /admin to verified mythicalxenon12@gmail.com
   assert.equal(isAdminIdentity({ email: '', emailVerified: true }), false);
 });
 
-test('text-only receipt validation rejects bad plan, channel, sender name, or reference number before touching DB', async () => {
-  await assert.rejects(
-    submitManualQrOrder({ uid: 'u1', email: 'a@b.com', plan: 'invalid', channel: 'gcash', senderName: 'Juan', referenceNumber: '1234567890' }),
-    ValidationError,
-  );
-  await assert.rejects(
-    submitManualQrOrder({ uid: 'u1', email: 'a@b.com', plan: 'month', channel: 'maya', senderName: 'Juan', referenceNumber: '1234567890' }),
-    ValidationError,
-  );
-  await assert.rejects(
-    submitManualQrOrder({ uid: 'u1', email: 'a@b.com', plan: 'month', channel: 'gcash', senderName: 'J', referenceNumber: '1234567890' }),
-    ValidationError,
-  );
-  await assert.rejects(
-    submitManualQrOrder({ uid: 'u1', email: 'a@b.com', plan: 'month', channel: 'gcash', senderName: 'Juan Dela Cruz', referenceNumber: '123' }),
-    ValidationError,
-  );
+test('amount parsing and receipt date/time formatting match GCash / GoTyme / MariBank receipts', () => {
+  assert.equal(parsePhpToCentavos('192.94'), 19294);
+  assert.equal(parsePhpToCentavos('₱1,025.50'), 102550);
+  assert.equal(parsePhpToCentavos('192'), 19200);
+  assert.equal(parsePhpToCentavos(192.47), 19247);
+  assert.equal(parsePhpToCentavos('0'), null);
+  assert.equal(parsePhpToCentavos('-10'), null);
+  assert.equal(parsePhpToCentavos('abc'), null);
+  assert.equal(formatTransferDateTime('2026-12-24T17:12'), 'Dec 24, 2026 · 5:12 PM');
+  assert.equal(formatTransferDateTime('2026-12-24T00:05'), 'Dec 24, 2026 · 12:05 AM');
+  assert.match(nowLocalDateTimeInput(new Date(2026, 11, 24, 9, 7)), /^2026-12-24T09:07$/);
+});
+
+test('text-only receipt validation rejects bad plan, channel, sender name, reference number, amount sent, or date/time before touching DB', async () => {
+  const valid = {
+    uid: 'u1',
+    email: 'a@b.com',
+    plan: 'month',
+    channel: 'gcash',
+    senderName: 'Juan Dela Cruz',
+    referenceNumber: '1234567890',
+    amountSent: '192.94',
+    transferDateTime: '2026-12-24T17:12',
+  };
+  await assert.rejects(submitManualQrOrder({ ...valid, plan: 'invalid' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, channel: 'maya' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, senderName: 'J' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, referenceNumber: '123' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, amountSent: '' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, amountSent: '0' }), ValidationError);
+  await assert.rejects(submitManualQrOrder({ ...valid, transferDateTime: '' }), ValidationError);
 });
 
 test('robots.txt keeps search engines and AI crawlers out of /admin', () => {

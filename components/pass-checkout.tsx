@@ -11,6 +11,8 @@ import {
   basePhpCentavosFor,
   centavoTagFromSeed,
   formatPhpCentavos,
+  formatTransferDateTime,
+  nowLocalDateTimeInput,
   QR_CHANNEL_MAP,
   QR_CHANNELS,
   type ManualQrChannel,
@@ -182,7 +184,8 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
   const [qrChannel, setQrChannel] = useState<ManualQrChannel>("gcash");
   const [senderName, setSenderName] = useState("");
   const [referenceNumber, setReferenceNumber] = useState("");
-  const [senderLast4, setSenderLast4] = useState("");
+  const [amountSent, setAmountSent] = useState("");
+  const [transferDateTime, setTransferDateTime] = useState(() => nowLocalDateTimeInput());
   const [copiedAmount, setCopiedAmount] = useState(false);
   const [qrOrders, setQrOrders] = useState<ManualQrOrder[]>([]);
   const [qrChecking, setQrChecking] = useState(false);
@@ -246,7 +249,13 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
     return base + tag;
   }, [plan, phpDisplayPrice, user?.uid, qrSalt]);
   const manualQrAmountDisplay = formatPhpCentavos(manualQrCentavos);
+  const manualQrPlainAmount = (manualQrCentavos / 100).toFixed(2);
   const activeQr = QR_CHANNEL_MAP[qrChannel];
+
+  // Keep the Amount Sent input cleanly synced whenever the selected plan changes.
+  useEffect(() => {
+    setAmountSent(manualQrPlainAmount);
+  }, [manualQrPlainAmount]);
 
   const loadMyQrOrders = useCallback(async (checkUnlock = false) => {
     if (!user) return;
@@ -298,7 +307,8 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
           channel: qrChannel,
           senderName: senderName.trim(),
           referenceNumber: referenceNumber.trim(),
-          senderLast4: senderLast4.trim(),
+          amountSent: amountSent.trim(),
+          transferDateTime: transferDateTime.trim(),
           expectedCentavos: manualQrCentavos,
         }),
       });
@@ -306,7 +316,7 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
       if (!res.ok || !data.order) throw new Error(data.error || "Could not submit your receipt.");
       setQrOrders(prev => [data.order!, ...prev.filter(o => o.orderId !== data.order!.orderId)]);
       setReferenceNumber("");
-      setSenderLast4("");
+      setTransferDateTime(nowLocalDateTimeInput());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit receipt.");
     } finally {
@@ -469,7 +479,10 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
                   </div>
                 </div>
                 <div className="manual-qr-pending-meta">
-                  <span>Amount: <strong>{latestPendingQr.amountDisplay}</strong></span>
+                  <span>Amount sent: <strong>{latestPendingQr.amountSentDisplay || latestPendingQr.amountDisplay}</strong></span>
+                  {latestPendingQr.transferDateTime && (
+                    <span>Date &amp; time: <strong>{formatTransferDateTime(latestPendingQr.transferDateTime)}</strong></span>
+                  )}
                   <span>Ref: <code>{latestPendingQr.referenceNumber}</code></span>
                   <span>Pass: <strong>{PLANS[latestPendingQr.plan].label}</strong></span>
                 </div>
@@ -546,7 +559,7 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
                 <form className="manual-qr-form" onSubmit={submitManualQrReceipt}>
                   <p className="manual-qr-form-title">After paying, enter your receipt details (no screenshot needed):</p>
                   <label className="manual-qr-field">
-                    <span>Sender name (shown on your GCash / bank app) *</span>
+                    <span>Sender name (shown on your GCash / GoTyme / MariBank app) *</span>
                     <input
                       type="text"
                       required
@@ -560,31 +573,41 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
                   </label>
                   <div className="manual-qr-row-2">
                     <label className="manual-qr-field">
-                      <span>Receipt Reference No. *</span>
+                      <span>Amount sent (₱) *</span>
                       <input
                         type="text"
+                        inputMode="decimal"
                         required
-                        minLength={6}
-                        maxLength={40}
-                        value={referenceNumber}
-                        onChange={e => setReferenceNumber(e.target.value)}
-                        placeholder="e.g. 9018472615293"
+                        value={amountSent}
+                        onChange={e => setAmountSent(e.target.value.replace(/[^0-9.]/g, ""))}
+                        placeholder={manualQrPlainAmount}
                         disabled={qrSubmitting}
                       />
                     </label>
                     <label className="manual-qr-field">
-                      <span>Last 4 digits (optional)</span>
+                      <span>Date &amp; time on receipt *</span>
                       <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={senderLast4}
-                        onChange={e => setSenderLast4(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
-                        placeholder="e.g. 4821"
+                        type="datetime-local"
+                        required
+                        value={transferDateTime}
+                        onChange={e => setTransferDateTime(e.target.value)}
                         disabled={qrSubmitting}
                       />
                     </label>
                   </div>
+                  <label className="manual-qr-field">
+                    <span>Receipt Reference No. *</span>
+                    <input
+                      type="text"
+                      required
+                      minLength={6}
+                      maxLength={40}
+                      value={referenceNumber}
+                      onChange={e => setReferenceNumber(e.target.value)}
+                      placeholder="e.g. 9018472615293"
+                      disabled={qrSubmitting}
+                    />
+                  </label>
                   <button
                     type="submit"
                     className="primary-button payment-external-btn"

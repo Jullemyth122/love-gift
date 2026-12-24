@@ -9,8 +9,10 @@ import { isPlanId, PLANS, type AccountStatus, type PlanId } from "../plans.ts";
 import {
   ADMIN_EMAIL,
   formatPhpCentavos,
+  formatTransferDateTime,
   isManualQrChannel,
   normalizeReferenceNumber,
+  parsePhpToCentavos,
   QR_CHANNEL_MAP,
   type ManualQrChannel,
   type ManualQrOrder,
@@ -108,7 +110,8 @@ export interface SubmitManualQrInput {
   channel: unknown;
   senderName: unknown;
   referenceNumber: unknown;
-  senderLast4?: unknown;
+  amountSent: unknown;
+  transferDateTime: unknown;
   expectedCentavos?: unknown;
 }
 
@@ -131,7 +134,16 @@ export async function submitManualQrOrder(input: SubmitManualQrInput): Promise<M
     throw new ValidationError("Please enter a valid receipt reference number (at least 6 letters/digits).");
   }
 
-  const senderLast4 = String(input.senderLast4 || "").replace(/[^0-9]/g, "").slice(-4);
+  const amountSentCentavos = parsePhpToCentavos(input.amountSent);
+  if (!amountSentCentavos || amountSentCentavos < 100 || amountSentCentavos > 10_000_000) {
+    throw new ValidationError("Please enter the exact peso amount you sent (e.g. 192.94).");
+  }
+
+  const transferDateTime = String(input.transferDateTime || "").trim().slice(0, 40);
+  if (transferDateTime.length < 8) {
+    throw new ValidationError("Please enter the date and time shown on your payment receipt.");
+  }
+
   const plan: PlanId = input.plan;
   const channel: ManualQrChannel = input.channel;
 
@@ -162,10 +174,12 @@ export async function submitManualQrOrder(input: SubmitManualQrInput): Promise<M
     channel,
     expectedCentavos,
     amountDisplay: formatPhpCentavos(expectedCentavos),
+    amountSentCentavos,
+    amountSentDisplay: formatPhpCentavos(amountSentCentavos),
+    transferDateTime,
     senderName,
     referenceNumber: rawRef,
     normalizedRef,
-    ...(senderLast4 ? { senderLast4 } : {}),
     status: "pending_verification",
     createdAt: now,
   };
@@ -182,17 +196,21 @@ export async function submitManualQrOrder(input: SubmitManualQrInput): Promise<M
   // Instant admin email alert to mythicalxenon12@gmail.com with 1-click link to /admin!
   const ch = QR_CHANNEL_MAP[channel];
   const adminLink = `${SITE_URL}/admin`;
+  const sentDisplay = order.amountSentDisplay || order.amountDisplay;
+  const exactMatch = order.amountSentCentavos === order.expectedCentavos;
+  const prettyWhen = formatTransferDateTime(order.transferDateTime) || order.transferDateTime || "";
   await sendNotificationMail(
     adminEmail(),
-    `💳 New QR Receipt: ${order.amountDisplay} (${ch.shortLabel}) · Ref ${order.referenceNumber}`,
+    `💳 New QR Receipt: ${sentDisplay} (${ch.shortLabel}) · Ref ${order.referenceNumber}`,
     [
       `New Direct QR payment submitted on ${SITE_NAME}:`,
       "",
       `Order ID: ${order.orderId}`,
-      `Amount to match: ${order.amountDisplay}`,
+      `Amount Sent: ${sentDisplay}${exactMatch ? " (Exact match)" : ` (Expected ${order.amountDisplay})`}`,
+      `Date & Time on Receipt: ${prettyWhen}`,
       `Channel: ${ch.label}`,
       `Pass: ${PLANS[plan].label}`,
-      `Sender Name: ${order.senderName}${order.senderLast4 ? ` (•••${order.senderLast4})` : ""}`,
+      `Sender Name: ${order.senderName}`,
       `Reference No.: ${order.referenceNumber}`,
       `Buyer Account: ${order.buyerEmail || order.uid}`,
       "",
@@ -201,11 +219,13 @@ export async function submitManualQrOrder(input: SubmitManualQrInput): Promise<M
     `<!doctype html><html><body style="margin:0;padding:24px;background:#f3f6fb;font-family:Arial,sans-serif;color:#0e1a2e">
 <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:26px;border:1px solid #dfe7f3">
 <p style="margin:0 0 6px;font-size:12px;color:#5a6b86;text-transform:uppercase;letter-spacing:0.8px">${escapeHtml(SITE_NAME)} · Direct QR Verification</p>
-<h1 style="margin:0 0 14px;font-size:22px;color:#132a52">${escapeHtml(order.amountDisplay)} via ${escapeHtml(ch.label)}</h1>
+<h1 style="margin:0 0 14px;font-size:22px;color:#132a52">${escapeHtml(sentDisplay)} via ${escapeHtml(ch.label)}</h1>
 <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px">
 <tr><td style="padding:6px 0;color:#637189">Order ID</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(order.orderId)}</td></tr>
+<tr><td style="padding:6px 0;color:#637189">Amount Sent</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(sentDisplay)} ${exactMatch ? "✅ Exact match" : `⚠️ Expected ${escapeHtml(order.amountDisplay)}`}</td></tr>
+<tr><td style="padding:6px 0;color:#637189">Date &amp; Time</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(prettyWhen)}</td></tr>
 <tr><td style="padding:6px 0;color:#637189">Pass</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(PLANS[plan].label)}</td></tr>
-<tr><td style="padding:6px 0;color:#637189">Sender Name</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(order.senderName)}${order.senderLast4 ? ` (•••${escapeHtml(order.senderLast4)})` : ""}</td></tr>
+<tr><td style="padding:6px 0;color:#637189">Sender Name</td><td style="padding:6px 0;font-weight:bold;text-align:right">${escapeHtml(order.senderName)}</td></tr>
 <tr><td style="padding:6px 0;color:#637189">Reference No.</td><td style="padding:6px 0;font-weight:bold;font-family:monospace;text-align:right">${escapeHtml(order.referenceNumber)}</td></tr>
 <tr><td style="padding:6px 0;color:#637189">Buyer Email</td><td style="padding:6px 0;text-align:right">${escapeHtml(order.buyerEmail || order.uid)}</td></tr>
 </table>

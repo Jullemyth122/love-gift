@@ -3085,6 +3085,8 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
 }
 .admin-pill-channel { background: #e8f1ff; color: var(--aegean); }
 .admin-pill-plan { background: #f3effc; color: #5b21b6; }
+.admin-pill-match { background: #dcfce7; color: #166534; }
+.admin-pill-mismatch { background: #fef3c7; color: #92400e; }
 .admin-status-badge {
   padding: 4px 10px;
   border-radius: 999px;

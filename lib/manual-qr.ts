@@ -65,10 +65,14 @@ export interface ManualQrOrder {
   channel: ManualQrChannel;
   expectedCentavos: number;
   amountDisplay: string;
+  /** Exact amount the buyer reported sending on their GCash / GoTyme / MariBank receipt. */
+  amountSentCentavos?: number;
+  amountSentDisplay?: string;
+  /** Date & time shown on the buyer's bank/e-wallet receipt (YYYY-MM-DDTHH:mm or readable local timestamp). */
+  transferDateTime?: string;
   senderName: string;
   referenceNumber: string;
   normalizedRef: string;
-  senderLast4?: string;
   status: ManualQrStatus;
   createdAt: number;
   reviewedAt?: number;
@@ -107,4 +111,38 @@ export function basePhpCentavosFor(plan: PlanId, displayedPhpPrice?: string | nu
 export function formatPhpCentavos(centavos: number): string {
   const pesos = centavos / 100;
   return `₱${pesos.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Parses a buyer-entered peso amount (e.g. "₱192.94", "192.94", "1,025.50") into integer centavos. */
+export function parsePhpToCentavos(input: unknown): number | null {
+  if (typeof input === "number") {
+    if (!Number.isFinite(input) || input <= 0) return null;
+    return Math.round(input * 100);
+  }
+  const cleaned = String(input ?? "").replace(/[₱,\s]/g, "").trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const val = Number(cleaned);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  return Math.round(val * 100);
+}
+
+/** Formats a receipt `datetime-local` value (e.g. "2026-12-24T17:12") into readable PH date & time ("Dec 24, 2026 · 5:12 PM"). */
+export function formatTransferDateTime(raw?: string | null): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!m) return s;
+  const [, yr, mo, dy, hh, mm] = m;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthName = months[Number(mo) - 1] || mo;
+  const h24 = Number(hh);
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${monthName} ${Number(dy)}, ${yr} · ${h12}:${mm} ${suffix}`;
+}
+
+/** Returns current local date/time formatted for `<input type="datetime-local">` ("YYYY-MM-DDTHH:mm"). */
+export function nowLocalDateTimeInput(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

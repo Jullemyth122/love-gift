@@ -60,7 +60,8 @@ export async function POST(request: Request) {
       channel?: string;
       senderName?: string;
       referenceNumber?: string;
-      senderLast4?: string;
+      amountSent?: string | number;
+      transferDateTime?: string;
       expectedCentavos?: number;
       orderId?: string;
       note?: string;
@@ -89,7 +90,8 @@ export async function POST(request: Request) {
       channel: body.channel,
       senderName: body.senderName,
       referenceNumber: body.referenceNumber,
-      senderLast4: body.senderLast4,
+      amountSent: body.amountSent,
+      transferDateTime: body.transferDateTime,
       expectedCentavos: body.expectedCentavos,
     });
     return json({ order }, 201);
