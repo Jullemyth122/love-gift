@@ -965,14 +965,23 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   top: 16px;
   left: 16px;
   right: 16px;
-  z-index: 5;
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
 }
-.reveal-top-bar > button { pointer-events: auto; }
+.reveal-top-left,
+.reveal-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  pointer-events: none;
+}
+.reveal-top-right { flex-shrink: 0; }
+.reveal-top-bar button { pointer-events: auto; white-space: nowrap; }
 .reveal-expand-btn,
 .reveal-note-toggle-btn,
 .reveal-eye-btn {
@@ -1016,9 +1025,11 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .reveal.is-clean-view .reveal-letter,
 .reveal.is-clean-view .reveal-scene-bar,
 .reveal.is-clean-view .scene-controls,
-.reveal.is-clean-view .reveal-top-bar > :not(.reveal-eye-btn) {
+.reveal.is-clean-view .reveal-top-left,
+.reveal.is-clean-view .reveal-top-right > :not(.reveal-eye-btn) {
   display: none !important;
 }
+.reveal.is-clean-view .reveal-top-bar { justify-content: flex-end; }
 .reveal.is-clean-view .reveal-scene-frame {
   border-radius: 26px;
 }
@@ -1120,9 +1131,12 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   box-shadow: none;
 }
 .reveal.is-stage-expanded .reveal-top-bar {
-  top: 20px;
-  left: 20px;
-  right: 72px;
+  top: 18px;
+  left: 18px;
+  right: 18px;
+}
+.gift-dialog .reveal.is-stage-expanded .reveal-top-bar {
+  right: 68px;
 }
 .reveal.is-stage-expanded .reveal-scene {
   height: 100dvh;
@@ -1130,16 +1144,25 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 }
 .reveal.is-stage-expanded .reveal-scene-bar {
   position: absolute;
-  top: 20px;
+  top: 66px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
+  max-width: min(760px, calc(100vw - 40px));
   border: 1px solid rgba(255, 255, 255, .82);
   border-radius: 999px;
-  padding: 8px 18px;
-  background: rgba(255, 255, 255, .76);
-  box-shadow: 0 10px 28px -12px rgba(19, 42, 82, .3);
-  gap: 16px;
+  padding: 7px 16px;
+  background: rgba(255, 255, 255, .74);
+  box-shadow: 0 10px 28px -12px rgba(19, 42, 82, .28);
+  gap: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.reveal.is-stage-expanded .reveal-scene-badge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
 }
 /* The note reads in a see-through panel on the right, so the flowers stay in view; the scene shifts left to make room. */
 .reveal.is-stage-expanded { --note-panel: min(460px, 38vw); }
@@ -1732,7 +1755,11 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   .reveal-letter { padding: 22px 18px 18px; }
   .reveal-letter h2 { font-size: 36px; }
   .revealed-message { font-size: 21px; }
-  .reveal.is-stage-expanded .reveal-top-bar { top: 14px; left: 14px; right: 58px; }
+  .reveal.is-stage-expanded .reveal-top-bar { top: 12px; left: 12px; right: 12px; gap: 6px; }
+  .gift-dialog .reveal.is-stage-expanded .reveal-top-bar { right: 56px; }
+  .reveal.is-stage-expanded .reveal-top-left,
+  .reveal.is-stage-expanded .reveal-top-right { gap: 6px; }
+  .reveal.is-stage-expanded .reveal-note-toggle-btn { padding: 8px 11px; font-size: 11.5px; }
   .reveal.is-stage-expanded .reveal-expand-btn kbd { display: none; }
   /* No room beside the flowers on a phone: the note sits in the lower half and the scene rises to stay above it. */
   .reveal.is-stage-expanded:not(.is-note-minimized) .reveal-scene {

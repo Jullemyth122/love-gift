@@ -510,7 +510,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   const targetPixelRatio = (w: number, h: number) => {
     const baseCap = Math.min(window.devicePixelRatio, gpuProfile.maxDpr);
     const budgetDpr = w > 0 && h > 0 ? Math.sqrt(MAX_PIXELS / (w * h)) : baseCap;
-    return Math.max(0.75, Math.min(baseCap, budgetDpr) * resScale);
+    // Never drop below 1.0 DPR so 3D photos and scene details remain sharp on mobile screens.
+    return Math.max(1.0, Math.min(baseCap, budgetDpr) * resScale);
   };
   let pixelRatio = Math.min(window.devicePixelRatio, gpuProfile.maxDpr);
   const stageDistance = hero ? 1.28 : reveal ? 0.9 : 1, stageElevation = hero ? 1.25 : 1;
@@ -2188,6 +2189,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       holder.scale.setScalar(1);
       current?.blooms.forEach(b => { if (typeof b.userData.scale === "number") b.scale.setScalar(b.userData.scale); });
       pivot.updateMatrixWorld(true);
+      const isHolidayTree = latest.setting === "holidaytree";
       try {
         if (latest.heartStems && layout === "tucked") {
           collage = createCollage(collageInput.photos, layout, {
@@ -2197,14 +2199,22 @@ export function createGiftWorld(host: HTMLElement, options: {
         } else {
           collage = createCollage(collageInput.photos, layout, {
             seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
-            around: {
-              top: measuredTop > 0.2 ? measuredTop : 2.2,
-              left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
-              right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
-              front: latest.heartStems ? -0.42 : flowerFront,
-              wide,
-            },
-            ground: current && layout === "tucked" && !wide && !latest.heartStems
+            around: isHolidayTree
+              ? {
+                  top: measuredTop > 0.2 ? measuredTop : 3.2,
+                  left: -1.35,
+                  right: 1.35,
+                  front: 0.95,
+                  wide: false,
+                }
+              : {
+                  top: measuredTop > 0.2 ? measuredTop : 2.2,
+                  left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
+                  right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
+                  front: latest.heartStems ? -0.42 : flowerFront,
+                  wide,
+                },
+            ground: current && layout === "tucked" && !wide && !isHolidayTree && !latest.heartStems
               ? groundProbe([current.group, companions, floorGroup, ...(pedestal.visible ? [pedestal] : [])], probe, isGround)
               : undefined,
           });
@@ -2350,26 +2360,60 @@ export function createGiftWorld(host: HTMLElement, options: {
       });
       return;
     }
-    // Wide outdoor scenes (meadows, multi-dandelion fields, ponds, waterfalls): place the grouped collage cleanly
-    // IN FRONT of the wide blooms, proportioned to the flowers so blooms stay the star and photos stay sharp!
-    if (isWideScene()) {
-      const tall = Math.min(Math.max(measuredTop * 0.88, 1.45), 2.1);
-      const size = Math.min((tall * (narrow ? 0.76 : 0.82)) / collage.height, (narrow ? 1.9 : 2.55) / collage.width);
-      const turn = narrow ? 0.04 : 0.12;
+    // Christmas Tree / Snowy Village / Diorama scenes: stand the collage cleanly BESIDE the tree on the snowy plaza,
+    // scaled proportionally to photo count & tree height so BOTH the tree (with Santa/presents) and every photo shine!
+    const isTreeOrDiorama = latest.setting === "holidaytree" || latest.setting === "diorama" || latest.setting === "christmas";
+    if (isTreeOrDiorama) {
+      const photoCount = collageInput?.photos.length ?? 4;
+      const countHeightRatio = photoCount <= 2 ? 0.56 : photoCount <= 4 ? 0.66 : 0.74;
+      const treeH = Math.max(measuredTop, 2.8);
+      const tall = Math.min(treeH * (narrow ? countHeightRatio * 0.84 : countHeightRatio), narrow ? 2.05 : 2.65);
+      const maxW = narrow ? 1.85 : photoCount <= 2 ? 1.75 : 2.55;
+      const size = Math.min(tall / collage.height, maxW / collage.width);
+      const turn = narrow ? 0.18 : 0.24;
       collageGroup.scale.setScalar(size);
       const h = collage.height * size;
       const halfW = (collage.width * size) / 2;
-      const z = Math.max(0.55, Math.min(flowerFront * 0.45 + 0.38, 1.28));
-      const x = narrow ? 0 : -Math.min(0.88, Math.max(0.32, (flowerRight - flowerLeft) * 0.13));
+      // Clear the tree's lower boughs & gift boxes completely on desktop AND mobile (never dumped at x = 0 over the tree!).
+      const treeClear = latest.setting === "holidaytree" ? (narrow ? 1.12 : 1.38) : (narrow ? 0.95 : 1.2);
+      const x = -(treeClear + halfW * (narrow ? 0.86 : 0.96) + (narrow ? 0.12 : 0.28));
+      const z = narrow ? 0.48 : 0.42;
+      Object.assign(collageAt, { x, z, turn });
+      placeCollage();
+      const minX = Math.min(flowerLeft * 0.85, x - halfW - 0.18);
+      const maxX = Math.max(flowerRight * 0.85, treeClear + 0.35);
+      Object.assign(viewTarget, {
+        shift: (maxX + minX) * 0.42,
+        minX, maxX,
+        front: Math.max(flowerFront, z + collageDepth * size + 0.35),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.06 : 0.96)),
+        top: Math.max(measuredTop, h),
+        above: Math.max(current.view.above, h * 0.48),
+      });
+      return;
+    }
+    // Wide outdoor scenes (meadows, multi-dandelion fields, ponds, waterfalls): place the grouped collage cleanly
+    // beside/in front of the wide blooms, proportioned to photo count & flower height so blooms stay the star!
+    if (isWideScene()) {
+      const photoCount = collageInput?.photos.length ?? 4;
+      const countScale = photoCount <= 2 ? 0.72 : photoCount <= 4 ? 0.82 : 0.90;
+      const tall = Math.min(Math.max(measuredTop * 0.88, 1.45), 2.1) * countScale;
+      const size = Math.min((tall * (narrow ? 0.82 : 0.9)) / collage.height, (narrow ? 1.75 : 2.45) / collage.width);
+      const turn = narrow ? 0.12 : 0.18;
+      collageGroup.scale.setScalar(size);
+      const h = collage.height * size;
+      const halfW = (collage.width * size) / 2;
+      const z = Math.max(0.5, Math.min(flowerFront * 0.42 + 0.36, 1.15));
+      const x = -(Math.min(1.25, Math.max(0.65, (flowerRight - flowerLeft) * 0.22)) + halfW * 0.42);
       Object.assign(collageAt, { x, z, turn });
       placeCollage();
       const minX = Math.min(flowerLeft * 0.88, x - halfW - 0.15);
       const maxX = Math.max(flowerRight * 0.88, x + halfW + 0.15);
       Object.assign(viewTarget, {
-        shift: (maxX + minX) * 0.22,
+        shift: (maxX + minX) * 0.32,
         minX, maxX,
         front: Math.max(flowerFront, z + collageDepth * size + 0.35),
-        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * 0.94),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * 0.96),
         top: Math.max(measuredTop, h),
         above: Math.max(current.view.above, h * 0.48),
       });

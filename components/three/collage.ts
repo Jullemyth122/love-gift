@@ -98,8 +98,8 @@ function hexWithAlpha(hex: string, alpha: number) {
  */
 function makeCardPaperTexture(theme: Required<CollageTheme>, variant: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 612;
+  canvas.width = 768;
+  canvas.height = 918;
   const g = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
   const r = random(101 + variant * 17);
@@ -202,7 +202,9 @@ function makeCardPaperTexture(theme: Required<CollageTheme>, variant: number) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -251,7 +253,9 @@ function makeCardBackTexture(theme: Required<CollageTheme>) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -314,7 +318,9 @@ function makeWashiTapeTexture(styleIdx: number, accentHex: string) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -411,7 +417,9 @@ function makeLinenBoardTexture(accentHex: string) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 16;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -571,7 +579,12 @@ export function createCollage(
         loader.load(url, texture => {
           if (!alive) { texture.dispose(); return; }
           keep(texture);
-          texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 16;
+          texture.generateMipmaps = true;
+          texture.minFilter = THREE.LinearMipmapLinearFilter;
+          texture.magFilter = THREE.LinearFilter;
+          texture.needsUpdate = true;
           const image = texture.image as { width: number; height: number };
           show(texture, image.width / Math.max(1, image.height));
         }, undefined, failed);
@@ -701,11 +714,12 @@ export function createCollage(
     };
   } else if (layout === "lights") {
     // Curved Botanical Brass Arch with warm glowing fairy lights, eucalyptus leaf sprigs & brushed-brass gallery clips.
-    const perRow = Math.min(n, n <= 4 ? 2 : 4);
-    const cs = n <= 3 ? 1.5 : n <= 6 ? 1.25 : 1;
-    const rows = Math.ceil(n / perRow), slot = 0.78 * cs, rowH = 1.04 * cs;
-    const span = perRow * slot + 0.56;
-    const archH = rows * rowH + 0.62;
+    // Adaptive columns & card scale based on photo count so zero prints ever collide or feel cramped.
+    const perRow = n <= 3 ? n : n <= 6 ? 3 : n <= 8 ? 4 : Math.min(5, Math.ceil(n / 3));
+    const cs = n === 1 ? 1.38 : n === 2 ? 1.18 : n === 3 ? 1.04 : n <= 6 ? 0.92 : n <= 10 ? 0.80 : 0.70;
+    const rows = Math.ceil(n / perRow), slot = CARD_W * cs * 1.24, rowH = CARD_H * cs * 1.28;
+    const span = Math.max(1.35, perRow * slot + 0.44);
+    const archH = rows * rowH + 0.56;
     width = span + 0.34;
     height = archH + 0.2;
     const sag = 0.13;
@@ -822,40 +836,70 @@ export function createCollage(
     move = (c, i, a, time) => {
       c.group.position.copy(c.pos).add(new THREE.Vector3(0, (1 - smoother(a)) * 0.5, 0));
       c.group.rotation.set(c.rot.x, Math.sin(time * 0.6 + i) * 0.05 * a, c.rot.z + Math.sin(time * 0.9 + i * 1.7) * 0.04 * a + (1 - a) * 0.35);
-      c.group.scale.setScalar(Math.max(0.0001, c.scale * easeOutBack(a)));
+      const v = Math.max(0.0001, c.scale * easeOutBack(a));
+      c.group.scale.set(v, v, 1);
     };
   } else if (layout === "heart") {
     // Champagne-Gold Filigree Floral Heart Wreath with sculpted miniature rosebuds, satin crown bow & wax-seal keepsakes.
-    const scale = n <= 3 ? 1.55 : n <= 6 ? 1.32 : n <= 10 ? 1.08 : n <= 16 ? 0.94 : 0.82, spacing = CARD_W * scale * 0.78;
+    // Adaptive scale & generous non-overlapping spacing for every photo count (1..24) so faces are never covered!
+    const scale =
+      n === 1 ? 1.44
+      : n === 2 ? 1.12
+      : n === 3 ? 1.00
+      : n === 4 ? 0.94
+      : n <= 6 ? 0.86
+      : n <= 9 ? 0.76
+      : n <= 14 ? 0.66
+      : 0.56;
+    const cardDiag = Math.hypot(CARD_W, CARD_H) * scale;
+    const spacing = cardDiag * (n <= 6 ? 1.0 : 1.04);
     const samples = Array.from({ length: 401 }, (_, k) => heartPoint((k / 400) * Math.PI * 2));
     const lengths = [0];
     for (let k = 1; k < samples.length; k++) lengths.push(lengths[k - 1] + samples[k].distanceTo(samples[k - 1]));
     const perimeter = lengths.at(-1)!;
-    const size = Math.max(0.48 + 0.4 * scale, (n * spacing) / perimeter);
+    const size =
+      n === 1 ? 0.92 * scale
+      : n === 2 ? 1.18 * scale
+      : n === 3 ? 1.26 * scale
+      : Math.max(0.76 + 0.44 * scale, (n * spacing) / perimeter);
     const at = (d: number) => {
-      const k = Math.max(1, lengths.findIndex(l => l >= d));
-      const f = (d - lengths[k - 1]) / Math.max(1e-6, lengths[k] - lengths[k - 1]);
+      const wrapped = ((d % perimeter) + perimeter) % perimeter;
+      const k = Math.max(1, lengths.findIndex(l => l >= wrapped));
+      const f = (wrapped - lengths[k - 1]) / Math.max(1e-6, lengths[k] - lengths[k - 1]);
       return samples[k - 1].clone().lerp(samples[k], f);
     };
-    const lift = 0.16 + CARD_H * scale / 2 + 1.0625 * size;
-    width = 2 * size + CARD_W * scale + 0.25;
-    height = lift + 0.85 * size + CARD_H * scale / 2 + 0.12;
-    const center = new THREE.Vector3(0, lift - 0.15 * size, -0.26);
+    const lift = 0.18 + CARD_H * scale / 2 + 1.0625 * size;
+    width = 2 * size + CARD_W * scale + 0.28;
+    height = lift + 0.86 * size + CARD_H * scale / 2 + 0.16;
+    const center = new THREE.Vector3(0, lift - 0.12 * size, -0.16);
 
     const waxTex = keep(makeWaxSealTexture(theme.accent));
     const waxMat = keep(new THREE.MeshBasicMaterial({ map: waxTex, transparent: true, depthWrite: false }));
-    const waxGeo = keep(new THREE.PlaneGeometry(0.11, 0.11));
+    const waxGeo = keep(new THREE.PlaneGeometry(0.095, 0.095));
 
     for (let i = 0; i < n; i++) {
-      const p = at(((i + 0.5) / n) * perimeter);
       const c = card(photos[i], i, "center");
-      // A single photo nests dead-center inside the filigree heart wreath instead of dangling at the bottom tip!
       if (n === 1) {
-        c.pos.set(0, lift - 0.08 * size, 0.02);
+        c.pos.set(0, lift - 0.06 * size, 0.02);
         c.rot.set(0, 0, 0);
+      } else if (n === 2) {
+        const side = i === 0 ? -1 : 1;
+        c.pos.set(side * (CARD_W * scale * 0.58), lift + 0.04 * size, 0.02 + i * 0.01);
+        c.rot.set(0, 0, -side * 0.06);
+      } else if (n === 3) {
+        const pts3: [number, number, number][] = [
+          [-CARD_W * scale * 0.62, lift + 0.26 * size, 0.07],
+          [CARD_W * scale * 0.62, lift + 0.26 * size, -0.07],
+          [0, lift - 0.44 * size, 0],
+        ];
+        const [px, py, tilt] = pts3[i];
+        c.pos.set(px, py, 0.02 + (i % 2) * 0.012);
+        c.rot.set(0, 0, tilt);
       } else {
-        c.pos.set(p.x * size, lift + p.y * size, 0);
-        c.rot.set(0, 0, (rnd() - 0.5) * 0.22);
+        // Symmetric sampling around the heart outline starting at the upper-right lobe so left & right mirror cleanly!
+        const p = at(((i + 0.5) / n) * perimeter);
+        c.pos.set(p.x * size, lift + p.y * size, 0.02 + (i % 2) * 0.018);
+        c.rot.set(0, 0, THREE.MathUtils.clamp(-p.x * 0.09, -0.09, 0.09));
       }
       c.scale = scale;
       c.delay = 0.22 + i * 0.065;
@@ -866,16 +910,23 @@ export function createCollage(
       c.group.add(seal);
       cards.push(c);
     }
-    const reachOf = Math.hypot(CARD_W, CARD_H) * scale;
+    // Guarantee zero 3D intersection even for odd photo counts near the heart cleft.
+    const reachOf = Math.hypot(CARD_W, CARD_H) * scale * 1.06;
     cards.forEach((c, i) => {
-      const taken = new Set(cards.slice(0, i).filter(o => Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < reachOf).map(o => Math.round(o.pos.z / 0.015)));
-      let layer = 0; while (taken.has(layer)) layer++;
-      c.pos.z = layer * 0.015;
+      const taken = new Set(
+        cards
+          .slice(0, i)
+          .filter(o => Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < reachOf)
+          .map(o => Math.round((o.pos.z - 0.02) / 0.025)),
+      );
+      let layer = 0;
+      while (taken.has(layer)) layer++;
+      c.pos.z = 0.02 + layer * 0.025;
     });
 
-    // Double-strand champagne-gold filigree heart wreath safely behind the cards (z = -0.28)
+    // Double-strand champagne-gold filigree heart wreath clearly visible right behind the cards (z = -0.09)
     const wreath = new THREE.Group();
-    wreath.position.set(0, lift, -0.28);
+    wreath.position.set(0, lift, -0.09);
     object.add(wreath);
     const makeHeartLoop = (mul: number, zOff: number, radius: number) => {
       const pts = Array.from({ length: 84 }, (_, k) => {
@@ -884,7 +935,7 @@ export function createCollage(
       });
       return new THREE.Mesh(keep(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 120, radius, 8, true)), brass);
     };
-    wreath.add(makeHeartLoop(1.06, 0, 0.020), makeHeartLoop(0.92, -0.02, 0.012));
+    wreath.add(makeHeartLoop(1.08, 0, 0.022), makeHeartLoop(0.94, -0.02, 0.013));
 
     // Miniature sculpted rosebuds, gold pearls & eucalyptus leaves tucked around the filigree wreath (InstancedMesh)
     const budCount = 18;
@@ -926,9 +977,9 @@ export function createCollage(
     buds.userData.noAO = wLeaves.userData.noAO = pearls.userData.noAO = true;
     wreath.add(buds, wLeaves, pearls);
 
-    // Sculpted satin bow crowning the top dip of the filigree wreath (safely behind at z = -0.24)
-    const crownBow = makeRibbonBow(keep, ribbonMat, 2.3);
-    crownBow.position.set(0, lift + 0.34 * size, -0.24);
+    // Sculpted satin bow crowning the top dip of the filigree wreath (safely aligned with the wreath)
+    const crownBow = makeRibbonBow(keep, ribbonMat, 2.0);
+    crownBow.position.set(0, lift + 0.36 * size, -0.06);
     object.add(crownBow);
 
     // Warm floating micro-sparkles orbiting the wreath
@@ -951,7 +1002,8 @@ export function createCollage(
       const s = smoother(a);
       c.group.position.lerpVectors(center, c.pos, s).setY(THREE.MathUtils.lerp(center.y, c.pos.y, s) + Math.sin(time * 1.0 + i * 0.7) * 0.016 * a);
       c.group.rotation.set(0, (1 - s) * Math.PI * 0.75, c.rot.z * s);
-      c.group.scale.setScalar(a <= 0 ? 0.0001 : c.scale * (0.28 + 0.72 * easeOutBack(a)));
+      const v = a <= 0 ? 0.0001 : c.scale * (0.28 + 0.72 * easeOutBack(a));
+      c.group.scale.set(v, v, 1);
     };
   } else if (layout === "halo" || layout === "tucked") {
     // Around the flowers:
@@ -1000,7 +1052,7 @@ export function createCollage(
           : o.narrow
             ? arch(half * 0.74 + cw * 0.48 + 0.08, Math.max(top - cy, 0.52) + ch * 0.62)
             : arch(half + cw * 0.48 + 0.12, Math.max(top - cy, 0.52) + ch * 0.28)];
-        for (let k = 1; k < 4; k++) rings.push(arch(rings[0].rx + k * ch * 1.18, rings[0].ry + k * ch * 1.18));
+        for (let k = 1; k < 4; k++) rings.push(arch(rings[0].rx + k * ch * 1.32, rings[0].ry + k * ch * 1.32));
         const caps = rings.map(r => Math.max(1, Math.floor(r.length / (Math.max(cw, ch) * 1.14 + 0.06))));
         if (singleArchWanted) {
           if (caps[0] >= n || s <= 0.32) { counts = [n]; break; }
@@ -1176,10 +1228,12 @@ export function createCollage(
     frame = { top: Math.max(top, reach.top), minX: Math.min(-half, reach.minX), maxX: Math.max(half, reach.maxX), front: Math.max(a.front, reach.front) };
   } else {
     // Boutique French Linen & Brushed-Brass Memory Easel with patterned artisanal washi tape & botanical stationery backing.
-    const cols = o.narrow ? Math.max(Math.min(n, 2), Math.ceil(n / 4)) : n <= 2 ? n : n <= 4 ? 2 : Math.ceil(Math.sqrt(n * 1.35)), rows = Math.ceil(n / cols);
-    const sc = n <= 4 ? 1.3 : n <= 9 ? 1.08 : 0.9;
-    const cellW = 0.8 * sc, cellH = 0.955 * sc;
-    const boardW = cols * cellW + 0.42, boardH = rows * cellH + 0.36, ledge = 0.34, lean = -0.12;
+    // Adaptive columns & clean non-overlapping grid spacing scaled to photo count.
+    const cols = o.narrow ? (n <= 2 ? n : n <= 6 ? 2 : 3) : n <= 3 ? n : n <= 4 ? 2 : n <= 6 ? 3 : Math.ceil(Math.sqrt(n * 1.35));
+    const rows = Math.ceil(n / cols);
+    const sc = n === 1 ? 1.34 : n === 2 ? 1.12 : n <= 4 ? 1.00 : n <= 6 ? 0.90 : n <= 9 ? 0.80 : 0.70;
+    const cellW = CARD_W * sc * 1.24, cellH = CARD_H * sc * 1.24;
+    const boardW = cols * cellW + 0.38, boardH = rows * cellH + 0.34, ledge = 0.34, lean = -0.10;
     width = boardW + 0.2; height = ledge + boardH * Math.cos(lean) + 0.14;
     const board = new THREE.Group();
     board.position.set(0, ledge + (boardH / 2) * Math.cos(lean), -0.05 - (boardH / 2) * Math.sin(-lean));
@@ -1227,8 +1281,8 @@ export function createCollage(
       const row = Math.floor(i / cols), col = i % cols, inRow = Math.min(cols, n - row * cols);
       const c = card(photos[i], i, "center");
       object.remove(c.group); board.add(c.group);
-      c.pos.set((col - (inRow - 1) / 2) * cellW + (rnd() - 0.5) * 0.075, ((rows - 1) / 2 - row) * cellH + (rnd() - 0.5) * 0.055, 0.03 + ((row + col) % 2) * 0.02);
-      c.rot.set(0, 0, (rnd() - 0.5) * 0.24);
+      c.pos.set((col - (inRow - 1) / 2) * cellW + (rnd() - 0.5) * 0.03, ((rows - 1) / 2 - row) * cellH + (rnd() - 0.5) * 0.025, 0.03 + ((row + col) % 2) * 0.015);
+      c.rot.set(0, 0, (rnd() - 0.5) * 0.11);
       c.scale = sc; c.delay = 0.18 + i * 0.065;
       const tape = new THREE.Mesh(tapeGeometry, tapeMats[i % tapeMats.length]);
       tape.position.set((rnd() - 0.5) * 0.1, CARD_H / 2 - 0.01, THICK / 2 + LAYER.tape);
@@ -1251,7 +1305,8 @@ export function createCollage(
     move = (c, i, a, time) => {
       c.group.position.copy(c.pos).setZ(c.pos.z + (1 - smoother(a)) * 0.34);
       c.group.rotation.set(0, 0, c.rot.z + (1 - smoother(a)) * 0.45 + Math.sin(time * 0.5 + i) * 0.004);
-      c.group.scale.setScalar(Math.max(0.0001, c.scale * (a <= 0 ? 0 : 1 + (1 - smoother(a)) * 0.25)));
+      const v = Math.max(0.0001, c.scale * (a <= 0 ? 0 : 1 + (1 - smoother(a)) * 0.25));
+      c.group.scale.set(v, v, 1);
       for (const x of c.extra ?? []) x.visible = a > 0.84;
     };
   }

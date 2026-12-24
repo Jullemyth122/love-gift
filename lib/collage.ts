@@ -89,7 +89,8 @@ export const DRIVE_READ_KEY = process.env.NEXT_PUBLIC_GOOGLE_API_KEY || process.
 export function photoUrl(id: string, size: "scene" | "full" = "scene") {
   const sample = sampleId.exec(id);
   if (sample) return `/samples/collage/${sample[1]}-${size === "full" ? "full" : "scene"}.jpg`;
-  return `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w${size === "full" ? 1600 : 640}`;
+  // Request crisp 1024 px scene textures (up from 640 px) so 3D polaroids stay razor-sharp on phones & Retina screens.
+  return `https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w${size === "full" ? 1600 : 1024}`;
 }
 /** A second way to read a Drive photo, if the first ever fails: Drive's own API, with the site's key. */
 export function photoBackup(id: string) {
@@ -100,10 +101,18 @@ export function photoBackup(id: string) {
 export type ShownPhoto = { url: string; full: string; ratio: number; caption: string; backup?: string; fullBackup?: string;
   /** A video clip's own address, and Google Drive's player for it if the browser can't play it straight. */
   video?: string; videoBackup?: string };
-export const shownPhotos = (collage: Collage): ShownPhoto[] => collage.photos.map(p => ({
-  url: photoUrl(p.src), full: photoUrl(p.full ?? p.src, p.full ? "full" : "scene"), ratio: p.ratio ?? 1, caption: p.caption ?? "",
-  ...(photoBackup(p.src) ? { backup: photoBackup(p.src), fullBackup: photoBackup(p.full ?? p.src) } : {}),
-  ...(p.video ? { video: driveMediaUrl(p.video), videoBackup: drivePlayerUrl(p.video) } : {}),
-}));
+export const shownPhotos = (collage: Collage): ShownPhoto[] => collage.photos.map(p => {
+  // Prefer the 1600 px `full` Drive file at w1024 when available so even older sent gifts render sharp HD polaroids!
+  const sceneId = p.full ?? p.src;
+  const fullId = p.full ?? p.src;
+  return {
+    url: photoUrl(sceneId, "scene"),
+    full: photoUrl(fullId, p.full ? "full" : "scene"),
+    ratio: p.ratio ?? 1,
+    caption: p.caption ?? "",
+    ...(photoBackup(p.src) ? { backup: photoBackup(p.src), fullBackup: photoBackup(fullId) } : {}),
+    ...(p.video ? { video: driveMediaUrl(p.video), videoBackup: drivePlayerUrl(p.video) } : {}),
+  };
+});
 export const samplePhotos = (count = SAMPLE_PHOTOS): CollagePhoto[] =>
   Array.from({ length: Math.min(count, SAMPLE_PHOTOS) }, (_, i) => ({ src: `sample-${i + 1}`, full: `sample-${i + 1}`, ratio: [0.56, 1, 1.9, 1.78][i], caption: sampleCaptions[i] }));

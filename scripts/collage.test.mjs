@@ -50,7 +50,7 @@ test("a gift with photos survives its link, and gifts without photos are unchang
 test("photos are read from the site's samples or from Google Drive, nowhere else", () => {
   assert.equal(photoUrl("sample-2"), "/samples/collage/2-scene.jpg");
   assert.equal(photoUrl("sample-2", "full"), "/samples/collage/2-full.jpg");
-  assert.equal(photoUrl(DRIVE_ID), `https://lh3.googleusercontent.com/d/${DRIVE_ID}=w640`, "Google's image host: no key needed");
+  assert.equal(photoUrl(DRIVE_ID), `https://lh3.googleusercontent.com/d/${DRIVE_ID}=w1024`, "Google's image host: no key needed");
   assert.equal(photoUrl(DRIVE_ID, "full"), `https://lh3.googleusercontent.com/d/${DRIVE_ID}=w1600`);
   const shown = shownPhotos({ layout: "heart", photos: [{ src: DRIVE_ID }] });
   assert.equal(shown[0].full, shown[0].url, "without a large copy, the small one opens");

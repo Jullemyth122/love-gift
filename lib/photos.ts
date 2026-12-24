@@ -20,7 +20,7 @@ export type LocalPhoto = {
   saved?: { src: string; full: string; video?: string };
 };
 
-export const SCENE_SIZE = 640;
+export const SCENE_SIZE = 1024;
 export const FULL_SIZE = 1600;
 /** Bigger than any phone photo; anything larger is likely not a photo. */
 const MAX_FILE = 40 * 1024 * 1024;
@@ -66,7 +66,7 @@ export async function preparePhoto(file: File): Promise<LocalPhoto> {
       : `“${file.name}” isn’t a photo this browser can open. Choose a JPG, PNG or WebP.`);
   }
   const w = "naturalWidth" in image ? image.naturalWidth : image.width, h = "naturalHeight" in image ? image.naturalHeight : image.height;
-  const [scene, full] = await Promise.all([shrink(image, SCENE_SIZE, 0.82), shrink(image, FULL_SIZE, 0.86)]);
+  const [scene, full] = await Promise.all([shrink(image, SCENE_SIZE, 0.88), shrink(image, FULL_SIZE, 0.90)]);
   if ("close" in image) image.close();
   return { key: newKey(), scene, full, sceneUrl: URL.createObjectURL(scene), fullUrl: URL.createObjectURL(full), ratio: Math.round((w / h) * 1000) / 1000, caption: "" };
 }
@@ -100,7 +100,7 @@ export async function prepareVideo(file: File): Promise<LocalPhoto> {
     canvas.width = w; canvas.height = h;
     canvas.getContext("2d")!.drawImage(video, 0, 0, w, h);
     const frame = await createImageBitmap(canvas);
-    const [scene, full] = await Promise.all([shrink(frame, SCENE_SIZE, 0.82), shrink(frame, FULL_SIZE, 0.86)]);
+    const [scene, full] = await Promise.all([shrink(frame, SCENE_SIZE, 0.88), shrink(frame, FULL_SIZE, 0.90)]);
     frame.close();
     return { key: newKey(), scene, full, sceneUrl: URL.createObjectURL(scene), fullUrl: URL.createObjectURL(full), ratio: Math.round((w / h) * 1000) / 1000, caption: "", video: file, videoUrl: url };
   } catch (e) {

@@ -151,47 +151,51 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
         <div className="revealed-gift">
           <div className="reveal-scene-frame">
             <div className="reveal-top-bar">
-              <button
-                type="button"
-                className="reveal-expand-btn"
-                onClick={() => {
-                  if (expanded) leaveImmersive(); else enterImmersive();
-                  setExpanded(!expanded);
-                  // On a phone the full-screen view is the flowers': the note waits folded at the bottom, a tap away.
-                  setNoteMinimized(!expanded && window.matchMedia("(max-width: 760px), (orientation: landscape) and (max-height: 560px)").matches);
-                }}
-                aria-label={expanded ? t("Exit fullscreen 3D view") : t("Fullscreen 3D view")}
-              >
-                {expanded ? (
-                  <><Minimize2 size={14} strokeWidth={1.8} /><span>{t("Exit fullscreen 3D")}</span><kbd>{t("Esc")}</kbd></>
-                ) : (
-                  <><Maximize2 size={14} strokeWidth={1.8} /><span>{t("Fullscreen 3D view")}</span></>
-                )}
-              </button>
-              {music.button}
-              {expanded && (
+              <div className="reveal-top-left">
                 <button
                   type="button"
-                  className="reveal-note-toggle-btn"
-                  onClick={() => setNoteMinimized(v => !v)}
+                  className="reveal-expand-btn"
+                  onClick={() => {
+                    if (expanded) leaveImmersive(); else enterImmersive();
+                    setExpanded(!expanded);
+                    // On a phone the full-screen view is the flowers': the note waits folded at the bottom, a tap away.
+                    setNoteMinimized(!expanded && window.matchMedia("(max-width: 760px), (orientation: landscape) and (max-height: 560px)").matches);
+                  }}
+                  aria-label={expanded ? t("Exit fullscreen 3D view") : t("Fullscreen 3D view")}
                 >
-                  {noteMinimized ? (
-                    <><ChevronUp size={14} strokeWidth={1.8} /><span>{t("Show love note")}</span></>
+                  {expanded ? (
+                    <><Minimize2 size={14} strokeWidth={1.8} /><span>{t("Exit fullscreen 3D")}</span><kbd>{t("Esc")}</kbd></>
                   ) : (
-                    <><ChevronDown size={14} strokeWidth={1.8} /><span>{t("Minimize note")}</span></>
+                    <><Maximize2 size={14} strokeWidth={1.8} /><span>{t("Fullscreen 3D view")}</span></>
                   )}
                 </button>
-              )}
-              <button
-                type="button"
-                className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
-                onClick={() => setCleanView(v => !v)}
-                aria-pressed={cleanView}
-                aria-label={cleanView ? t("Show controls") : t("Hide controls")}
-                title={cleanView ? t("Show controls") : t("Hide controls")}
-              >
-                {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
-              </button>
+                {music.button}
+              </div>
+              <div className="reveal-top-right">
+                {expanded && (
+                  <button
+                    type="button"
+                    className="reveal-note-toggle-btn"
+                    onClick={() => setNoteMinimized(v => !v)}
+                  >
+                    {noteMinimized ? (
+                      <><ChevronUp size={14} strokeWidth={1.8} /><span>{t("Show love note")}</span></>
+                    ) : (
+                      <><ChevronDown size={14} strokeWidth={1.8} /><span>{t("Minimize note")}</span></>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
+                  onClick={() => setCleanView(v => !v)}
+                  aria-pressed={cleanView}
+                  aria-label={cleanView ? t("Show controls") : t("Hide controls")}
+                  title={cleanView ? t("Show controls") : t("Hide controls")}
+                >
+                  {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
+                </button>
+              </div>
             </div>
             <div className="reveal-scene">
               <GiftScene gift={data.gift} motion={motion} spec={spec} stage="reveal" opening="tap" onOpened={onBoxOpened} openRequest={openRequest} collage={collage} onPhoto={viewPhoto} insetRight={insetRight} />
