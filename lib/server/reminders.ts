@@ -290,3 +290,159 @@ export async function sendDueReminders({ now = Date.now(), budgetMs = 240_000, d
     due: due.length, sent, announceLeft: hello.length - announced, announced, failed,
   };
 }
+
+/* ---------- One-time Christmas broadcast (respects unsubscribes, dedupes emails & obeys Gmail's 400/day safe cap) ---------- */
+
+export const CHRISTMAS_BROADCAST_ID = "christmas-2026";
+
+export function christmasEmail(p: { paid: boolean; unsubscribe: string }) {
+  const site = SITE_URL.replace(/^https?:\/\//, "");
+  const subject = "🎄 Merry Christmas from Aphrodite — send a 3D Christmas gift tonight";
+  const action = p.paid
+    ? "Your pass is active and ready — grow a 3D Christmas gift and send it in seconds."
+    : "Holiday sale live now — grow a 3D Christmas tree, snowy village, or glowing bouquet from your own words and send it with a love note by link.";
+  const text = [
+    "Merry Christmas! 🎄✨",
+    "",
+    "Send someone you love a magical 3D Christmas gift that opens right in their browser — nothing to download.",
+    "New for Christmas: realistic 3D Christmas trees & snowy village houses, flying Santa & reindeer sleigh, glowing green aurora dandelions, and cozy fireplace scenes.",
+    "",
+    action,
+    "",
+    `Create a Christmas gift now: ${SITE_URL}`,
+    "",
+    "If this landed in Spam, tap “Not spam” so you never miss our holiday updates.",
+    `Don’t want emails from us? Turn them off: ${p.unsubscribe}`,
+    "",
+    `— ${SITE_NAME} · ${site}`,
+  ].join("\n");
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f3f6fb;font-family:Arial,sans-serif;color:#0e1a2e">
+<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:28px;border:1px solid #e2e8f2">
+<p style="margin:0 0 6px;font-size:13px;color:#637189">${escape(SITE_NAME)} · Merry Christmas</p>
+<h1 style="margin:0 0 14px;font-size:24px;color:#132a52">Merry Christmas! Send a 3D gift tonight 🎄</h1>
+<p style="margin:0 0 10px;font-size:15px;line-height:1.6">Surprise someone special with a custom <b>3D Christmas gift</b> &amp; love note that opens right in their browser — nothing to download.</p>
+<p style="margin:0 0 12px;font-size:14.5px;line-height:1.6;color:#2c3b54">New this Christmas: <b>3D Christmas trees &amp; snowy alpine village houses</b>, <b>flying Santa &amp; reindeer sleigh</b>, <b>glowing aurora dandelions</b>, and cozy fireplace worlds.</p>
+<p style="margin:0 0 22px;font-size:15px;line-height:1.6">${escape(action)}</p>
+<p style="margin:0 0 26px"><a href="${escape(SITE_URL)}" style="display:inline-block;background:#1d3a6e;color:#fff;text-decoration:none;padding:12px 24px;border-radius:999px;font-weight:bold">Send a Christmas gift</a></p>
+<p style="margin:0 0 6px;font-size:12px;color:#637189">If this landed in Spam, tap <b>“Not spam”</b> so our reminders reach your inbox.</p>
+<p style="margin:0;font-size:12px;color:#637189">Don’t want emails from us? <a href="${escape(p.unsubscribe)}" style="color:#637189">Turn them off</a>. · ${escape(site)}</p>
+</div></body></html>`;
+  return { subject, text, html };
+}
+
+/**
+ * Builds the deduplicated list of non-unsubscribed recipients for a one-time holiday broadcast.
+ * Strictly skips anyone who turned reminders off (`reminders[uid].on === false`) and anyone already sent this campaign.
+ */
+export function collectBroadcastRecipients(
+  reminders: Record<string, Reminder>,
+  accounts: Record<string, Account>,
+  alreadySent: Record<string, number> = {},
+) {
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const uids = [...new Set([...Object.keys(accounts), ...Object.keys(reminders)])];
+  const blockedEmails = new Set<string>();
+  for (const uid of uids) {
+    const rawEmail = (reminders[uid]?.email || accounts[uid]?.email || "").trim().toLowerCase();
+    if (!rawEmail) continue;
+    if (reminders[uid]?.on === false || alreadySent[uid]) blockedEmails.add(rawEmail);
+  }
+  const seenEmails = new Set<string>();
+  const list: Array<{ uid: string; email: string; createdAt: number }> = [];
+
+  for (const uid of uids) {
+    if (reminders[uid]?.on === false || alreadySent[uid]) continue;
+    const rawEmail = (reminders[uid]?.email || accounts[uid]?.email || "").trim();
+    if (!emailRe.test(rawEmail)) continue;
+    const key = rawEmail.toLowerCase();
+    if (blockedEmails.has(key) || seenEmails.has(key)) continue;
+    seenEmails.add(key);
+    list.push({ uid, email: rawEmail, createdAt: accounts[uid]?.createdAt || reminders[uid]?.at || 0 });
+  }
+  return list.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/**
+ * Force-notifies every non-unsubscribed user with the Christmas greeting, idempotently tracked under
+ * `announcements/{campaignId}` so re-running continues cleanly without ever double-emailing anyone or exceeding Gmail's 400/day safe cap.
+ */
+export async function sendChristmasBroadcast({
+  now = Date.now(),
+  budgetMs = 240_000,
+  dryRun = false,
+  campaignId = CHRISTMAS_BROADCAST_ID,
+} = {}) {
+  const user = process.env.GMAIL_USER?.trim() || "mythicalxenon12@gmail.com";
+  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "") || "";
+  if (!pass && !dryRun) {
+    return { campaignId, cap: GMAIL_SAFE_MAX, sentToday: 0, eligible: 0, alreadySent: 0, sent: 0, left: 0, failed: 0, skipped: "GMAIL_APP_PASSWORD is not set" };
+  }
+
+  const [saved, accounts, done] = await Promise.all([
+    db("reminders", "GET").then(v => (v ?? {}) as Record<string, Reminder>),
+    db("accounts", "GET").then(v => (v ?? {}) as Record<string, Account>),
+    db(`announcements/${campaignId}`, "GET").then(v => (v ?? {}) as Record<string, number>),
+  ]);
+
+  const isPaid = (uid: string) => Boolean(accounts[uid] && statusOf(accounts[uid], now).source === "pass");
+  const recipients = collectBroadcastRecipients(saved, accounts, done);
+  const day = manilaDay(now);
+  const sentToday = Number(await db(`reminderDays/${day}`, "GET")) || 0;
+  const cap = Math.min(GMAIL_SAFE_MAX, Math.max(1, Number(process.env.REMINDER_DAILY_LIMIT) || GMAIL_SAFE_MAX));
+  let room = Math.max(0, cap - sentToday);
+
+  const transport = dryRun
+    ? null
+    : nodemailer.createTransport({
+        service: "gmail",
+        pool: true,
+        maxConnections: 1,
+        rateDelta: 1000,
+        rateLimit: 2,
+        auth: { user, pass },
+      });
+
+  let sent = 0, failed = 0;
+  const startedAt = Date.now();
+  const canSend = () => room > 0 && Date.now() - startedAt <= budgetMs && !(failed >= 5 && sent === 0);
+
+  try {
+    for (const { uid, email } of transport ? recipients : []) {
+      if (!canSend()) break;
+      const link = await unsubscribeUrl(uid);
+      const mail = christmasEmail({ paid: isPaid(uid), unsubscribe: link });
+      try {
+        await transport!.sendMail({
+          from: { name: SITE_NAME, address: user },
+          to: email,
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+          headers: { "List-Unsubscribe": `<${link}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+        });
+        room--;
+        sent++;
+        await db("reminderDays", "PATCH", { [day]: cap - room });
+        await db(`announcements/${campaignId}`, "PATCH", { [uid]: Date.now() });
+        if (saved[uid]?.on) {
+          await db(reminderPath(uid), "PATCH", { sentAt: Date.now() });
+        }
+      } catch {
+        failed++;
+      }
+    }
+  } finally {
+    transport?.close();
+  }
+
+  return {
+    campaignId,
+    cap,
+    sentToday: cap - room,
+    alreadySent: Object.keys(done).length,
+    eligible: recipients.length,
+    sent,
+    left: Math.max(0, recipients.length - sent),
+    failed,
+  };
+}

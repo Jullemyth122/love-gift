@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FREE_EVERY, PAID_EVERY, isDue, nextSpecialDay, withMissingAnswers, ANNOUNCEMENT, reminderEmail, unsubscribe, unsubscribeToken } from '../lib/server/reminders.ts';
+import { FREE_EVERY, PAID_EVERY, isDue, nextSpecialDay, withMissingAnswers, ANNOUNCEMENT, reminderEmail, christmasEmail, collectBroadcastRecipients, unsubscribe, unsubscribeToken } from '../lib/server/reminders.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const at = (iso) => Date.parse(iso);
@@ -80,4 +80,34 @@ test('anyone who signed up since the box but whose answer never arrived counts a
   assert.equal(all.kept.on, false); // a real answer always wins
   assert.equal(isDue(all.lost, false, after + FREE_EVERY), true);
   assert.equal(isDue(all.lost, false, after + FREE_EVERY - DAY), false);
+});
+
+test('Christmas broadcast email celebrates Christmas, includes unsubscribe link, and strictly skips unsubscribed/duplicate/already-sent users', () => {
+  const mail = christmasEmail({ paid: false, unsubscribe: 'https://x.test/off?u=1&t=2' });
+  assert.match(mail.subject, /Merry Christmas/i);
+  assert.match(mail.text, /3D Christmas/i);
+  assert.match(mail.text, /https:\/\/x\.test\/off\?u=1&t=2/);
+  assert.match(mail.html, /https:\/\/x\.test\/off\?u=1&amp;t=2/);
+  assert.match(christmasEmail({ paid: true, unsubscribe: 'u' }).text, /Your pass is active/);
+
+  const recipients = collectBroadcastRecipients(
+    {
+      unsub: { on: false, email: 'no@example.com', at: 100 },
+      sub1: { on: true, email: 'alice@example.com', at: 200 },
+      remOnly: { on: true, email: 'rem@example.com', at: 300 },
+    },
+    {
+      unsub: { email: 'no@example.com', createdAt: 100 },
+      sub1: { email: 'alice@example.com', createdAt: 200 },
+      dupAlice: { email: 'ALICE@example.com', createdAt: 250 },
+      oldUser: { email: 'bob@example.com', createdAt: 50 },
+      already: { email: 'done@example.com', createdAt: 60 },
+      bad: { email: 'not-valid', createdAt: 70 },
+    },
+    { already: 999 },
+  );
+  assert.deepEqual(
+    recipients.map(r => r.email),
+    ['bob@example.com', 'alice@example.com', 'rem@example.com'],
+  );
 });
