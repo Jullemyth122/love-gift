@@ -2367,26 +2367,37 @@ export function createGiftWorld(host: HTMLElement, options: {
       const photoCount = collageInput?.photos.length ?? 4;
       const countHeightRatio = photoCount <= 2 ? 0.56 : photoCount <= 4 ? 0.66 : 0.74;
       const treeH = Math.max(measuredTop, 2.8);
-      const tall = Math.min(treeH * (narrow ? countHeightRatio * 0.84 : countHeightRatio), narrow ? 2.05 : 2.65);
-      const maxW = narrow ? 1.85 : photoCount <= 2 ? 1.75 : 2.55;
+      const tall = narrow
+        ? Math.min(treeH * (photoCount <= 2 ? 0.44 : 0.50), 1.48)
+        : Math.min(treeH * countHeightRatio, 2.65);
+      const maxW = narrow ? 1.42 : photoCount <= 2 ? 1.75 : 2.55;
       const size = Math.min(tall / collage.height, maxW / collage.width);
-      const turn = narrow ? 0.18 : 0.24;
+      const turn = narrow ? 0.16 : 0.24;
       collageGroup.scale.setScalar(size);
       const h = collage.height * size;
       const halfW = (collage.width * size) / 2;
-      // Clear the tree's lower boughs & gift boxes completely on desktop AND mobile (never dumped at x = 0 over the tree!).
-      const treeClear = latest.setting === "holidaytree" ? (narrow ? 1.12 : 1.38) : (narrow ? 0.95 : 1.2);
-      const x = -(treeClear + halfW * (narrow ? 0.86 : 0.96) + (narrow ? 0.12 : 0.28));
-      const z = narrow ? 0.48 : 0.42;
+      // Clear the tree's lower boughs & gift boxes without ever pushing the camera back into the surrounding village chalets!
+      const treeClear = latest.setting === "holidaytree" ? (narrow ? 0.88 : 1.38) : (narrow ? 0.78 : 1.2);
+      const x = narrow
+        ? -(treeClear + halfW * 0.58)
+        : -(treeClear + halfW * 0.96 + 0.28);
+      const z = narrow ? 0.84 : 0.42;
       Object.assign(collageAt, { x, z, turn });
       placeCollage();
-      const minX = Math.min(flowerLeft * 0.85, x - halfW - 0.18);
+      const minX = Math.min(flowerLeft * 0.85, x - halfW - 0.14);
       const maxX = Math.max(flowerRight * 0.85, treeClear + 0.35);
+      // On narrow portrait phones inside a Christmas village, cap camera pull-back so it NEVER clips through a front chalet roof!
+      const nextRadius = narrow
+        ? Math.min(Math.max(current.view.radius, ((maxX - minX) / 2) * 0.92), current.view.radius * 1.08)
+        : Math.max(current.view.radius, ((maxX - minX) / 2) * 0.96);
+      const nextShift = narrow
+        ? THREE.MathUtils.clamp((maxX + minX) * 0.24, -0.45, 0.45)
+        : (maxX + minX) * 0.42;
       Object.assign(viewTarget, {
-        shift: (maxX + minX) * 0.42,
+        shift: nextShift,
         minX, maxX,
-        front: Math.max(flowerFront, z + collageDepth * size + 0.35),
-        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.06 : 0.96)),
+        front: Math.max(flowerFront, z + collageDepth * size + 0.3),
+        radius: nextRadius,
         top: Math.max(measuredTop, h),
         above: Math.max(current.view.above, h * 0.48),
       });
