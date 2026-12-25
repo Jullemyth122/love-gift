@@ -92,7 +92,7 @@ const shapeFor = (kind: FlowerKind, form?: string): Shape =>
 const shapes: Record<FlowerKind, Shape> = {
   // Every petal wraps coaxially in polar-cylindrical coordinates around the flower center (ZERO flat octagonal chords, ZERO inside-out folding) and plugs tightly into the solid receptacle cup.
   lotus:     { petals: 34, mini: 22, spacing: 0, len: [0.76, 1.44], wid: [0.34, 0.30], rad: [0.060, 0.155], height: [0.06, 0], tiltBud: [0.42, 0.62], tiltOpen: [0.32, 1.42], bendBud: [0.78, 1.16], bendOpen: [0.56, 0.24], cupBud: 0.42, cupOpen: [0.34, 0.20], tipCurl: 0.08, point: 1,    ruffle: 0,     stagger: 0.46, maxArc: 0.55, wrapPull: 0.06, throat: 0.0,  center: "pod",     stamens: 90, nod: 0,    stand: 0.42, size: 1,    heart: 0.28 },
-  rose:      { petals: 44, mini: 26, spacing: 0, len: [0.58, 1.22], wid: [0.58, 0.56], rad: [0.036, 0.148], height: [0.13, 0], tiltBud: [0.38, 0.58], tiltOpen: [0.24, 1.24], bendBud: [0.68, 1.06], bendOpen: [0.42, 0.22], cupBud: 0.48, cupOpen: [0.44, 0.24], tipCurl: 0.24, point: 0,    ruffle: 0.026, stagger: 0.52, widBud: 0.52, maxArc: 1.18, wrapPull: 0.05, throat: 0.52, center: "none",    stamens: 0,  nod: 0.28, stand: 0.50, size: 1.14, heart: 0.34 },
+  rose:      { petals: 44, mini: 26, spacing: 0, len: [0.58, 1.22], wid: [0.64, 0.64], rad: [0.036, 0.148], height: [0.13, 0], tiltBud: [0.38, 0.58], tiltOpen: [0.24, 1.26], bendBud: [0.68, 1.06], bendOpen: [0.40, 0.20], cupBud: 0.48, cupOpen: [0.44, 0.24], tipCurl: 0.26, point: 0,    ruffle: 0.024, stagger: 0.52, widBud: 0.50, maxArc: 1.32, wrapPull: 0.05, throat: 0.54, center: "none",    stamens: 0,  nod: 0.34, stand: 0.50, size: 1.14, heart: 0.34 },
   peony:     { petals: 52, mini: 28, spacing: 0, len: [0.58, 1.22], wid: [0.58, 0.56], rad: [0.042, 0.155], height: [0.11, 0], tiltBud: [0.38, 0.58], tiltOpen: [0.34, 1.32], bendBud: [0.68, 1.06], bendOpen: [0.46, 0.22], cupBud: 0.46, cupOpen: [0.42, 0.24], tipCurl: 0.12, point: 0,    ruffle: 0.044, stagger: 0.48, widBud: 0.52, maxArc: 1.05, wrapPull: 0.05, throat: 0.30, center: "stamens", stamens: 50, nod: 0.24, stand: 0.50, size: 1.10, heart: 0.30 },
   tulip:     { petals: 6,  mini: 6,  spacing: 2, len: [1.12, 1.22], wid: [0.52, 0.58], rad: [0.034, 0.062], height: [0.02, 0], tiltBud: [0.34, 0.46], tiltOpen: [0.36, 0.62], bendBud: [0.60, 0.84], bendOpen: [0.46, 0.34], cupBud: 0.48, cupOpen: [0.44, 0.36], tipCurl: 0.04, point: 0.35, ruffle: 0,     stagger: 0.38, widBud: 0.65, maxArc: 0.78, wrapPull: 0.06, throat: 0.18, center: "stamens", stamens: 6,  nod: 0.14, stand: 0.60, size: 1.15, heart: 0.52 },
   lily:      { petals: 6,  mini: 6,  spacing: 2, len: [1.28, 1.38], wid: [0.40, 0.42], rad: [0.032, 0.054], height: [0.02, 0], tiltBud: [0.28, 0.40], tiltOpen: [0.80, 1.12], bendBud: [0.50, 0.70], bendOpen: [-0.44, -0.64], cupBud: 0.40, cupOpen: [0.24, 0.18], tipCurl: 0.06, point: 0.82, ruffle: 0.036, stagger: 0.42, widBud: 0.55, maxArc: 0.60, wrapPull: 0.04, throat: 0.12, center: "stamens", stamens: 12, nod: 0.28, stand: 0.60, size: 0.98, heart: 0.26 },
@@ -175,11 +175,11 @@ float gLen, gWid, gRadius, gHeight, gTilt, gBendBud, gBendOpen, gCup, gCurl, gPh
 vec3 surface(float pu, float pv) {
   // Silky obovate botanical silhouette: slender claw at pv=0, lush rounded waist at pv=0.56, smooth semicircular crown.
   float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.76) * PI), 1e-4), 0.78);
-  float botT = clamp(pv / 0.56, 0.0, 1.0);
-  float topT = clamp((pv - 0.56) / 0.44, 0.0, 1.0);
-  float rounded = pv < 0.56
-    ? mix(0.08, 1.0, pow(sin(botT * PI * 0.5), 0.82))
-    : sqrt(max(1.0 - topT * topT, 0.0));
+  float botT = clamp(pv / 0.58, 0.0, 1.0);
+  float topT = clamp((pv - 0.58) / 0.42, 0.0, 1.0);
+  float rounded = pv < 0.58
+    ? mix(0.08, 1.0, pow(sin(botT * PI * 0.5), 0.78))
+    : pow(max(1.0 - topT * topT, 0.0), 0.38);
   float outline = mix(rounded, pointed, uPoint);
   float roundMask = 1.0 - uPoint;
   // Softly arch the upper rim downward at the lateral corners & add organic scalloped lobes on ruffled petals (hibiscus/peony).
@@ -624,12 +624,14 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
     columnGroup.scale.set(0.55, 0.35, 0.55);
     inner.add(columnGroup);
   }
-  // Authentic anemone / poppy eye: sculpted velvety midnight-indigo button dome + dense halo of dark-tipped stamens!
+  // Authentic anemone / poppy eye: sculpted velvety midnight-indigo button dome + dense halo of dark-tipped stamens (tucked cleanly inside closed bud until petals part!).
+  let anemoneGroup: THREE.Group | null = null;
   if (shape.center === "anemone") {
-    const dome = new THREE.Mesh(keep(new THREE.SphereGeometry(0.155, 22, 14)), keep(anemoneDomeMaterial(u)));
-    dome.scale.set(1, 0.72, 1);
+    anemoneGroup = new THREE.Group();
+    const dome = new THREE.Mesh(keep(new THREE.SphereGeometry(0.165, 22, 14)), keep(anemoneDomeMaterial(u)));
+    dome.scale.set(1, 0.74, 1);
     dome.position.y = 0.095;
-    inner.add(dome);
+    anemoneGroup.add(dome);
     const ringCount = o.mini ? 18 : shape.stamens;
     const ringStamens = new THREE.InstancedMesh(geometries.stamen, keep(stamenMaterial(u, true, true)), ringCount);
     ringStamens.frustumCulled = false;
@@ -646,7 +648,9 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
       ringStamens.setMatrixAt(i, t.matrix);
     }
     ringStamens.instanceMatrix.needsUpdate = true;
-    inner.add(ringStamens);
+    anemoneGroup.add(ringStamens);
+    anemoneGroup.scale.set(0.28, 0.28, 0.28);
+    inner.add(anemoneGroup);
   }
   if (shape.center === "pod") {
     const pod = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.19, 0.1, 0.2, 28, 1)), keep(podMaterial(u)));
@@ -697,6 +701,11 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
       if (columnGroup) {
         const colGrow = smooth((value - 0.14) / 0.72);
         columnGroup.scale.set(0.55 + colGrow * 0.45, 0.35 + colGrow * 0.65, 0.55 + colGrow * 0.45);
+      }
+      // Anemone / poppy velvet eye & dark stamen ring stay tucked cleanly inside the closed bud until petals open!
+      if (anemoneGroup) {
+        const eyeGrow = smooth((value - 0.14) / 0.56);
+        anemoneGroup.scale.setScalar(0.28 + eyeGrow * 0.72);
       }
     },
     dispose() { for (const d of disposables) d.dispose(); },
