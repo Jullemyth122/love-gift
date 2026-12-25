@@ -2013,12 +2013,25 @@ export function createGiftWorld(host: HTMLElement, options: {
     const inPivot = spreadX(current.group, pivot, mark);
     castTall = Math.max(0, ...floorGroup.children.filter(o => o.userData.cast).map(o => (o.userData.tall as number | undefined) ?? 0));
     castReach = Math.max(0, ...floorGroup.children.filter(o => o.userData.cast).flatMap(o => ((o.userData.footprint as Footprint[] | undefined) ?? []).map(f => Math.abs(o.position.x + f.x) + f.r)));
+    const floorBox = new THREE.Box3(), floorMin = new THREE.Vector3(), floorMax = new THREE.Vector3();
     const onFloor = floorGroup.children.map(o => {
       const e = spreadX(o, floorGroup, mark);
+      // Include full 3D bounding box of every floor prop (teddy bear, chocolate box lid, robots, gifts, snowmen)
+      // in `profile` with a clean clearance margin so NO photo collage ever intersects a floor prop!
+      floorBox.setFromObject(o);
+      if (!floorBox.isEmpty()) {
+        floorMin.copy(floorBox.min); floorMax.copy(floorBox.max);
+        const h0 = Math.max(0, floorMin.y - floor);
+        const h1 = Math.max(h0 + 0.1, floorMax.y - floor + 0.14);
+        const padMinX = e.min - 0.14;
+        for (let b = Math.floor(h0 / BAND); b <= Math.floor(h1 / BAND); b++) {
+          if (b >= 0) profile[b] = Math.min(profile[b] ?? Infinity, padMinX);
+        }
+      }
       // Characters still loading count by the room they're given, up to about their height.
       for (const f of (o.userData.footprint as Footprint[] | undefined) ?? []) {
         e.min = Math.min(e.min, o.position.x + f.x - f.r); e.max = Math.max(e.max, o.position.x + f.x + f.r); e.front = Math.max(e.front, o.position.z + f.z + f.r);
-        for (let b = 0; b * BAND < 1.6; b++) profile[b] = Math.min(profile[b] ?? Infinity, o.position.x + f.x - f.r);
+        for (let b = 0; b * BAND < 1.65; b++) profile[b] = Math.min(profile[b] ?? Infinity, o.position.x + f.x - f.r - 0.14);
       }
       return e;
     });
@@ -2118,13 +2131,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     const style = latest.style === "toon" ? "toon" : latest.style === "watercolor" ? "watercolor" : latest.style === "painted" ? "painted" : "realistic";
     return { accent, ribbon, style, night: latest.sky === "night" };
   };
+  // Only genuine wide outdoor landscapes trigger wide-scene front-inset collage placement — NEVER a bouquet, vase,
+  // or box whose floor props (teddy bear, chocolate box, WALL-E, EVE) happened to widen the floor footprint!
   const isWideScene = () =>
     latest.count !== 1 && !latest.heartStems && (
       latest.setting === "meadow" ||
       latest.setting === "pond" ||
       latest.setting === "waterfall" ||
-      (bodyRight - bodyLeft > 2.55) ||
-      (flowerRight - flowerLeft > 2.85)
+      latest.setting === "lanternhill"
     );
   /** Dedicated behind-the-heart photo slots for 1 or many prints framed cleanly behind the living heart arch. */
   const heartBackSlots = (count: number): PhotoSlot[] => {
@@ -2376,8 +2390,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       collageGroup.scale.setScalar(size);
       const h = collage.height * size;
       const halfW = (collage.width * size) / 2;
-      // Clear the tree's lower boughs & gift boxes without ever pushing the camera back into the surrounding village chalets!
-      const treeClear = latest.setting === "holidaytree" ? (narrow ? 0.88 : 1.38) : (narrow ? 0.78 : 1.2);
+      // Clear the tree's lower boughs, gift boxes, AND any floor props on the left (in unrotated local floorGroup space!).
+      const propLeftReach = Math.max(0, -Math.min(0, ...floorGroup.children.map(o => spreadX(o, floorGroup).min)));
+      const treeClear = Math.max(
+        latest.setting === "holidaytree" ? (narrow ? 0.88 : 1.38) : (narrow ? 0.78 : 1.2),
+        Math.min(narrow ? 1.15 : 1.95, propLeftReach + 0.14),
+      );
       const x = narrow
         ? -(treeClear + halfW * 0.58)
         : -(treeClear + halfW * 0.96 + 0.28);
@@ -2415,7 +2433,9 @@ export function createGiftWorld(host: HTMLElement, options: {
       const h = collage.height * size;
       const halfW = (collage.width * size) / 2;
       const z = Math.max(0.5, Math.min(flowerFront * 0.42 + 0.36, 1.15));
-      const x = -(Math.min(1.25, Math.max(0.65, (flowerRight - flowerLeft) * 0.22)) + halfW * 0.42);
+      // Clear any left-side floor prop (teddy bear, chocolates, robots) in wide meadows/ponds/waterfalls too!
+      const widePropLeft = Math.max(0, -Math.min(0, ...floorGroup.children.map(o => spreadX(o, floorGroup).min)));
+      const x = -(Math.max(Math.min(1.25, Math.max(0.65, (flowerRight - flowerLeft) * 0.22)), widePropLeft + 0.18) + halfW * 0.56);
       Object.assign(collageAt, { x, z, turn });
       placeCollage();
       const minX = Math.min(flowerLeft * 0.88, x - halfW - 0.15);
@@ -2438,7 +2458,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     const size = Math.min((tall * (narrow ? 1 : 1.18)) / collage.height, (narrow ? 2.8 : 5.4) / collage.width);
     const turn = narrow ? 0.1 : 0.18;
     collageGroup.scale.setScalar(size);
-    const cos = Math.cos(turn), sin = Math.sin(turn), gap = 0.1, h = collage.height * size;
+    const cos = Math.cos(turn), sin = Math.sin(turn), gap = 0.24, h = collage.height * size;
     // The collage's right edge at each height (turned and scaled), and its overall left edge.
     let reachRight: number[] = [], leftmost = Infinity;
     for (const [x, height] of collageShape) {

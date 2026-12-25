@@ -529,7 +529,7 @@ const InkShader = {
  * moon's halo much further across a night sky. This brings it back to the glow every scene was tuned with on r180,
  * measured against r180 screenshots of the same night scenes; by day the high threshold leaves almost nothing to bloom.
  */
-const BLOOM_R187 = 0.6;
+const BLOOM_R187 = 0.72;
 
 /**
  * Ultra-fast zero-redraw Depth-Based Screen-Space Ambient Occlusion (Three.js r188 compatible!).
@@ -594,7 +594,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   if (options.ao) {
     ao = new ShaderPass(DepthAOShader);
     ao.uniforms.tDepth.value = scenePass.depthTexture;
-    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.42 : 0.34;
+    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.46 : 0.36;
     composer.addPass(ao);
   }
   // The lens (depth of field and volumetric sun rays), reading `scenePass.depthTexture`; lite skips heavy bokeh blur.
@@ -794,10 +794,10 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         ink.uniforms.fadeNear.value = look.ink.fadeNear; ink.uniforms.fadeFar.value = look.ink.fadeFar;
         drawFacing();
       }
-      bloom.strength = (look.glow?.strength ?? (look.night ? 0.38 : 0.24)) * BLOOM_R187;
-      bloom.radius = look.glow?.radius ?? 0.38;
-      // By day only blazing highlights glow (white paper in sunlight must not); at night soft-knee HDR lifts only real radiance.
-      bloom.threshold = look.glow?.threshold ?? (look.night ? 1.15 : 1.75);
+      bloom.strength = (look.glow?.strength ?? (look.night ? 0.46 : 0.34)) * BLOOM_R187;
+      bloom.radius = look.glow?.radius ?? 0.42;
+      // Soft-knee optical bloom restores lush velvety sunlight radiance on flower petals without blowing out white paper.
+      bloom.threshold = look.glow?.threshold ?? (look.night ? 0.92 : 1.08);
       // Night: a star-filter glint on flames, bulbs, fireflies and the moon.
       glint.enabled = look.night;
       glint.threshold = look.glow ? look.glow.threshold * 1.2 : 3.3;

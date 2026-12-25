@@ -4,7 +4,7 @@
 // browser's own player, with a small button on the 3D view to pause it; a YouTube song plays in YouTube's player, shown
 // as a small card beside the note, as YouTube asks (its player has to stay visible), and the same button drives it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Disc3, Music2, Pause, Play } from "lucide-react";
+import { ChevronDown, ChevronUp, Disc3, Music2, Pause, Play } from "lucide-react";
 import { MEDIA_EVENT, youtubeEmbedUrl, type ShownMusic } from "@/lib/music";
 import { t } from "@/lib/i18n";
 
@@ -15,6 +15,8 @@ export function useGiftMusic(music: ShownMusic | null, from: string) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [started, setStarted] = useState(false);
   const [playing, setPlaying] = useState(false);
+  // Keep YouTube video collapsed into a sleek mini-bar by default so the letter and photos take center stage.
+  const [videoOpen, setVideoOpen] = useState(false);
   // A song file this browser can't play straight is played in Google Drive's own player instead.
   const [drivePlayer, setDrivePlayer] = useState(false);
   const stepAside = useRef(false);
@@ -89,23 +91,65 @@ export function useGiftMusic(music: ShownMusic | null, from: string) {
     </button>
   ) : null;
 
-  /** The song's card beside the note (and the player itself). Always the same element, so the song never restarts. */
+  /** The song's discreet mini-bar below the note & photos. Always keeps the YouTube iframe mounted so audio never stops. */
   const card = music ? (
-    <div className={`reveal-song is-${music.kind}${started ? " is-started" : ""}${playing ? " is-playing" : ""}`}>
-      <p className="eyebrow"><Music2 size={12} strokeWidth={1.8} aria-hidden="true" /> {t("A song from {0}", { 0: from }).toUpperCase()}</p>
+    <div className={`reveal-song is-${music.kind}${started ? " is-started" : ""}${playing ? " is-playing" : ""}${videoOpen ? " is-video-open" : ""}`}>
       {music.kind === "youtube" ? (
-        started ? (
-          <iframe ref={frame} className="reveal-song-youtube" src={youtubeEmbedUrl(music.id, { start: music.start, autoplay: true, origin: typeof window !== "undefined" ? window.location.origin : undefined })}
-            title={music.title || t("Your song")} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onLoad={listen} />
-        ) : <p className="reveal-song-wait">{t("It plays when you open your gift.")}</p>
+        <>
+          <div className="reveal-song-mini">
+            <button
+              type="button"
+              className="reveal-song-play"
+              onClick={() => (started ? toggle() : start())}
+              aria-label={playing ? t("Pause the song") : t("Play the song")}
+            >
+              {playing ? <Pause size={13} fill="currentColor" aria-hidden="true" /> : <Play size={13} fill="currentColor" aria-hidden="true" />}
+            </button>
+            <div className="reveal-song-meta">
+              <span className="reveal-song-kicker"><Music2 size={11} strokeWidth={1.8} aria-hidden="true" /> {t("A song from {0}", { 0: from })}</span>
+              <span className="reveal-song-name">{music.title || t("Your song")}</span>
+            </div>
+            <span className="reveal-song-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+            {started && (
+              <button
+                type="button"
+                className="reveal-song-toggle"
+                onClick={() => setVideoOpen(v => !v)}
+                aria-expanded={videoOpen}
+              >
+                {videoOpen ? <><ChevronUp size={13} /> {t("Hide")}</> : <><ChevronDown size={13} /> {t("Video")}</>}
+              </button>
+            )}
+          </div>
+          {started ? (
+            <div className={`reveal-song-video-wrap${videoOpen ? " is-open" : " is-collapsed"}`}>
+              <iframe
+                ref={frame}
+                className="reveal-song-youtube"
+                src={youtubeEmbedUrl(music.id, { start: music.start, autoplay: true, origin: typeof window !== "undefined" ? window.location.origin : undefined })}
+                title={music.title || t("Your song")}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                onLoad={listen}
+              />
+            </div>
+          ) : <p className="reveal-song-wait">{t("It plays when you open your gift.")}</p>}
+        </>
       ) : drivePlayer && music.backup ? (
-        <iframe className="reveal-song-drive" src={music.backup} title={music.name || t("Your song")} allow="autoplay" />
+        <>
+          <p className="eyebrow"><Music2 size={12} strokeWidth={1.8} aria-hidden="true" /> {t("A song from {0}", { 0: from }).toUpperCase()}</p>
+          <iframe className="reveal-song-drive" src={music.backup} title={music.name || t("Your song")} allow="autoplay" />
+        </>
       ) : (
-        <div className="reveal-song-file">
+        <div className="reveal-song-mini">
           <button type="button" className="reveal-song-play" onClick={() => (started ? toggle() : start())} aria-label={playing ? t("Pause the song") : t("Play the song")}>
-            {playing ? <Pause size={16} fill="currentColor" aria-hidden="true" /> : <Play size={16} fill="currentColor" aria-hidden="true" />}
+            {playing ? <Pause size={13} fill="currentColor" aria-hidden="true" /> : <Play size={13} fill="currentColor" aria-hidden="true" />}
           </button>
-          <span className="reveal-song-name">{music.name || t("Your song")}</span>
+          <div className="reveal-song-meta">
+            <span className="reveal-song-kicker"><Music2 size={11} strokeWidth={1.8} aria-hidden="true" /> {t("A song from {0}", { 0: from })}</span>
+            <span className="reveal-song-name">{music.name || t("Your song")}</span>
+          </div>
           <span className="reveal-song-bars" aria-hidden="true"><i /><i /><i /><i /></span>
         </div>
       )}

@@ -1158,19 +1158,22 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 }
 .reveal.is-stage-expanded .reveal-scene-bar {
   position: absolute;
-  top: 66px;
+  top: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
-  max-width: min(760px, calc(100vw - 40px));
+  max-width: min(640px, calc(100vw - 660px));
   border: 1px solid rgba(255, 255, 255, .82);
   border-radius: 999px;
-  padding: 7px 16px;
+  padding: 7px 15px;
   background: rgba(255, 255, 255, .74);
   box-shadow: 0 10px 28px -12px rgba(19, 42, 82, .28);
-  gap: 14px;
+  gap: 12px;
   white-space: nowrap;
   overflow: hidden;
+}
+@media (max-width: 1320px) {
+  .reveal.is-stage-expanded .reveal-scene-bar { display: none; }
 }
 .reveal.is-stage-expanded .reveal-scene-badge {
   min-width: 0;
@@ -2746,15 +2749,22 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
 .reveal.mood-night .song-button .song-disc, .reveal.mood-longing .song-button .song-disc { color: #ffd98a; }
 
 /* Beside the note: the song's card (YouTube's player, which YouTube asks to stay in view, or a song file's controls). */
-.reveal-song { display: grid; gap: 8px; margin-bottom: 18px; padding: 12px; border-radius: 18px; background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .8); }
+.reveal-song { position: relative; display: grid; gap: 8px; margin-top: 14px; padding: 8px 11px; border-radius: 16px; background: rgba(255, 255, 255, .58); border: 1px solid rgba(255, 255, 255, .84); min-width: 0; max-width: 100%; }
 .reveal-song .eyebrow { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
-.reveal-song-youtube { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; border: 0; border-radius: 12px; background: #000; }
-.reveal-song-drive { display: block; width: 100%; height: 110px; border: 0; border-radius: 12px; }
-.reveal-song-wait { margin: 0; color: var(--quiet); font-size: 13px; }
-.reveal-song-file { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.reveal-song-play { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--aegean); color: #fff; box-shadow: 0 8px 18px -8px rgba(19, 42, 82, .6); }
+.reveal-song-mini { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.reveal-song-meta { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: left; }
+.reveal-song-kicker { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reveal-song-toggle { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, .86); color: var(--aegean); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.reveal-song-toggle:hover { background: #fff; }
+.reveal-song-video-wrap.is-collapsed { position: absolute; width: 220px; height: 124px; opacity: 0.001; pointer-events: none; overflow: hidden; clip-path: inset(50%); }
+.reveal-song-video-wrap.is-open { width: 100%; }
+.reveal-song-youtube { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 170px; border: 0; border-radius: 11px; background: #000; }
+.reveal-song-drive { display: block; width: 100%; height: 96px; border: 0; border-radius: 11px; }
+.reveal-song-wait { margin: 0; color: var(--quiet); font-size: 12px; text-align: left; }
+.reveal-song-file { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.reveal-song-play { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--aegean); color: #fff; box-shadow: 0 6px 14px -6px rgba(19, 42, 82, .55); }
 .reveal-song-play:hover { transform: scale(1.04); }
-.reveal-song-name { flex: 1; min-width: 0; font: italic 17px/1.25 var(--serif); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reveal-song-name { flex: 1; min-width: 0; font: 600 13px/1.25 var(--sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reveal-song-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 16px; flex: none; }
 .reveal-song-bars i { width: 3px; height: 30%; border-radius: 2px; background: var(--blush-deep); opacity: .5; }
 .reveal-song.is-playing .reveal-song-bars i { opacity: 1; animation: song-bar 1s ease-in-out infinite; }
@@ -2764,6 +2774,8 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
 @keyframes song-bar { 0%, 100% { height: 25%; } 50% { height: 100%; } }
 .reveal.mood-night .reveal-song, .reveal.mood-longing .reveal-song { background: rgba(12, 20, 48, .45); border-color: rgba(255, 255, 255, .14); }
 .reveal.mood-night .reveal-song-name, .reveal.mood-longing .reveal-song-name { color: #f3f6ff; }
+.reveal.mood-night .reveal-song-kicker, .reveal.mood-longing .reveal-song-kicker { color: #b8c6ea; }
+.reveal.mood-night .reveal-song-toggle, .reveal.mood-longing .reveal-song-toggle { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .24); color: #f3f6ff; }
 .reveal.mood-night .reveal-song-play, .reveal.mood-longing .reveal-song-play { background: #ffd98a; color: #1b2348; }
 /* (While the note is folded away in full screen, its song keeps playing, out of the way.) */
 .reveal-letter.is-minimized .reveal-song { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }

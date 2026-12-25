@@ -218,7 +218,6 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
             </div>
           </div>
           <div ref={letter} className={`reveal-letter${expanded ? " is-docked-side" : ""}${expanded && noteMinimized ? " is-minimized" : ""}${waiting ? " is-waiting" : ""}`}>
-            {music.card}
             {waiting ? (
               <div className="letter-waiting" role="status">
                 <span className="letter-waiting-icon" aria-hidden="true">{bud ? <Flower2 size={26} strokeWidth={1.3} /> : book ? <BookOpen size={26} strokeWidth={1.3} /> : <Gift size={26} strokeWidth={1.3} />}</span>
@@ -283,6 +282,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 </button>
               </>
             )}
+            {music.card}
           </div>
           {viewing !== null && collage && <PhotoViewer photos={collage.photos} start={viewing} onClose={closePhoto} />}
           {reading && <NoteReader greeting={noteGreeting(data)} message={data.message} signoff={noteSignoff(data)} style={data.note} summary={noteSummary} onClose={closeReader} />}

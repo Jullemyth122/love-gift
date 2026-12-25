@@ -1721,8 +1721,8 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
   // Slim: the sheets stand closer to upright, narrower and taller, so the paper rises round the stems like a sleeve.
   // Lying: only the sheets behind and at the sides, the paper underneath it once it's laid down; the front is open.
   const layers = [
-    { inner: true, open: 0.58, r0: 0.05, width: 1.22, length: 1.64, reflex: 0.06, offset: 0.25 },
-    { inner: false, open: 0.65, r0: 0.11, width: 1.38, length: 1.78, reflex: 0.09, offset: 0 },
+    { inner: true, open: 0.54, r0: 0.05, width: 1.22, length: 1.64, reflex: 0.06, offset: 0.25 },
+    { inner: false, open: 0.66, r0: 0.125, width: 1.38, length: 1.78, reflex: 0.09, offset: 0 },
   ];
   // (Laid down, the paper stops a little shorter, so the flowers spill out past it.)
   const form = slim ? { open: 0.42, width: 0.8, length: lying ? 0.86 : 1.02 } : { open: 1, width: 1, length: 1 };
@@ -1811,7 +1811,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       // (Marked, so the photo bouquet can find its paper and stand the photos just in front of it; `wrapOrder` is the
       // order it was laid in, innermost first.)
       mesh.userData.wrapSheet = true; mesh.userData.wrapOrder = (layer.inner ? 0 : 7) + i;
-      mesh.castShadow = true; group.add(mesh); sheets.push(mesh);
+      mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
     }
   }
 
