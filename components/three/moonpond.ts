@@ -56,8 +56,10 @@ type Shape = {
   maxArc: number;
   /** Subtle radial cupping pull at the lateral petal edges (0..0.12) — keeps petals concave without crossing r=0. */
   wrapPull: number;
-  /** Deep velvety throat shading (0 luminous glow, 0.55 rose spiral fold depth, 1.0 deep hibiscus velvet eye). */
+  /** Deep velvety throat shading (0 luminous glow, 0.54 rose spiral fold depth, 1.0 deep hibiscus velvet eye). */
   throat?: number;
+  /** 3D radiating silk pleats & soft rounded scalloped fan rim (1.0 for gumamela/hibiscus, 0 for smooth petals). */
+  pleat?: number;
   /** How narrow the petals are while closed (1 as open): broad rose petals wrap into a smooth teardrop bud this way. */
   widBud?: number;
   /** What sits in the middle: a lotus seed pod, a daisy's disc, stamens, a hibiscus stamen column, an anemone eye, or nothing. */
@@ -65,16 +67,16 @@ type Shape = {
   /** How far the head nods toward the viewer (flat faces like daisies), how high it stands, how big, and where its light sits. */
   nod: number; stand: number; size: number; heart: number;
 };
-/** Authentic gumamela / hibiscus: 5 broad, scalloped ruffled petals in a contort pinwheel whorl + deep velvet throat & scarlet-pink stamen column crowned with saffron-gold anthers & 5 ruby stigma pads! */
+/** Authentic gumamela / hibiscus: 5 distinct, broad, silk-pleated scalloped fan petals with deep rounded clefts, velvety burgundy throat, graceful curved scarlet-gold staminal column, feathery golden anther brush, 5 crimson stigma pads & serrated dark-green leaves! */
 const hibiscusShape: Shape = {
   petals: 5, mini: 5, spacing: 3,
-  len: [1.30, 1.36], wid: [0.72, 0.76], rad: [0.036, 0.050], height: [0.014, 0],
-  tiltBud: [0.26, 0.32], tiltOpen: [1.14, 1.24],
-  bendBud: [0.46, 0.56], bendOpen: [-0.14, -0.22],
-  cupBud: 0.42, cupOpen: [0.22, 0.18],
-  tipCurl: 0.08, point: 0, ruffle: 0.058, stagger: 0.24, widBud: 0.46,
-  maxArc: 0.80, wrapPull: 0.03, throat: 0.92,
-  center: "column", stamens: 42, nod: 0.42, stand: 0.62, size: 1.04, heart: 0.24,
+  len: [1.32, 1.38], wid: [0.54, 0.58], rad: [0.036, 0.048], height: [0.014, 0],
+  tiltBud: [0.24, 0.30], tiltOpen: [1.04, 1.14],
+  bendBud: [0.46, 0.56], bendOpen: [-0.24, -0.32],
+  cupBud: 0.40, cupOpen: [0.20, 0.16],
+  tipCurl: 0.06, point: 0, ruffle: 0.036, stagger: 0.24, widBud: 0.44,
+  maxArc: 0.72, wrapPull: 0.03, throat: 1.0, pleat: 1.0,
+  center: "column", stamens: 58, nod: 0.54, stand: 0.72, size: 1.04, heart: 0.24,
 };
 /** Authentic anemone / poppy: 6 silky broad overlapping petals in 2 whorls of 3 opening wide around a velvety dark indigo-black button dome & dark-tipped stamen halo! */
 const poppyShape: Shape = {
@@ -163,28 +165,33 @@ type Shared = { time: U<number>; flies: U<THREE.Vector4[]>; fliesWorld: U<THREE.
 /* ---------- Petals ---------- */
 const PETAL_VERTEX = /* glsl */`
 ${COMMON}
-uniform float uBloom, uTime, uCount, uSpacing, uCupBud, uTipCurl, uPoint, uRuffle, uStagger, uWidBud, uMaxArc, uWrapPull;
+uniform float uBloom, uTime, uCount, uSpacing, uCupBud, uTipCurl, uPoint, uRuffle, uStagger, uWidBud, uMaxArc, uWrapPull, uPleat;
 uniform vec2 uLen, uWid, uRad, uHeight, uTiltBud, uTiltOpen, uBendBud, uBendOpen, uCupOpen;
 varying vec3 vNormalL, vNormalW, vLocal, vWorld;
 varying vec2 vPetal;
 varying float vLayer, vSeed;
 float gLen, gWid, gRadius, gHeight, gTilt, gBendBud, gBendOpen, gCup, gCurl, gPhi, gSeed, gOpen;
+// C-infinity smooth hyperbolic saturation (replaces hard min() clamp so petals NEVER develop flat angular corner kinks!)
+float smoothCap(float x, float m) {
+  float t = x / max(m, 0.05);
+  float e = exp(-2.0 * min(t, 12.0));
+  return m * (1.0 - e) / (1.0 + e);
+}
 // (u from -1 to 1 across, v from 0 to 1 along) → flower space via TRUE POLAR-CYLINDRICAL ARC WRAPPING!
 // Wrapping lateral petal width around (gPhi + dPhi) makes rose & peony petals silky concentric circular spirals
-// (ZERO octagonal chords / flat boxes) and makes inside-out folding on tulips & anemones mathematically impossible.
+// (ZERO octagonal chords / flat boxes), gives hibiscus 5 distinct ruffled fan lobes with deep clefts,
+// and makes inside-out folding on tulips & anemones mathematically impossible.
 vec3 surface(float pu, float pv) {
-  // Silky obovate botanical silhouette: slender claw at pv=0, lush rounded waist at pv=0.56, smooth semicircular crown.
-  float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.76) * PI), 1e-4), 0.78);
-  float botT = clamp(pv / 0.58, 0.0, 1.0);
-  float topT = clamp((pv - 0.58) / 0.42, 0.0, 1.0);
-  float rounded = pv < 0.58
-    ? mix(0.08, 1.0, pow(sin(botT * PI * 0.5), 0.78))
-    : pow(max(1.0 - topT * topT, 0.0), 0.38);
+  // Single analytic C-infinity obovate botanical silhouette: slender attached claw at pv=0, lush rounded waist at pv=0.58, silky semicircular crown with ZERO corner bevels or piecewise seams!
+  float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.76) * PI), 1e-5), 0.78);
+  float obovate = pow(max(sin(pow(max(pv, 1e-4), 1.24) * PI), 1e-5), 0.62);
+  float rounded = max(obovate, 0.08 * (1.0 - smoothstep(0.0, 0.14, pv)));
   float outline = mix(rounded, pointed, uPoint);
   float roundMask = 1.0 - uPoint;
-  // Softly arch the upper rim downward at the lateral corners & add organic scalloped lobes on ruffled petals (hibiscus/peony).
-  float scallop = smoothstep(0.04, 0.056, uRuffle) * sin(pu * 9.5 + gSeed * 5.0) * 0.042 * smoothstep(0.62, 1.0, pv) * gOpen;
-  float pvEff = clamp(pv * (1.0 - 0.14 * pu * pu * smoothstep(0.35, 1.0, pv) * roundMask) + scallop, 0.0, 1.04);
+  // Soft rounded botanical scallops along the outer fan margin for pleated petals (gumamela / hibiscus).
+  float scallop = uPleat * (0.044 * cos(pu * 10.5 + gSeed * 2.5) + 0.020 * cos(pu * 18.0 - gSeed * 3.0))
+    * smoothstep(0.55, 1.0, pv) * (1.0 - pu * pu * 0.62) * gOpen;
+  float pvEff = clamp(pv * (1.0 - 0.12 * pu * pu * smoothstep(0.35, 1.0, pv) * roundMask) + scallop, 0.0, 1.05);
   // Two-stage botanical turgor wave: base releases first while the tip unfurls smoothly behind it.
   float wave = smoothstep(0.0, 1.0, clamp(gOpen * 1.38 - pvEff * 0.38, 0.0, 1.0));
   float bendRaw = mix(gBendBud, gBendOpen, wave);
@@ -196,25 +203,27 @@ vec3 surface(float pu, float pv) {
   float pv3 = pvEff * pvEff * pvEff;
   // Velvety central rose/hibiscus recurved lip scroll (peaks at pu=0, tapers gracefully toward lateral margins).
   float lipScroll = pv3 * gCurl * gLen * (1.0 - 0.55 * pu * pu);
-  float ruffleWave = uRuffle * (sin(pu * 7.2 + gSeed * 9.0) * 0.65 + sin(pu * 13.0 - gSeed * 4.0) * 0.35)
+  // 3D radiating silk pleats & delicate wavy outer edge (feeds directly into surface normals so light catches every velvet pleat!)
+  float pleat3d = uPleat * (0.028 * sin(pu * 15.0 + gSeed * 3.0) + 0.014 * cos(pu * 26.0 - gSeed * 2.0))
+    * smoothstep(0.18, 0.86, pv) * (1.0 - 0.32 * pu * pu) * gLen * gOpen;
+  float ruffleWave = uRuffle * (sin(pu * 6.8 + gSeed * 9.0) * 0.65 + sin(pu * 12.5 - gSeed * 4.0) * 0.35)
     * pvEff * pvEff * (0.35 + 0.65 * abs(pu)) * gLen * gOpen;
-  float inward = (1.0 - cos(a)) / bend * gLen - lipScroll + ruffleWave;
-  // Subtle helical pinwheel imbrication for small whorls (hibiscus, anemone, tulip, lily) so neighboring edges glide over each other.
+  float inward = (1.0 - cos(a)) / bend * gLen - lipScroll + ruffleWave + pleat3d;
+  // Subtle helical pinwheel imbrication for small whorls (hibiscus, anemone, tulip, lily) so neighboring edges glide smoothly over each other.
   float whorlMask = step(1.5, uSpacing);
-  float twist = whorlMask * pu * (0.034 * (1.0 - gOpen * 0.52) + 0.016) * gLen * outline * baseTaper;
+  float twist = whorlMask * pu * (0.036 * (1.0 - gOpen * 0.50) + 0.022) * gLen * outline * baseTaper;
   float z0 = -inward + twist;
   float y1 = y * cos(gTilt) - z0 * sin(gTilt) + gHeight;
   float rMid = y * sin(gTilt) + z0 * cos(gTilt) + gRadius;
-  // Polar-cylindrical arc wrap around the flower's central axis:
-  // keeps every rose/peony/anemone/hibiscus petal curved along a true circular spiral with zero flat chords!
+  // Polar-cylindrical arc wrap with C-infinity smoothCap so every petal edge is silky round with zero angular kinks!
   float rSafe = max(rMid, 0.05);
   float halfW = gWid * outline;
-  float arcSpan = min(uMaxArc, halfW / (rSafe * 0.84 + 0.16));
+  float rawArc = halfW / (rSafe * 0.84 + 0.16);
+  float arcSpan = smoothCap(rawArc, uMaxArc);
   float dPhi = pu * arcSpan;
   float cupPull = uWrapPull * gCup * pu * pu * baseTaper * crownSoft;
-  // Gentle 3D surface flute along the ruffled margin so hibiscus & peony rims catch moonlight realistically.
   float rPt = max(rMid * (1.0 - cupPull), 0.02);
-  y1 += ruffleWave * 0.42 * sin(gTilt);
+  y1 += (ruffleWave * 0.42 + pleat3d * 0.68) * sin(gTilt);
   float theta = gPhi + dPhi;
   return vec3(rPt * sin(theta), y1, rPt * cos(theta));
 }
@@ -265,7 +274,7 @@ const PETAL_FRAGMENT = /* glsl */`
 ${COMMON}
 ${FLY_LIGHT}
 uniform vec3 uClaw, uBody, uTip, uBlush;
-uniform float uHeart, uPulse, uHeartY, uGain, uThroat;
+uniform float uHeart, uPulse, uHeartY, uGain, uThroat, uPleat;
 varying vec3 vNormalL, vNormalW, vLocal, vWorld;
 varying vec2 vPetal;
 varying float vLayer, vSeed;
@@ -277,37 +286,41 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorld);
   // Pigment: claw → rich velvet body → luminous outer margin, with subtle inner-whorl variation.
-  vec3 pigment = mix(uClaw, uBody, smoothstep(0.0, 0.26, fv));
-  pigment = mix(pigment, uTip, smoothstep(0.38, 0.96, fv) * 0.88);
-  pigment = mix(pigment, uBlush, (1.0 - vLayer) * 0.22 * (1.0 - uThroat * 0.55));
-  // Deep velvety throat eye (iconic dark burgundy heart in red gumamela & rich spiral fold depth in roses!)
-  float throatMask = (1.0 - smoothstep(0.02, 0.34, fv)) * uThroat;
-  pigment = mix(pigment, pigment * vec3(0.24, 0.06, 0.12), throatMask * 0.82);
+  vec3 pigment = mix(uClaw, uBody, smoothstep(0.0, 0.28, fv));
+  pigment = mix(pigment, uTip, smoothstep(0.32, 0.94, fv) * (0.88 + uPleat * 0.10));
+  pigment = mix(pigment, uBlush, (1.0 - vLayer) * 0.22 * (1.0 - uThroat * 0.65));
+  // Deep velvety burgundy-wine throat eye (iconic dark velvety heart in red gumamela & rich spiral fold depth in roses!)
+  float throatMask = (1.0 - smoothstep(0.04, 0.36, fv)) * uThroat;
+  pigment = mix(pigment, pigment * vec3(0.16, 0.03, 0.06), throatMask * (0.78 + uPleat * 0.16));
   // True radiating botanical veins fanning smoothly from the claw to the scalloped edge (NO artificial parallel stripes!)
-  float fanAng = atan(fu * 0.94, fv + 0.16);
-  float fineVein = 1.0 - smoothstep(0.0, 0.34, abs(sin(fanAng * 34.0 + vSeed * 4.5)));
-  float mainVein = 1.0 - smoothstep(0.0, 0.14, abs(sin(fanAng * 8.5)));
-  float veinMask = smoothstep(0.08, 0.28, fv) * (1.0 - smoothstep(0.84, 1.0, fv));
-  pigment *= 1.0 - fineVein * veinMask * 0.15;
-  // Subtle crisp pale vascular mid-ribs (gives hibiscus & anemone petals realistic botanical texture)
-  pigment += mix(pigment, vec3(1.0, 0.88, 0.86), 0.35) * mainVein * veinMask * (0.06 + uThroat * 0.10);
+  float fanAng = atan(fu * 0.94, fv + 0.15);
+  float fineVein = 1.0 - smoothstep(0.0, 0.32, abs(sin(fanAng * 36.0 + vSeed * 4.5)));
+  float pleatVein = 1.0 - smoothstep(0.0, 0.24, abs(sin(fanAng * 14.0 + vSeed * 2.0)));
+  float mainVein = 1.0 - smoothstep(0.0, 0.12, abs(sin(fanAng * 7.5)));
+  float veinMask = smoothstep(0.08, 0.26, fv) * (1.0 - smoothstep(0.86, 1.0, fv));
+  pigment *= 1.0 - (fineVein * 0.14 + pleatVein * uPleat * 0.18) * veinMask;
+  // Crisp delicate vascular ribs fanning out from the velvet throat (signature hibiscus & anemone botanical texture!)
+  pigment += mix(pigment, vec3(1.0, 0.88, 0.84), 0.42) * mainVein * veinMask * (0.05 + uPleat * 0.14);
   // Delicate silky translucent edge highlight
   float fu2 = fu * fu;
-  pigment = mix(pigment, pigment * 1.24 + 0.015, fu2 * fu2 * smoothstep(0.18, 0.9, fv));
+  pigment = mix(pigment, pigment * 1.22 + 0.015, fu2 * fu2 * smoothstep(0.18, 0.9, fv));
   // Moonlight on the face we see + subtle subsurface translucency + velvet fold ambient occlusion between rose layers.
   float seen = dot(N, V) >= 0.0 ? 1.0 : -1.0;
-  float foldAO = mix(1.0, mix(0.46, 1.0, smoothstep(0.0, 0.52, fv)) * mix(0.68, 1.0, vLayer), min(uThroat, 0.72));
-  float depth = mix(0.28, 1.0, smoothstep(0.0, 0.55, fv)) * mix(0.58, 1.0, vLayer) * foldAO;
+  float foldAO = mix(1.0, mix(0.42, 1.0, smoothstep(0.0, 0.50, fv)) * mix(0.68, 1.0, vLayer), min(uThroat, 0.72));
+  float depth = mix(0.32, 1.0, smoothstep(0.0, 0.50, fv)) * mix(0.58, 1.0, vLayer) * foldAO;
   float moonSide = dot(N * seen, MOON_DIR);
-  vec3 moon = MOON_COL * (max(moonSide, 0.0) * 0.88 + max(-moonSide, 0.0) * 0.32 + 0.18) * depth * 0.56;
-  // Warm light inside the flower: toned subtly for deep-throated hibiscus & velvet roses so crimson stays rich velvet, never washed-out orange.
+  vec3 moon = MOON_COL * (max(moonSide, 0.0) * 0.92 + max(-moonSide, 0.0) * 0.34 + 0.22) * depth * (0.58 + uPleat * 0.22);
+  // Subtle silky specular highlight catching the 3D pleated ridges on gumamela & curved rose lips!
+  vec3 H = normalize(MOON_DIR + V);
+  float spec = pow(max(dot(N * seen, H), 0.0), 18.0) * (0.10 + uPleat * 0.24) * depth;
+  // Warm light inside the flower: strongly held back in the deep dark burgundy throat of hibiscus so it stays velvety rich crimson, never washed-out orange!
   vec3 toHeart = vec3(0.0, uHeartY, 0.0) - vLocal;
   float dHeart = length(toHeart);
   float towards = dot(nL, toHeart / max(dHeart, 1e-4));
   float innerFace = smoothstep(-0.12, 0.12, dot(N, V));
   float direct = max(towards, 0.0) * 0.75 + 0.25;
   vec3 through = vec3(1.0, 0.34, 0.3) * (abs(towards) * 0.4 + 0.16);
-  float heartTone = mix(1.0, 0.42, uThroat);
+  float heartTone = mix(1.0, 0.22, uThroat) * (1.0 - throatMask * 0.75);
   vec3 heart = HEART_COL * uHeart * heartTone * mix(through, vec3(direct), innerFace) / (dHeart * dHeart * 1.55 + 1.0);
   // Paper-lantern heartbeat glow while the bud is asleep.
   float band = fv - 0.42;
@@ -315,9 +328,9 @@ void main() {
   float grazing = clamp(1.0 - abs(dot(N, V)), 0.0, 1.0);
   // Velvety sheen along curved rose/hibiscus rims (micro-fiber grazing light)
   vec3 rimTint = mix(MOON_COL, uTip * 1.15 + vec3(0.18, 0.08, 0.12), 0.68);
-  vec3 rim = rimTint * grazing * grazing * grazing * depth * 0.68;
+  vec3 rim = rimTint * grazing * grazing * grazing * depth * 0.65 + mix(MOON_COL, uTip, 0.45) * spec;
   // Pale petals (white, yellow) take the same light far brighter than crimson ones: theirs is held back to match.
-  vec3 light = vec3(0.03, 0.04, 0.07) + moon + (heart + lantern) * uGain + fireflyLight(vWorld, N);
+  vec3 light = vec3(0.04, 0.05, 0.08) + moon + (heart + lantern) * uGain + fireflyLight(vWorld, N);
   gl_FragColor = vec4(clamp(pigment * light + rim, 0.0, 3.6), 1.0);
   ${OUT}
 }`;
@@ -358,7 +371,7 @@ function petalMaterial(shape: Shape, palette: Palette, u: Bloom, shared: Shared,
       uTiltBud: vec2(shape.tiltBud), uTiltOpen: vec2(shape.tiltOpen), uBendBud: vec2(shape.bendBud), uBendOpen: vec2(shape.bendOpen),
       uCupBud: { value: shape.cupBud }, uCupOpen: vec2(shape.cupOpen), uTipCurl: { value: shape.tipCurl }, uPoint: { value: shape.point },
       uRuffle: { value: shape.ruffle }, uStagger: { value: shape.stagger }, uWidBud: { value: shape.widBud ?? 1 }, uHeartY: { value: shape.heart },
-      uMaxArc: { value: shape.maxArc }, uWrapPull: { value: shape.wrapPull }, uThroat: { value: shape.throat ?? 0 },
+      uMaxArc: { value: shape.maxArc }, uWrapPull: { value: shape.wrapPull }, uThroat: { value: shape.throat ?? 0 }, uPleat: { value: shape.pleat ?? 0 },
       uGain: { value: THREE.MathUtils.clamp(0.2 / Math.max(lightness(palette), 1e-3), 0.3, 1) },
       uClaw: { value: new THREE.Color(palette.claw) }, uBody: { value: new THREE.Color(palette.body) },
       uTip: { value: new THREE.Color(palette.tip) }, uBlush: { value: new THREE.Color(palette.blush) },
@@ -500,7 +513,7 @@ type Geometries = { stamen: THREE.BufferGeometry; glow: THREE.PlaneGeometry; dis
 function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometries: Geometries, o: { x: number; z: number; scale: number; yaw: number; mini: boolean; detail: number; form?: string }) {
   const shape = shapeFor(kind, o.form), u = bloomUniforms();
   const count = o.mini ? shape.mini : shape.petals;
-  const grid: [number, number] = o.mini ? [12, 18] : o.detail ? [20, 32] : [18, 26];
+  const grid: [number, number] = o.mini ? [14, 18] : o.detail ? [24, 34] : [20, 28];
   // Outer group: where it stands, nodding toward the viewer. Inner: its own turn and size.
   const outer = new THREE.Group(), inner = new THREE.Group();
   outer.position.set(o.x, shape.stand * o.scale, o.z);
@@ -554,75 +567,216 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
       sepals.push(sepal);
     }
   }
-  // Iconic gumamela (hibiscus) central staminal column: slender scarlet-pink tube, lush saffron-gold pollen anthers & 5 splayed crimson stigma pads!
+  // Iconic gumamela (hibiscus) botanical anatomy:
+  // 1) Deep dark burgundy velvet inner throat funnel (hides green calyx completely inside the blossom eye)
+  // 2) Graceful, long, gently curved scarlet-to-coral-gold staminal column (CatmullRomCurve3 TubeGeometry)
+  // 3) 58 airy feathery radiating filaments tipped with crisp oval saffron-gold pollen grains
+  // 4) 5 delicate diverging crimson style branches crowned with velvety dark-ruby stigma pads
+  // 5) Pair of sculpted glossy serrated dark-green gumamela leaves below the calyx on the stem
   let columnGroup: THREE.Group | null = null;
   if (shape.center === "column") {
+    // Deep velvet throat collar inside the petal claws so ZERO green calyx leaks into the crimson eye
+    const throatPts = [
+      new THREE.Vector2(0.0, 0.03),
+      new THREE.Vector2(0.085, 0.045),
+      new THREE.Vector2(0.145, 0.095),
+      new THREE.Vector2(0.115, 0.098),
+      new THREE.Vector2(0.032, 0.052),
+      new THREE.Vector2(0.0, 0.052),
+    ];
+    const throatMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(palette.claw).multiplyScalar(0.32) }));
+    const throatCup = new THREE.Mesh(keep(new THREE.LatheGeometry(throatPts, 20)), throatMat);
+    inner.add(throatCup);
+
     columnGroup = new THREE.Group();
     const tubeMat = keep(new THREE.ShaderMaterial({
-      vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart, uBase: { value: new THREE.Color(palette.body) }, uTop: { value: new THREE.Color(palette.tip).lerp(new THREE.Color("#ff8ea0"), 0.32) } },
+      vertexShader: LIT_VERTEX,
+      uniforms: {
+        uHeart: u.heart,
+        uBase: { value: new THREE.Color(palette.claw).multiplyScalar(0.55) },
+        uMid: { value: new THREE.Color(palette.tip).lerp(new THREE.Color("#ff7b6b"), 0.25) },
+        uTop: { value: new THREE.Color("#ffd98a").lerp(new THREE.Color(palette.tip), 0.32) },
+      },
       fragmentShader: /* glsl */`
         ${COMMON}
         uniform float uHeart;
-        uniform vec3 uBase, uTop;
+        uniform vec3 uBase, uMid, uTop;
         varying vec2 vUv;
         varying vec3 vWorld, vNormalW;
         void main() {
           vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
           float rim = pow(clamp(1.0 - abs(dot(N, V)), 1e-4, 1.0), 2.2);
-          vec3 col = mix(uBase * 0.72, uTop, smoothstep(0.1, 0.92, vUv.y));
-          float lit = max(dot(N, MOON_DIR), 0.0) * 0.55 + 0.32 + uHeart * 0.25;
-          gl_FragColor = vec4(col * lit + vec3(1.0, 0.55, 0.62) * rim * 0.22, 1.0);
+          float t = clamp(vUv.x, 0.0, 1.0);
+          vec3 col = mix(uBase, uMid, smoothstep(0.0, 0.45, t));
+          col = mix(col, uTop, smoothstep(0.45, 0.92, t));
+          float lit = max(dot(N, MOON_DIR), 0.0) * 0.65 + 0.42 + uHeart * 0.14;
+          gl_FragColor = vec4(col * lit + vec3(1.0, 0.72, 0.66) * rim * 0.24, 1.0);
           ${OUT}
         }`,
     }));
-    const tube = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.015, 0.036, 0.96, 12, 1).translate(0, 0.48, 0)), tubeMat);
-    columnGroup.add(tube);
-    // Lush spiral cluster of bright saffron-gold pollen anthers along the upper half of the column
-    const antherCount = o.mini ? 18 : shape.stamens;
-    const antherMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffd426") }));
-    const antherGeo = keep(new THREE.SphereGeometry(0.022, 7, 6));
+    // Graceful gently curving staminal column (rising from the dark velvet throat and arching elegantly upward)
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.02, 0),
+      new THREE.Vector3(0.015, 0.42, 0.045),
+      new THREE.Vector3(0.032, 0.88, 0.125),
+      new THREE.Vector3(0.042, 1.32, 0.235),
+    ]);
+    const tubeGeo = keep(new THREE.TubeGeometry(curve, 22, 0.024, 10, false));
+    // Taper column smoothly from lush throat base (1.45x) to slender delicate neck (0.62x)
+    const tPos = tubeGeo.attributes.position;
+    const tUv = tubeGeo.attributes.uv;
+    const cPt = new THREE.Vector3();
+    for (let i = 0; i < tPos.count; i++) {
+      const along = THREE.MathUtils.clamp(tUv.getX(i), 0, 1);
+      curve.getPointAt(along, cPt);
+      const scaleR = THREE.MathUtils.lerp(1.42, 0.62, Math.pow(along, 0.75));
+      tPos.setXYZ(
+        i,
+        cPt.x + (tPos.getX(i) - cPt.x) * scaleR,
+        cPt.y + (tPos.getY(i) - cPt.y) * scaleR,
+        cPt.z + (tPos.getZ(i) - cPt.z) * scaleR,
+      );
+    }
+    tPos.needsUpdate = true;
+    tubeGeo.computeVertexNormals();
+    columnGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+    // Airy feathery brush of golden pollen anthers on delicate spreading filaments along the upper 38% of the curved shaft
+    const antherCount = o.mini ? 22 : shape.stamens;
+    const antherMat = keep(new THREE.ShaderMaterial({
+      vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart },
+      fragmentShader: /* glsl */`
+        ${COMMON}
+        uniform float uHeart;
+        varying vec3 vWorld, vNormalW;
+        void main() {
+          vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
+          float lit = max(dot(N, MOON_DIR), 0.0) * 0.55 + 0.58 + uHeart * 0.10;
+          float rim = pow(clamp(1.0 - abs(dot(N, V)), 1e-4, 1.0), 2.0);
+          vec3 gold = vec3(1.0, 0.76, 0.06) * lit + vec3(1.0, 0.94, 0.45) * rim * 0.35;
+          gl_FragColor = vec4(gold, 1.0);
+          ${OUT}
+        }`,
+    }));
+    const filMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#f5c26b") }));
+    const antherGeo = keep(new THREE.SphereGeometry(0.0135, 7, 5));
+    const filGeo = keep(new THREE.CylinderGeometry(0.0022, 0.0032, 1, 4, 1).translate(0, 0.5, 0));
     const anthers = new THREE.InstancedMesh(antherGeo, antherMat, antherCount);
-    const filGeo = keep(new THREE.CylinderGeometry(0.003, 0.004, 1, 4, 1).translate(0, 0.5, 0));
-    const fils = new THREE.InstancedMesh(filGeo, tubeMat, antherCount);
+    const fils = new THREE.InstancedMesh(filGeo, filMat, antherCount);
     const aObj = new THREE.Object3D();
+    const upY = new THREE.Vector3(0, 1, 0);
+    const tangent = new THREE.Vector3();
+    const sideA = new THREE.Vector3();
+    const sideB = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const qDir = new THREE.Quaternion();
+    const rndA = random(41 + count);
     for (let i = 0; i < antherCount; i++) {
-      const f = i / Math.max(1, antherCount - 1);
-      const ang = i * 2.39996323;
-      const r = 0.056 + Math.sin(f * Math.PI) * 0.034;
-      const yA = 0.48 + f * 0.38;
-      aObj.position.set(Math.cos(ang) * r, yA, Math.sin(ang) * r);
-      aObj.rotation.set(0, 0, 0);
-      aObj.scale.set(1.05, 0.88, 1.05);
-      aObj.updateMatrix();
-      anthers.setMatrixAt(i, aObj.matrix);
-      // Tiny radiating pink filament connecting each golden anther to the scarlet tube
-      aObj.position.set(Math.cos(ang) * 0.016, yA - 0.012, Math.sin(ang) * 0.016);
-      aObj.rotation.set(0, -ang, -1.25);
-      aObj.scale.set(1, r - 0.014, 1);
+      const frac = i / Math.max(1, antherCount - 1);
+      const tAlong = 0.55 + frac * 0.36;
+      const ang = i * 2.39996323 + rndA() * 0.25;
+      curve.getPointAt(tAlong, cPt);
+      curve.getTangentAt(tAlong, tangent).normalize();
+      sideA.set(1, 0, 0);
+      if (Math.abs(tangent.dot(sideA)) > 0.9) sideA.set(0, 0, 1);
+      sideB.crossVectors(tangent, sideA).normalize();
+      sideA.crossVectors(sideB, tangent).normalize();
+      const radialLen = (0.072 + Math.sin(frac * Math.PI) * 0.068) * (0.82 + rndA() * 0.36);
+      dir.copy(sideA).multiplyScalar(Math.cos(ang)).addScaledVector(sideB, Math.sin(ang)).addScaledVector(tangent, 0.48 + rndA() * 0.25).normalize();
+      // Delicate spreading filament starting from column wall
+      aObj.position.copy(cPt).addScaledVector(dir, 0.014);
+      qDir.setFromUnitVectors(upY, dir);
+      aObj.quaternion.copy(qDir);
+      aObj.scale.set(1, radialLen, 1);
       aObj.updateMatrix();
       fils.setMatrixAt(i, aObj.matrix);
+      // Crisp oval saffron-gold pollen grain perched right at the filament tip
+      aObj.position.copy(cPt).addScaledVector(dir, 0.014 + radialLen);
+      aObj.quaternion.copy(qDir);
+      aObj.scale.set(1.32, 0.85, 0.92);
+      aObj.updateMatrix();
+      anthers.setMatrixAt(i, aObj.matrix);
     }
     anthers.instanceMatrix.needsUpdate = true;
     fils.instanceMatrix.needsUpdate = true;
     columnGroup.add(fils, anthers);
-    // 5 splayed velvety ruby-crimson stigma pads crowning the very tip of the gumamela column
-    const padMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(palette.body).lerp(new THREE.Color("#a80b1c"), 0.5) }));
-    const padGeo = keep(new THREE.SphereGeometry(0.026, 8, 6));
-    const branchGeo = keep(new THREE.CylinderGeometry(0.006, 0.009, 0.08, 6, 1).translate(0, 0.04, 0));
+
+    // 5 graceful diverging scarlet style arms crowned with plush velvety dark-crimson stigma pads!
+    const tipPt = curve.getPointAt(0.985);
+    const tipTan = curve.getTangentAt(0.985).normalize();
+    sideA.set(1, 0, 0);
+    sideB.crossVectors(tipTan, sideA).normalize();
+    sideA.crossVectors(sideB, tipTan).normalize();
+    const padMat = keep(new THREE.ShaderMaterial({
+      vertexShader: LIT_VERTEX, uniforms: { uHeart: u.heart, uCol: { value: new THREE.Color(palette.body).lerp(new THREE.Color("#7d0514"), 0.55) } },
+      fragmentShader: /* glsl */`
+        ${COMMON}
+        uniform float uHeart;
+        uniform vec3 uCol;
+        varying vec3 vWorld, vNormalW;
+        void main() {
+          vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorld);
+          float rim = pow(clamp(1.0 - abs(dot(N, V)), 1e-4, 1.0), 2.0);
+          float lit = max(dot(N, MOON_DIR), 0.0) * 0.65 + 0.45 + uHeart * 0.12;
+          gl_FragColor = vec4(uCol * lit + vec3(1.0, 0.35, 0.45) * rim * 0.32, 1.0);
+          ${OUT}
+        }`,
+    }));
+    const padGeo = keep(new THREE.SphereGeometry(0.025, 10, 8));
+    const branchGeo = keep(new THREE.CylinderGeometry(0.005, 0.0085, 0.11, 6, 1).translate(0, 0.055, 0));
     for (let k = 0; k < 5; k++) {
-      const ang = (k / 5) * Math.PI * 2 + 0.2;
+      const ang = (k / 5) * Math.PI * 2 + 0.3;
+      dir.copy(sideA).multiplyScalar(Math.cos(ang) * 0.58).addScaledVector(sideB, Math.sin(ang) * 0.58).addScaledVector(tipTan, 1.0).normalize();
       const branch = new THREE.Mesh(branchGeo, tubeMat);
-      branch.position.set(0, 0.93, 0);
-      branch.rotation.order = "YXZ";
-      branch.rotation.y = ang;
-      branch.rotation.x = 0.62;
+      branch.position.copy(tipPt);
+      branch.quaternion.setFromUnitVectors(upY, dir);
       const pad = new THREE.Mesh(padGeo, padMat);
-      pad.position.set(Math.sin(ang) * 0.052, 0.995, Math.cos(ang) * 0.052);
-      pad.scale.set(1.05, 0.85, 1.05);
+      pad.position.copy(tipPt).addScaledVector(dir, 0.118);
+      pad.quaternion.setFromUnitVectors(upY, dir);
+      pad.scale.set(1.12, 0.78, 1.12);
       columnGroup.add(branch, pad);
     }
-    columnGroup.scale.set(0.55, 0.35, 0.55);
+    columnGroup.scale.set(0.45, 0.28, 0.45);
     inner.add(columnGroup);
+
+    // Pair of sculpted dark-green serrated botanical gumamela leaves below the calyx on the stem
+    if (!o.mini) {
+      const leafShape = new THREE.Shape();
+      leafShape.moveTo(0, 0);
+      leafShape.bezierCurveTo(0.14, 0.08, 0.22, 0.26, 0.17, 0.44);
+      leafShape.lineTo(0.19, 0.48);
+      leafShape.lineTo(0.14, 0.55);
+      leafShape.lineTo(0.15, 0.60);
+      leafShape.quadraticCurveTo(0.08, 0.74, 0, 0.84);
+      leafShape.quadraticCurveTo(-0.08, 0.74, -0.15, 0.60);
+      leafShape.lineTo(-0.14, 0.55);
+      leafShape.lineTo(-0.19, 0.48);
+      leafShape.lineTo(-0.17, 0.44);
+      leafShape.bezierCurveTo(-0.22, 0.26, -0.14, 0.08, 0, 0);
+      const leafGeo = keep(new THREE.ShapeGeometry(leafShape, 8));
+      // Subtle 3D botanical midrib V-fold & graceful arch along each leaf
+      const lp = leafGeo.attributes.position;
+      for (let i = 0; i < lp.count; i++) {
+        const lx = lp.getX(i), ly = lp.getY(i);
+        const lz = -ly * ly * 0.22 + Math.abs(lx) * 0.14;
+        lp.setZ(i, lz);
+      }
+      lp.needsUpdate = true;
+      leafGeo.computeVertexNormals();
+      const leafMat = stalk.clone();
+      leafMat.side = THREE.DoubleSide;
+      keep(leafMat);
+      for (const side of [-1, 1]) {
+        const leaf = new THREE.Mesh(leafGeo, leafMat);
+        leaf.position.set(side * 0.04, -0.22 - (side > 0 ? 0.06 : 0), -0.02);
+        leaf.rotation.order = "YXZ";
+        leaf.rotation.y = side * 1.15;
+        leaf.rotation.x = 1.12;
+        leaf.rotation.z = side * 0.24;
+        leaf.scale.setScalar(0.86);
+        inner.add(leaf);
+      }
+    }
   }
   // Authentic anemone / poppy eye: sculpted velvety midnight-indigo button dome + dense halo of dark-tipped stamens (tucked cleanly inside closed bud until petals part!).
   let anemoneGroup: THREE.Group | null = null;
@@ -677,8 +831,9 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
     stamens.instanceMatrix.needsUpdate = true;
     inner.add(stamens);
   }
-  const glow = new THREE.Mesh(geometries.glow, keep(heartGlowMaterial(u, 1.5 * o.scale * S)));
-  glow.position.y = 0.5; glow.frustumCulled = false; inner.add(glow);
+  const glowScale = shape.center === "column" ? 0.32 : 1.5;
+  const glow = new THREE.Mesh(geometries.glow, keep(heartGlowMaterial(u, glowScale * o.scale * S)));
+  glow.position.y = shape.center === "column" ? 1.15 : 0.5; glow.frustumCulled = false; inner.add(glow);
   outer.traverse(x => { x.userData.noAO = true; });
   /** Where its light sits, in the pond's own space. */
   const heart = new THREE.Vector3(o.x, (shape.stand + shape.heart) * o.scale, o.z);
@@ -697,10 +852,10 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
         const sepAngle = 0.24 + sepOpen * 0.96;
         for (const s of sepals) s.rotation.x = sepAngle;
       }
-      // Gumamela central stamen column rises gracefully out of the heart as the petals part!
+      // Gumamela central stamen column rises gracefully out of the deep burgundy throat as the 5 petals unfurl!
       if (columnGroup) {
         const colGrow = smooth((value - 0.14) / 0.72);
-        columnGroup.scale.set(0.55 + colGrow * 0.45, 0.35 + colGrow * 0.65, 0.55 + colGrow * 0.45);
+        columnGroup.scale.set(0.45 + colGrow * 0.55, 0.28 + colGrow * 0.72, 0.45 + colGrow * 0.55);
       }
       // Anemone / poppy velvet eye & dark stamen ring stay tucked cleanly inside the closed bud until petals open!
       if (anemoneGroup) {
