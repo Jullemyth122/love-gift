@@ -2140,22 +2140,22 @@ export function createGiftWorld(host: HTMLElement, options: {
       latest.setting === "waterfall" ||
       latest.setting === "lanternhill"
     );
-  /** Dedicated behind-the-heart photo slots for 1 or many prints framed cleanly behind the living heart arch. */
+  /** Dedicated lower-center window slots for `tucked` photos framed cleanly BELOW the kissing roses inside a living heart arch. */
   const heartBackSlots = (count: number): PhotoSlot[] => {
     if (count <= 1) {
-      return [{ x: 0, y: 0.78, z: -0.36, tilt: 0, scale: 0.76, stick: 0.80 }];
+      return [{ x: 0, y: 0.72, z: -0.34, tilt: 0, scale: 0.74, stick: 0.74 }];
     }
     if (count <= 3) {
-      const scale = count === 2 ? 0.64 : 0.58;
-      const spacing = 0.62 * scale * 1.24;
+      const scale = count === 2 ? 0.60 : 0.52;
+      const spacing = 0.62 * scale * 1.26;
       return Array.from({ length: count }, (_, i) => {
         const u = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2);
-        const y = 0.80 + (1 - u * u) * 0.10;
+        const y = 0.68 + (1 - u * u) * 0.08;
         return {
           x: (i - (count - 1) / 2) * spacing,
           y,
-          z: -0.40 - Math.abs(u) * 0.08,
-          tilt: -u * 0.08,
+          z: -0.38 - Math.abs(u) * 0.08,
+          tilt: -u * 0.07,
           scale,
           stick: y + 0.04,
         };
@@ -2164,12 +2164,12 @@ export function createGiftWorld(host: HTMLElement, options: {
     const most = narrow ? 3 : 5;
     const perRow = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
     const rows = Math.ceil(count / perRow);
-    const scale = rows === 1 ? Math.max(0.46, 0.62 - (count - 3) * 0.04) : Math.max(0.40, 0.52 - (rows - 2) * 0.05);
-    const cw = 0.62 * scale, ch = 0.74 * scale, spacing = cw * 1.18;
+    const scale = rows === 1 ? Math.max(0.44, 0.56 - (count - 3) * 0.04) : Math.max(0.38, 0.48 - (rows - 2) * 0.04);
+    const cw = 0.62 * scale, ch = 0.74 * scale, spacing = cw * 1.20;
     return Array.from({ length: count }, (_, i) => {
       const row = Math.floor(i / perRow), k = i % perRow, inRow = Math.min(perRow, count - row * perRow);
       const u = inRow === 1 ? 0 : (k - (inRow - 1) / 2) / ((inRow - 1) / 2);
-      const y = 0.74 + row * ch * 1.16 + (1 - u * u) * 0.07;
+      const y = 0.64 + row * ch * 1.18 + (1 - u * u) * 0.06;
       return {
         x: (k - (inRow - 1) / 2) * spacing,
         y,
@@ -2221,13 +2221,21 @@ export function createGiftWorld(host: HTMLElement, options: {
                   front: 0.95,
                   wide: false,
                 }
-              : {
-                  top: measuredTop > 0.2 ? measuredTop : 2.2,
-                  left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
-                  right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
-                  front: latest.heartStems ? -0.42 : flowerFront,
-                  wide,
-                },
+              : latest.heartStems
+                ? {
+                    top: Math.max(measuredTop, 2.15),
+                    left: Math.min(bodyLeft - 0.18, -1.55),
+                    right: Math.max(bodyRight + 0.18, 1.55),
+                    front: -0.35,
+                    wide: false,
+                  }
+                : {
+                    top: measuredTop > 0.2 ? measuredTop : 2.2,
+                    left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
+                    right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
+                    front: flowerFront,
+                    wide,
+                  },
             ground: current && layout === "tucked" && !wide && !isHolidayTree && !latest.heartStems
               ? groundProbe([current.group, companions, floorGroup, ...(pedestal.visible ? [pedestal] : [])], probe, isGround)
               : undefined,
@@ -2351,24 +2359,30 @@ export function createGiftWorld(host: HTMLElement, options: {
       });
       return;
     }
-    // Heart-bending flowers: frame 1 or many photos cleanly BEHIND the living floral heart arch so the curving
-    // stems and blooms form a romantic foreground frame around the keepsake display (never blocked or clipped!).
+    // Heart-bending flowers with side layouts (Heart of photos, Fairy-light string, Scrapbook board):
+    // Stand the photo display cleanly BESIDE the living rose heart (never hidden behind the kissing rose heads!).
     if (latest.heartStems) {
-      const tall = Math.min(Math.max(measuredTop * 1.24, 1.82), 2.35);
-      const size = Math.min(tall / collage.height, (narrow ? 2.2 : 3.05) / collage.width);
+      const photoCount = collageInput?.photos.length ?? 4;
+      const heartH = Math.max(measuredTop, 2.0);
+      const tall = Math.min(heartH * (photoCount <= 2 ? 0.82 : 0.95), narrow ? 1.85 : 2.35);
+      const maxW = narrow ? 1.85 : photoCount <= 2 ? 1.85 : 2.65;
+      const size = Math.min(tall / collage.height, maxW / collage.width);
+      const turn = narrow ? 0.16 : 0.22;
       collageGroup.scale.setScalar(size);
       const h = collage.height * size;
       const halfW = (collage.width * size) / 2;
-      const z = -0.82;
-      Object.assign(collageAt, { x: 0, z, turn: 0 });
+      const heartLeft = Math.min(flowerLeft, bodyLeft, -1.35);
+      const x = heartLeft - halfW - (narrow ? 0.22 : 0.34);
+      const z = narrow ? 0.12 : 0.08;
+      Object.assign(collageAt, { x, z, turn });
       placeCollage();
-      const minX = Math.min(flowerLeft, -halfW - 0.12);
-      const maxX = Math.max(flowerRight, halfW + 0.12);
+      const minX = x - halfW - 0.16;
+      const maxX = Math.max(flowerRight, bodyRight, 1.35);
       Object.assign(viewTarget, {
-        shift: 0,
+        shift: (maxX + minX) * 0.48,
         minX, maxX,
-        front: Math.max(flowerFront, 0.4),
-        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * 1.04),
+        front: Math.max(flowerFront, z + collageDepth * size + 0.35),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.05 : 1.02)),
         top: Math.max(measuredTop, h),
         above: Math.max(current.view.above, h * 0.48),
       });

@@ -8,7 +8,7 @@ export const collageLayouts = ["tucked", "halo", "lights", "heart", "scrapbook"]
 export type CollageLayout = typeof collageLayouts[number];
 export const collageLabels: Record<CollageLayout, { name: string; line: string }> = {
   tucked: { name: "Tucked in the flowers", line: "Polaroids on florist picks, rising out of the bouquet" },
-  halo: { name: "Photo halo", line: "Polaroids float in a soft arch around the flowers" },
+  halo: { name: "Botanical arch", line: "Keepsake prints hanging from a grounded floral brass moon-gate" },
   lights: { name: "Fairy-light string", line: "Polaroids hanging from glowing string lights" },
   heart: { name: "Heart of photos", line: "Your photos fly in and form a heart" },
   scrapbook: { name: "Scrapbook board", line: "Scattered on a board with washi tape and doodles" },

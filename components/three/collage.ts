@@ -1028,11 +1028,12 @@ export function createCollage(
     const size = (c: Card, v: number) => c.group.scale.set(v, v, 1);
 
     if (layout === "halo") {
-      // Keep photos elegantly proportioned to the flowers (never giant billboards) and keep <= 6 photos together
-      // on the single graceful brass crescent arch so a 3rd photo never floats detached up in the sky!
-      const cy = wide ? Math.min(top * 0.48, 1.05) : top * (o.narrow ? 0.58 : 0.55);
-      const from = o.narrow ? 0.45 : wide ? 0.14 : -0.24, to = Math.PI - from;
-      const frontZ = wide ? Math.min(Math.max(a.front * 0.42 + 0.36, 0.54), 1.24) : -0.22;
+      // Grounded Botanical Brass Moon-Gate Arch: twin sweeping champagne-gold concentric hoops anchored on sculpted
+      // brass plinth bases on the floor, entwined with sage eucalyptus garlands & miniature rosebuds, with every
+      // keepsake print suspended gracefully from slender gold chains, eyelets & satin ribbon bows!
+      const cy = wide ? Math.min(top * 0.50, 1.12) : Math.max(top * (o.narrow ? 0.58 : 0.55), 1.02);
+      const from = o.narrow ? 0.38 : wide ? 0.14 : -0.14, to = Math.PI - from;
+      const frontZ = wide ? Math.min(Math.max(a.front * 0.42 + 0.36, 0.54), 1.24) : -0.18;
       const arch = (rx: number, ry: number) => {
         const pts = Array.from({ length: 161 }, (_, k) => { const t = from + ((to - from) * k) / 160; return new THREE.Vector2(Math.cos(t) * rx, Math.sin(t) * ry); });
         const lengths = [0];
@@ -1040,20 +1041,20 @@ export function createCollage(
         return { pts, lengths, length: lengths.at(-1)!, rx, ry };
       };
       const maxCardScale = wide
-        ? THREE.MathUtils.clamp(top * 0.36, 0.46, 0.62)
-        : THREE.MathUtils.clamp(top * 0.4, 0.52, 0.72);
+        ? THREE.MathUtils.clamp(top * 0.36, 0.48, 0.64)
+        : THREE.MathUtils.clamp(top * 0.42, 0.56, 0.78);
       const singleArchWanted = n <= 6;
       let s = o.narrow ? Math.min(0.68, maxCardScale) : maxCardScale;
       let rings: ReturnType<typeof arch>[] = [], counts: number[] = [];
       for (; ; s -= 0.03) {
         const cw = CARD_W * s, ch = CARD_H * s;
         rings = [wide
-          ? arch(Math.max(half * 0.88, 0.96) + cw * 0.46, Math.min(Math.max(top - cy, 0.54), 0.92) + ch * 0.22)
+          ? arch(Math.max(half * 0.90, 1.02) + cw * 0.50, Math.min(Math.max(top - cy, 0.58), 0.98) + ch * 0.24)
           : o.narrow
-            ? arch(half * 0.74 + cw * 0.48 + 0.08, Math.max(top - cy, 0.52) + ch * 0.62)
-            : arch(half + cw * 0.48 + 0.12, Math.max(top - cy, 0.52) + ch * 0.28)];
+            ? arch(half * 0.78 + cw * 0.50 + 0.10, Math.max(top - cy, 0.56) + ch * 0.58)
+            : arch(half + cw * 0.52 + 0.16, Math.max(top - cy, 0.58) + ch * 0.32)];
         for (let k = 1; k < 4; k++) rings.push(arch(rings[0].rx + k * ch * 1.32, rings[0].ry + k * ch * 1.32));
-        const caps = rings.map(r => Math.max(1, Math.floor(r.length / (Math.max(cw, ch) * 1.14 + 0.06))));
+        const caps = rings.map(r => Math.max(1, Math.floor(r.length / (Math.max(cw, ch) * 1.16 + 0.06))));
         if (singleArchWanted) {
           if (caps[0] >= n || s <= 0.32) { counts = [n]; break; }
           continue;
@@ -1064,58 +1065,179 @@ export function createCollage(
       }
       const cw = CARD_W * s, ch = CARD_H * s;
       const heart = new THREE.Vector3(0, cy, wide ? frontZ - 0.14 : -0.18);
+
+      // Grounded Twin-Ring Botanical Moon-Gate Arch safely behind all hanging prints (zero OBB collision!)
+      const deepestZ = wide ? frontZ - 0.22 : frontZ - (Math.max(1, counts.length) - 1) * 0.14 - 0.22;
+      const outerRing = rings[Math.min(counts.length - 1, rings.length - 1)];
+      const gateRx = outerRing.rx + cw * 0.42;
+      const gateRy = outerRing.ry + ch * 0.48;
+      const archCrownY = (x: number) => {
+        const u = Math.min(0.98, Math.abs(x) / Math.max(0.2, gateRx));
+        return cy + gateRy * Math.sqrt(Math.max(0.02, 1 - u * u));
+      };
+
+      const eyeletGeo = keep(new THREE.TorusGeometry(0.030, 0.0065, 8, 16));
+      const chainGeo = keep(new THREE.CylinderGeometry(0.0042, 0.0042, 1, 6));
+      const hookGeo = keep(new THREE.SphereGeometry(0.014, 8, 8));
+
       let i = 0;
       counts.forEach((count, ring) => {
         const r = rings[ring];
         for (let k = 0; k < count; k++, i++) {
-          const d = ((k + 0.5) / count) * r.length;
+          // For 2 photos, place them symmetrically on the graceful left & right moon-gate shoulders framing the flowers!
+          const frac = count === 2 ? (k === 0 ? 0.24 : 0.76) : (k + 0.5) / count;
+          const d = frac * r.length;
           const at = Math.max(1, r.lengths.findIndex(l => l >= d));
           const f = (d - r.lengths[at - 1]) / Math.max(1e-6, r.lengths[at] - r.lengths[at - 1]);
           const p = r.pts[at - 1].clone().lerp(r.pts[at], f);
           let angle = Math.atan2(p.y / r.ry, p.x / r.rx);
           if (angle < -Math.PI / 2) angle += Math.PI * 2;
           const c = card(photos[i], i, "center");
-          c.pos.set(p.x, cy + p.y, wide ? frontZ + ring * 0.12 - (k % 2) * 0.025 : frontZ - ring * 0.14 - (k % 2) * 0.03);
-          c.rot.set(0, 0, (angle - Math.PI / 2) * (wide ? 0.16 : 0.2) + (rnd() - 0.5) * 0.05);
+          const py = Math.max(ch * 0.55 + 0.08, cy + p.y);
+          const pz = wide ? frontZ + ring * 0.12 - (k % 2) * 0.025 : frontZ - ring * 0.14 - (k % 2) * 0.03;
+          c.pos.set(p.x, py, pz);
+          c.rot.set(0, 0, (angle - Math.PI / 2) * (wide ? 0.09 : 0.11));
           c.scale = s; c.delay = 0.15 + i * 0.06;
+
+          // Brushed-brass top eyelet + petite satin ribbon bow + slender gold chain rising up to the moon-gate crown!
+          const eyelet = new THREE.Mesh(eyeletGeo, brass);
+          eyelet.position.set(0, CARD_H / 2 + 0.018, -0.002);
+          eyelet.userData.noAO = true;
+          const bow = makeRibbonBow(keep, ribbonMat, 0.72);
+          bow.position.set(0, CARD_H / 2 - 0.004, THICK / 2 + 0.008);
+          c.group.add(eyelet, bow);
+
+          const topWorldY = py + (CARD_H * s) / 2;
+          const archYAtX = archCrownY(p.x);
+          const cordWorld = THREE.MathUtils.clamp(archYAtX - topWorldY, 0.12, 1.05);
+          const cordLocal = cordWorld / Math.max(0.25, s);
+          const chain = new THREE.Mesh(chainGeo, brass);
+          chain.scale.set(1, cordLocal, 1);
+          chain.position.set(0, CARD_H / 2 + 0.02 + cordLocal / 2, -0.008);
+          chain.userData.noAO = true;
+          const hook = new THREE.Mesh(hookGeo, pearl);
+          hook.position.set(0, CARD_H / 2 + 0.02 + cordLocal, -0.008);
+          hook.userData.noAO = true;
+          c.group.add(chain, hook);
+
           mark(c, cw, ch);
           cards.push(c);
         }
       });
 
-      // Delicate spun-gold filigree crescent arch safely behind all halo rings + floating micro-starlight sparkles
-      const deepestZ = wide ? frontZ - 0.14 : frontZ - (Math.max(1, counts.length) - 1) * 0.14 - 0.16;
-      const haloArch = rings[0];
-      const haloPts = Array.from({ length: 48 }, (_, k) => {
-        const t = from + ((to - from) * k) / 47;
-        return new THREE.Vector3(Math.cos(t) * haloArch.rx * 1.03, cy + Math.sin(t) * haloArch.ry * 1.03, deepestZ);
-      });
-      const haloTube = new THREE.Mesh(keep(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(haloPts), 64, 0.011, 8)), brass);
-      haloTube.userData.noAO = true;
-      object.add(haloTube);
+      // Build the grounded Moon-Gate Arch sweeping all the way down to floor plinths at y = 0 on both sides!
+      const makeGateCurve = (rx: number, ry: number, z: number) => {
+        const pts: THREE.Vector3[] = [];
+        // Left vertical/gently flared leg from floor plinth up to shoulder
+        for (let k = 0; k <= 8; k++) {
+          const u = k / 8;
+          const flare = Math.sin(u * Math.PI * 0.5);
+          pts.push(new THREE.Vector3(-rx * (0.94 + 0.06 * flare), 0.03 + u * (cy - 0.03), z));
+        }
+        // Upper sweeping elliptical moon-gate arch from left shoulder -> crown -> right shoulder
+        for (let k = 1; k < 36; k++) {
+          const ang = Math.PI - (k / 36) * Math.PI;
+          pts.push(new THREE.Vector3(Math.cos(ang) * rx, cy + Math.sin(ang) * ry, z));
+        }
+        // Right leg descending gracefully to floor plinth at y = 0
+        for (let k = 8; k >= 0; k--) {
+          const u = k / 8;
+          const flare = Math.sin(u * Math.PI * 0.5);
+          pts.push(new THREE.Vector3(rx * (0.94 + 0.06 * flare), 0.03 + u * (cy - 0.03), z));
+        }
+        return new THREE.CatmullRomCurve3(pts);
+      };
 
-      // Tiny glowing brass pearl beads along the filigree crescent (InstancedMesh)
-      const nodeCount = 15;
-      const nodes = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(0.022, 8, 8)), pearl, nodeCount);
-      const nm = new THREE.Matrix4();
-      for (let k = 0; k < nodeCount; k++) {
-        const t = from + ((to - from) * k) / (nodeCount - 1);
-        nm.makeTranslation(Math.cos(t) * haloArch.rx * 1.03, cy + Math.sin(t) * haloArch.ry * 1.03, deepestZ + 0.008);
-        nodes.setMatrixAt(k, nm);
+      const gateGroup = new THREE.Group();
+      const outerGateCurve = makeGateCurve(gateRx, gateRy, deepestZ);
+      const innerGateCurve = makeGateCurve(gateRx * 0.92, gateRy * 0.92, deepestZ - 0.02);
+      const outerTube = new THREE.Mesh(keep(new THREE.TubeGeometry(outerGateCurve, 120, 0.024, 10)), brass);
+      const innerTube = new THREE.Mesh(keep(new THREE.TubeGeometry(innerGateCurve, 110, 0.012, 8)), brass);
+      outerTube.userData.noAO = innerTube.userData.noAO = true;
+      gateGroup.add(outerTube, innerTube);
+
+      // Sculpted tiered brass & marble plinth bases anchoring both legs solidly on the ground (y = 0)
+      const baseFootGeo = keep(new THREE.CylinderGeometry(0.11, 0.13, 0.036, 18));
+      const baseCollarGeo = keep(new THREE.CylinderGeometry(0.068, 0.088, 0.042, 16));
+      for (const sx of [-1, 1]) {
+        const bx = sx * gateRx * 0.94;
+        const baseFoot = new THREE.Mesh(baseFootGeo, brass);
+        baseFoot.position.set(bx, 0.018, deepestZ);
+        const baseCollar = new THREE.Mesh(baseCollarGeo, pearl);
+        baseCollar.position.set(bx, 0.055, deepestZ);
+        baseFoot.userData.noAO = baseCollar.userData.noAO = true;
+        gateGroup.add(baseFoot, baseCollar);
       }
-      nodes.userData.noAO = true;
-      object.add(nodes);
 
-      const spPts = Array.from({ length: 20 }, (_, k) => {
-        const t = from + ((to - from) * (k + 0.5)) / 20;
-        const mul = 0.92 + rnd() * 0.28;
-        return new THREE.Vector3(Math.cos(t) * haloArch.rx * mul, cy + Math.sin(t) * haloArch.ry * mul, deepestZ + 0.08);
+      // Lush sculpted eucalyptus leaf garlands & miniature rosebuds entwined along the moon-gate arch (InstancedMesh)
+      const gLeafGeo = keep(new THREE.SphereGeometry(0.052, 8, 6));
+      gLeafGeo.scale(1.55, 0.62, 0.22);
+      const gBudGeo = keep(new THREE.DodecahedronGeometry(0.046, 1));
+      const gPearlGeo = keep(new THREE.SphereGeometry(0.020, 8, 8));
+      const leafCount = 44;
+      const budCount = 16;
+      const pearlCount = 22;
+      const gLeaves = new THREE.InstancedMesh(gLeafGeo, sageLeaf, leafCount);
+      const gBuds = new THREE.InstancedMesh(gBudGeo, miniBloom, budCount);
+      const gPearls = new THREE.InstancedMesh(gPearlGeo, pearl, pearlCount);
+      const gm = new THREE.Matrix4(), gq = new THREE.Quaternion(), gs = new THREE.Vector3(), gp = new THREE.Vector3();
+      for (let k = 0; k < leafCount; k++) {
+        const u = 0.06 + (k / (leafCount - 1)) * 0.88;
+        const pt = outerGateCurve.getPoint(u);
+        const tan = outerGateCurve.getTangent(u);
+        const side = k % 2 === 0 ? 1 : -1;
+        gp.copy(pt).add(new THREE.Vector3(tan.y * side * 0.046, -tan.x * side * 0.046, 0.012));
+        gq.setFromEuler(new THREE.Euler(0.22 * side, 0.3 * side, Math.atan2(tan.y, tan.x) + side * 0.62));
+        const sc = 0.85 + rnd() * 0.42;
+        gs.set(sc, sc, sc);
+        gm.compose(gp, gq, gs);
+        gLeaves.setMatrixAt(k, gm);
+      }
+      for (let k = 0; k < budCount; k++) {
+        const u = 0.14 + (k / (budCount - 1)) * 0.72;
+        const pt = outerGateCurve.getPoint(u);
+        gp.copy(pt).add(new THREE.Vector3((rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.04, 0.022));
+        gq.setFromEuler(new THREE.Euler(rnd(), rnd(), rnd()));
+        const bs = 0.82 + rnd() * 0.45;
+        gs.set(bs, bs, bs * 0.78);
+        gm.compose(gp, gq, gs);
+        gBuds.setMatrixAt(k, gm);
+      }
+      for (let k = 0; k < pearlCount; k++) {
+        const u = 0.12 + (k / (pearlCount - 1)) * 0.76;
+        const pt = innerGateCurve.getPoint(u);
+        gm.makeTranslation(pt.x, pt.y, pt.z + 0.008);
+        gPearls.setMatrixAt(k, gm);
+      }
+      gLeaves.userData.noAO = gBuds.userData.noAO = gPearls.userData.noAO = true;
+      gateGroup.add(gLeaves, gBuds, gPearls);
+      object.add(gateGroup);
+
+      // Crown satin ribbon bow crowning the apex of the moon-gate
+      const apexBow = makeRibbonBow(keep, ribbonMat, 1.9);
+      apexBow.position.set(0, cy + gateRy, deepestZ + 0.028);
+      gateGroup.add(apexBow);
+
+      // Warm floating starlight sparkles drifting softly around the botanical moon-gate
+      const spPts = Array.from({ length: 24 }, (_, k) => {
+        const u = 0.12 + ((k + 0.5) / 24) * 0.76;
+        const pt = outerGateCurve.getPoint(u);
+        return new THREE.Vector3(pt.x * (0.94 + rnd() * 0.14), pt.y + (rnd() - 0.5) * 0.18, deepestZ + 0.09);
       });
-      const tickSparkles = addSparkles(spPts, 0.22, theme.night ? "#ffe8b0" : "#ffdca8");
+      const tickSparkles = addSparkles(spPts, 0.24, theme.night ? "#ffe8b0" : "#ffdca8");
       animate = (t, time) => {
         const aHalo = smoother(clamp01(t / 0.7));
-        haloTube.visible = nodes.visible = aHalo > 0.01;
+        gateGroup.visible = aHalo > 0.01;
+        gateGroup.scale.set(1, Math.max(0.001, aHalo), 1);
         tickSparkles(t, time);
+      };
+
+      // Update bounding reach to include the full grounded moon-gate arch
+      reach = {
+        minX: Math.min(reach.minX, -gateRx - 0.14),
+        maxX: Math.max(reach.maxX, gateRx + 0.14),
+        top: Math.max(reach.top, cy + gateRy + 0.12),
+        front: reach.front,
       };
 
       move = (c, i, arrived, time) => {
@@ -1123,9 +1245,9 @@ export function createCollage(
         c.hoverAmt += ((hovered === i ? 1 : 0) - c.hoverAmt) * 0.18;
         const lift = c.hoverAmt;
         c.group.position.lerpVectors(heart, c.pos, e);
-        c.group.position.y += Math.sin(time * 0.9 + i * 0.8) * 0.028 * arrived + lift * 0.05;
+        c.group.position.y += Math.sin(time * 0.85 + i * 0.8) * 0.016 * arrived + lift * 0.04;
         c.group.position.z += lift * 0.16;
-        c.group.rotation.set(0, (1 - e) * Math.PI * 0.55, c.rot.z * e + Math.sin(time * 0.6 + i * 1.7) * 0.022 * arrived);
+        c.group.rotation.set(0, (1 - e) * Math.PI * 0.45, c.rot.z * e + Math.sin(time * 0.7 + i * 1.5) * 0.024 * arrived);
         size(c, arrived <= 0 ? 0.0001 : c.scale * (0.3 + 0.7 * easeOutBack(arrived)) * (1 + lift * 0.11));
       };
     } else {
