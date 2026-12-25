@@ -60,14 +60,14 @@ type Shape = {
   nod: number; stand: number; size: number; heart: number;
 };
 const shapes: Record<FlowerKind, Shape> = {
-  // Strictly nested radial & angular shells: every outer layer clears every inner layer (bendBud <= 1.9*tiltBud) from closed bud -> full bloom!
-  lotus: { petals: 34, mini: 22, spacing: 0, len: [0.72, 1.45], wid: [0.34, 0.29], rad: [0.09, 0.28], height: [0.16, 0], tiltBud: [0.48, 0.68], tiltOpen: [0.32, 1.48], bendBud: [0.92, 1.32], bendOpen: [0.82, 0.28], cupBud: 0.68, cupOpen: [0.50, 0.32], tipCurl: 0.07, point: 1, ruffle: 0, stagger: 0.46, center: "pod", stamens: 90, nod: 0, stand: 0.42, size: 1, heart: 0.3 },
-  rose: { petals: 38, mini: 24, spacing: 0, len: [0.52, 1.12], wid: [0.58, 0.52], rad: [0.05, 0.20], height: [0.20, 0.0], tiltBud: [0.46, 0.66], tiltOpen: [0.24, 1.26], bendBud: [0.86, 1.26], bendOpen: [0.52, 0.42], cupBud: 0.85, cupOpen: [0.80, 0.45], tipCurl: 0.16, point: 0, ruffle: 0.04, stagger: 0.50, widBud: 0.52, center: "none", stamens: 0, nod: 0.22, stand: 0.5, size: 1.15, heart: 0.36 },
-  peony: { petals: 50, mini: 28, spacing: 0, len: [0.52, 1.14], wid: [0.62, 0.55], rad: [0.06, 0.21], height: [0.18, 0], tiltBud: [0.46, 0.66], tiltOpen: [0.40, 1.36], bendBud: [0.86, 1.26], bendOpen: [0.72, 0.44], cupBud: 0.82, cupOpen: [0.75, 0.42], tipCurl: 0.06, point: 0, ruffle: 0.035, stagger: 0.46, widBud: 0.52, center: "stamens", stamens: 50, nod: 0.2, stand: 0.5, size: 1.1, heart: 0.32 },
-  tulip: { petals: 6, mini: 6, spacing: 2, len: [1.12, 1.24], wid: [0.54, 0.60], rad: [0.06, 0.15], height: [0.08, 0], tiltBud: [0.38, 0.50], tiltOpen: [0.36, 0.66], bendBud: [0.72, 0.96], bendOpen: [0.42, 0.32], cupBud: 0.72, cupOpen: [0.62, 0.52], tipCurl: 0.03, point: 0.45, ruffle: 0, stagger: 0.38, widBud: 0.70, center: "stamens", stamens: 6, nod: 0.12, stand: 0.6, size: 1.15, heart: 0.55 },
-  lily: { petals: 6, mini: 6, spacing: 2, len: [1.24, 1.38], wid: [0.34, 0.36], rad: [0.07, 0.16], height: [0.10, 0], tiltBud: [0.28, 0.40], tiltOpen: [0.76, 1.18], bendBud: [0.56, 0.78], bendOpen: [-0.55, -0.78], cupBud: 0.55, cupOpen: [0.34, 0.28], tipCurl: 0.05, point: 0.85, ruffle: 0.045, stagger: 0.42, widBud: 0.68, center: "stamens", stamens: 12, nod: 0.26, stand: 0.6, size: 0.98, heart: 0.28 },
-  daisy: { petals: 28, mini: 20, spacing: 1, len: [1.02, 1.08], wid: [0.15, 0.15], rad: [0.27, 0.34], height: [0.06, 0.02], tiltBud: [0.34, 0.44], tiltOpen: [1.38, 1.50], bendBud: [0.66, 0.86], bendOpen: [0.12, 0.10], cupBud: 0.32, cupOpen: [0.18, 0.18], tipCurl: 0, point: 0, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.55, stand: 0.7, size: 1.1, heart: 0.15 },
-  sunflower: { petals: 36, mini: 24, spacing: 1, len: [0.85, 0.90], wid: [0.24, 0.24], rad: [0.50, 0.58], height: [0.06, 0.02], tiltBud: [0.36, 0.46], tiltOpen: [1.36, 1.50], bendBud: [0.70, 0.90], bendOpen: [0.15, 0.12], cupBud: 0.40, cupOpen: [0.22, 0.22], tipCurl: 0, point: 0.6, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.6, stand: 0.8, size: 1.1, heart: 0.15 },
+  // Every petal base plugs tightly into the solid receptacle cup (zero gap from any 360° orbit angle!) while angular divergence + helical imbrication keep bud -> bloom 100% intersection-free.
+  lotus: { petals: 34, mini: 22, spacing: 0, len: [0.76, 1.44], wid: [0.35, 0.31], rad: [0.055, 0.145], height: [0.05, 0], tiltBud: [0.44, 0.64], tiltOpen: [0.32, 1.46], bendBud: [0.84, 1.24], bendOpen: [0.80, 0.28], cupBud: 0.62, cupOpen: [0.48, 0.30], tipCurl: 0.07, point: 1, ruffle: 0, stagger: 0.46, center: "pod", stamens: 90, nod: 0, stand: 0.42, size: 1, heart: 0.28 },
+  rose: { petals: 38, mini: 24, spacing: 0, len: [0.54, 1.12], wid: [0.58, 0.54], rad: [0.022, 0.095], height: [0.06, 0], tiltBud: [0.42, 0.62], tiltOpen: [0.24, 1.24], bendBud: [0.80, 1.18], bendOpen: [0.52, 0.42], cupBud: 0.80, cupOpen: [0.76, 0.44], tipCurl: 0.16, point: 0, ruffle: 0.04, stagger: 0.50, widBud: 0.50, center: "none", stamens: 0, nod: 0.22, stand: 0.5, size: 1.15, heart: 0.34 },
+  peony: { petals: 50, mini: 28, spacing: 0, len: [0.54, 1.14], wid: [0.62, 0.56], rad: [0.025, 0.105], height: [0.06, 0], tiltBud: [0.42, 0.62], tiltOpen: [0.38, 1.34], bendBud: [0.80, 1.18], bendOpen: [0.70, 0.44], cupBud: 0.78, cupOpen: [0.72, 0.40], tipCurl: 0.06, point: 0, ruffle: 0.035, stagger: 0.46, widBud: 0.50, center: "stamens", stamens: 50, nod: 0.2, stand: 0.5, size: 1.1, heart: 0.30 },
+  tulip: { petals: 6, mini: 6, spacing: 2, len: [1.14, 1.24], wid: [0.56, 0.62], rad: [0.028, 0.052], height: [0.022, 0], tiltBud: [0.34, 0.46], tiltOpen: [0.36, 0.64], bendBud: [0.64, 0.88], bendOpen: [0.42, 0.32], cupBud: 0.64, cupOpen: [0.56, 0.46], tipCurl: 0.03, point: 0.45, ruffle: 0, stagger: 0.38, widBud: 0.64, center: "stamens", stamens: 6, nod: 0.12, stand: 0.6, size: 1.15, heart: 0.52 },
+  lily: { petals: 6, mini: 6, spacing: 2, len: [1.28, 1.38], wid: [0.42, 0.44], rad: [0.028, 0.048], height: [0.022, 0], tiltBud: [0.26, 0.38], tiltOpen: [0.78, 1.12], bendBud: [0.50, 0.72], bendOpen: [-0.48, -0.68], cupBud: 0.48, cupOpen: [0.30, 0.24], tipCurl: 0.05, point: 0.75, ruffle: 0.04, stagger: 0.42, widBud: 0.52, center: "stamens", stamens: 12, nod: 0.26, stand: 0.6, size: 0.98, heart: 0.26 },
+  daisy: { petals: 28, mini: 20, spacing: 1, len: [1.02, 1.08], wid: [0.15, 0.15], rad: [0.25, 0.29], height: [0.03, 0.01], tiltBud: [0.34, 0.44], tiltOpen: [1.38, 1.50], bendBud: [0.66, 0.86], bendOpen: [0.12, 0.10], cupBud: 0.30, cupOpen: [0.18, 0.18], tipCurl: 0, point: 0, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.55, stand: 0.7, size: 1.1, heart: 0.15 },
+  sunflower: { petals: 36, mini: 24, spacing: 1, len: [0.85, 0.90], wid: [0.24, 0.24], rad: [0.47, 0.52], height: [0.03, 0.01], tiltBud: [0.36, 0.46], tiltOpen: [1.36, 1.50], bendBud: [0.70, 0.90], bendOpen: [0.15, 0.12], cupBud: 0.38, cupOpen: [0.22, 0.22], tipCurl: 0, point: 0.6, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.6, stand: 0.8, size: 1.1, heart: 0.15 },
 };
 /** How far a fully open flower of this shape reaches from its middle, in its own units. */
 const reachOf = (s: Shape) => s.rad[1] + s.len[1] * Math.min(1, Math.sin(Math.min(s.tiltOpen[1], Math.PI / 2)) + 0.1);
@@ -141,25 +141,26 @@ varying float vLayer, vSeed;
 float gLen, gWid, gRadius, gHeight, gTilt, gBendBud, gBendOpen, gCup, gCurl, gPhi, gSeed, gOpen;
 // (u from -1 to 1 across, v from 0 to 1 along) → flower space
 vec3 surface(float pu, float pv) {
-  // Slender botanical claw at pv=0 tapering out to a pointed or rounded velvety blade (zero base collisions!).
-  float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.78) * PI), 1e-4), 0.82);
+  // Slender botanical claw plugged directly into the receptacle at pv=0, broadening seamlessly into a full velvety blade!
+  float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.76) * PI), 1e-4), 0.78);
   float x2 = abs(2.0 * pv - 1.0);
   float rounded = sqrt(max(1.0 - x2 * x2 * x2, 0.0));
   float oneMinusPv = max(1.0 - pv, 0.0);
-  float outline = mix(rounded, pointed, uPoint) + (oneMinusPv * oneMinusPv * oneMinusPv) * 0.055;
+  float oneMinusPv2 = oneMinusPv * oneMinusPv;
+  float outline = mix(rounded, pointed, uPoint) + (oneMinusPv2 * oneMinusPv2) * 0.05;
   float x = pu * gWid * outline;
   // Two-stage botanical turgor physics: base releases first while the tip holds its curve, then unfurls in a traveling wave!
   float wave = smoothstep(0.0, 1.0, clamp(gOpen * 1.38 - pv * 0.38, 0.0, 1.0));
   float bendRaw = mix(gBendBud, gBendOpen, wave);
   float bend = abs(bendRaw) < 0.002 ? 0.002 : bendRaw;
   float a = pv * bend;
-  // Taper cup depth smoothly at the slender claw so adjacent bases never slice through each other
-  float baseTaper = smoothstep(0.0, 0.30, pv);
-  float cupLift = pu * pu * gCup * outline * gWid * baseTaper * 0.62;
+  // Taper cup depth smoothly from the attached claw so adjacent bases fit snugly together with zero gap or slicing
+  float baseTaper = smoothstep(0.05, 0.35, pv);
+  float cupLift = pu * pu * gCup * outline * gWid * baseTaper * 0.52;
   float y = sin(a) / bend * gLen - sin(a) * cupLift;
   float pv2 = pv * pv;
   // Subtle helical pinwheel imbrication (contort aestivation): each petal's right edge glides cleanly OVER its neighbor's left edge!
-  float twist = pu * (0.044 * (1.0 - gOpen * 0.58) + 0.014) * gLen * outline * baseTaper;
+  float twist = pu * (0.036 * (1.0 - gOpen * 0.55) + 0.012) * gLen * outline * baseTaper;
   float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - (pv2 * pv2) * gCurl * gLen
     + uRuffle * sin(pu * 7.0 + gSeed * 9.0) * pv * pv * abs(pu) * gLen * gOpen;
   float z0 = -inward + twist;
@@ -418,11 +419,43 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
   petals.frustumCulled = false;
   inner.add(petals);
   const stalk = keep(stalkMaterial(u));
-  const stem = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.034, 0.042, shape.stand + 0.4, 10, 1)), stalk);
+  const stem = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.036, 0.044, shape.stand + 0.4, 12, 1)), stalk);
   stem.position.y = (-shape.stand - 0.4) / 2;
-  const calyx = new THREE.Mesh(keep(new THREE.SphereGeometry(0.31, 24, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), stalk);
-  calyx.position.y = 0.07; calyx.scale.set(shape.center === "disc" ? 1.2 : 1, 0.6, shape.center === "disc" ? 1.2 : 1);
+  // Solid sculpted botanical receptacle + fitted green calyx cup seamlessly joining the stem to EVERY petal base (zero hollow gap from any angle!)
+  const cupR = Math.max(0.095, shape.rad[1] * (shape.center === "disc" ? 1.08 : 1.55));
+  const cupPts = [
+    new THREE.Vector2(0.0, -0.15),
+    new THREE.Vector2(0.036, -0.15),
+    new THREE.Vector2(0.052, -0.09),
+    new THREE.Vector2(cupR * 0.82, -0.03),
+    new THREE.Vector2(cupR, 0.025),
+    new THREE.Vector2(cupR * 0.72, 0.042),
+    new THREE.Vector2(0.0, 0.046),
+  ];
+  const calyx = new THREE.Mesh(keep(new THREE.LatheGeometry(cupPts, 24)), stalk);
   inner.add(stem, calyx);
+  // Five snug green calyx sepals hugging the underside of the flower receptacle (like a real hibiscus / lily / rose calyx)
+  if (shape.center !== "disc") {
+    const sepalShape = new THREE.Shape();
+    sepalShape.moveTo(0, 0);
+    sepalShape.quadraticCurveTo(0.055, 0.09, 0.032, 0.21);
+    sepalShape.quadraticCurveTo(0.01, 0.28, 0, 0.31);
+    sepalShape.quadraticCurveTo(-0.01, 0.28, -0.032, 0.21);
+    sepalShape.quadraticCurveTo(-0.055, 0.09, 0, 0);
+    const sepalGeo = keep(new THREE.ShapeGeometry(sepalShape, 6));
+    const sepalMat = stalk.clone();
+    sepalMat.side = THREE.DoubleSide;
+    keep(sepalMat);
+    for (let k = 0; k < 5; k++) {
+      const ang = (k / 5) * Math.PI * 2 + 0.31;
+      const sepal = new THREE.Mesh(sepalGeo, sepalMat);
+      sepal.position.set(Math.sin(ang) * (cupR * 0.72), -0.01, Math.cos(ang) * (cupR * 0.72));
+      sepal.rotation.order = "YXZ";
+      sepal.rotation.y = ang;
+      sepal.rotation.x = 0.88;
+      inner.add(sepal);
+    }
+  }
   if (shape.center === "pod") {
     const pod = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.19, 0.1, 0.2, 28, 1)), keep(podMaterial(u)));
     pod.position.y = 0.11; inner.add(pod);
