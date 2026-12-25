@@ -48,26 +48,37 @@ const v3 = (v: THREE.Vector3) => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.z)})`;
  * round like rays, 2 two whorls of three (tulips, lilies). point: 1 a pointed tip, 0 a rounded one.
  */
 type Shape = {
-  petals: number; mini: number; spacing: 0 | 1 | 2;
+  petals: number; mini: number; spacing: 0 | 1 | 2 | 3;
   len: [number, number]; wid: [number, number]; rad: [number, number]; height: [number, number];
   tiltBud: [number, number]; tiltOpen: [number, number]; bendBud: [number, number]; bendOpen: [number, number];
   cupBud: number; cupOpen: [number, number]; tipCurl: number; point: number; ruffle: number; stagger: number;
   /** How narrow the petals are while closed (1 as open): broad rose petals wrap into a smooth teardrop bud this way. */
   widBud?: number;
-  /** What sits in the middle: a lotus seed pod, a daisy's disc, stamens, or nothing (a rose's heart is petals). */
-  center: "pod" | "disc" | "stamens" | "none"; stamens: number;
+  /** What sits in the middle: a lotus seed pod, a daisy's disc, stamens, a hibiscus stamen column, or nothing. */
+  center: "pod" | "disc" | "stamens" | "column" | "none"; stamens: number;
   /** How far the head nods toward the viewer (flat faces like daisies), how high it stands, how big, and where its light sits. */
   nod: number; stand: number; size: number; heart: number;
 };
+/** Authentic gumamela / hibiscus: 5 broad, velvety ruffled petals in a contort pinwheel whorl + iconic rising stamen column & golden pollen crown! */
+const hibiscusShape: Shape = {
+  petals: 5, mini: 5, spacing: 3,
+  len: [1.26, 1.32], wid: [0.60, 0.62], rad: [0.030, 0.044], height: [0.014, 0],
+  tiltBud: [0.24, 0.30], tiltOpen: [1.02, 1.12],
+  bendBud: [0.44, 0.56], bendOpen: [-0.24, -0.32],
+  cupBud: 0.44, cupOpen: [0.22, 0.20],
+  tipCurl: 0.08, point: 0.06, ruffle: 0.052, stagger: 0.28, widBud: 0.44,
+  center: "column", stamens: 26, nod: 0.30, stand: 0.60, size: 1.02, heart: 0.28,
+};
+const shapeFor = (kind: FlowerKind, form?: string): Shape => (form === "hibiscus" ? hibiscusShape : shapes[kind]);
 const shapes: Record<FlowerKind, Shape> = {
-  // Every petal base plugs tightly into the solid receptacle cup (zero gap from any 360° orbit angle!) while angular divergence + helical imbrication keep bud -> bloom 100% intersection-free.
-  lotus: { petals: 34, mini: 22, spacing: 0, len: [0.76, 1.44], wid: [0.35, 0.31], rad: [0.055, 0.145], height: [0.05, 0], tiltBud: [0.44, 0.64], tiltOpen: [0.32, 1.46], bendBud: [0.84, 1.24], bendOpen: [0.80, 0.28], cupBud: 0.62, cupOpen: [0.48, 0.30], tipCurl: 0.07, point: 1, ruffle: 0, stagger: 0.46, center: "pod", stamens: 90, nod: 0, stand: 0.42, size: 1, heart: 0.28 },
-  rose: { petals: 38, mini: 24, spacing: 0, len: [0.54, 1.12], wid: [0.58, 0.54], rad: [0.022, 0.095], height: [0.06, 0], tiltBud: [0.42, 0.62], tiltOpen: [0.24, 1.24], bendBud: [0.80, 1.18], bendOpen: [0.52, 0.42], cupBud: 0.80, cupOpen: [0.76, 0.44], tipCurl: 0.16, point: 0, ruffle: 0.04, stagger: 0.50, widBud: 0.50, center: "none", stamens: 0, nod: 0.22, stand: 0.5, size: 1.15, heart: 0.34 },
-  peony: { petals: 50, mini: 28, spacing: 0, len: [0.54, 1.14], wid: [0.62, 0.56], rad: [0.025, 0.105], height: [0.06, 0], tiltBud: [0.42, 0.62], tiltOpen: [0.38, 1.34], bendBud: [0.80, 1.18], bendOpen: [0.70, 0.44], cupBud: 0.78, cupOpen: [0.72, 0.40], tipCurl: 0.06, point: 0, ruffle: 0.035, stagger: 0.46, widBud: 0.50, center: "stamens", stamens: 50, nod: 0.2, stand: 0.5, size: 1.1, heart: 0.30 },
-  tulip: { petals: 6, mini: 6, spacing: 2, len: [1.14, 1.24], wid: [0.56, 0.62], rad: [0.028, 0.052], height: [0.022, 0], tiltBud: [0.34, 0.46], tiltOpen: [0.36, 0.64], bendBud: [0.64, 0.88], bendOpen: [0.42, 0.32], cupBud: 0.64, cupOpen: [0.56, 0.46], tipCurl: 0.03, point: 0.45, ruffle: 0, stagger: 0.38, widBud: 0.64, center: "stamens", stamens: 6, nod: 0.12, stand: 0.6, size: 1.15, heart: 0.52 },
-  lily: { petals: 6, mini: 6, spacing: 2, len: [1.28, 1.38], wid: [0.42, 0.44], rad: [0.028, 0.048], height: [0.022, 0], tiltBud: [0.26, 0.38], tiltOpen: [0.78, 1.12], bendBud: [0.50, 0.72], bendOpen: [-0.48, -0.68], cupBud: 0.48, cupOpen: [0.30, 0.24], tipCurl: 0.05, point: 0.75, ruffle: 0.04, stagger: 0.42, widBud: 0.52, center: "stamens", stamens: 12, nod: 0.26, stand: 0.6, size: 0.98, heart: 0.26 },
-  daisy: { petals: 28, mini: 20, spacing: 1, len: [1.02, 1.08], wid: [0.15, 0.15], rad: [0.25, 0.29], height: [0.03, 0.01], tiltBud: [0.34, 0.44], tiltOpen: [1.38, 1.50], bendBud: [0.66, 0.86], bendOpen: [0.12, 0.10], cupBud: 0.30, cupOpen: [0.18, 0.18], tipCurl: 0, point: 0, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.55, stand: 0.7, size: 1.1, heart: 0.15 },
-  sunflower: { petals: 36, mini: 24, spacing: 1, len: [0.85, 0.90], wid: [0.24, 0.24], rad: [0.47, 0.52], height: [0.03, 0.01], tiltBud: [0.36, 0.46], tiltOpen: [1.36, 1.50], bendBud: [0.70, 0.90], bendOpen: [0.15, 0.12], cupBud: 0.38, cupOpen: [0.22, 0.22], tipCurl: 0, point: 0.6, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.6, stand: 0.8, size: 1.1, heart: 0.15 },
+  // Every petal base plugs tightly into the solid receptacle cup (zero gap from any 360° orbit angle!) while smooth obovate crowns & Fibonacci/whorl divergence keep bud -> bloom 100% organic & intersection-free.
+  lotus: { petals: 34, mini: 22, spacing: 0, len: [0.76, 1.44], wid: [0.34, 0.30], rad: [0.055, 0.145], height: [0.06, 0], tiltBud: [0.44, 0.64], tiltOpen: [0.30, 1.44], bendBud: [0.84, 1.24], bendOpen: [0.82, 0.28], cupBud: 0.58, cupOpen: [0.46, 0.28], tipCurl: 0.08, point: 1, ruffle: 0, stagger: 0.46, center: "pod", stamens: 90, nod: 0, stand: 0.42, size: 1, heart: 0.28 },
+  rose: { petals: 40, mini: 24, spacing: 0, len: [0.58, 1.16], wid: [0.52, 0.50], rad: [0.024, 0.11], height: [0.14, 0], tiltBud: [0.40, 0.60], tiltOpen: [0.16, 1.18], bendBud: [0.78, 1.14], bendOpen: [1.55, 0.42], cupBud: 0.64, cupOpen: [0.68, 0.34], tipCurl: 0.24, point: 0, ruffle: 0.035, stagger: 0.52, widBud: 0.48, center: "none", stamens: 0, nod: 0.24, stand: 0.5, size: 1.14, heart: 0.36 },
+  peony: { petals: 52, mini: 28, spacing: 0, len: [0.56, 1.16], wid: [0.54, 0.52], rad: [0.026, 0.115], height: [0.12, 0], tiltBud: [0.40, 0.60], tiltOpen: [0.34, 1.32], bendBud: [0.78, 1.14], bendOpen: [1.12, 0.42], cupBud: 0.62, cupOpen: [0.64, 0.34], tipCurl: 0.10, point: 0, ruffle: 0.045, stagger: 0.48, widBud: 0.48, center: "stamens", stamens: 50, nod: 0.22, stand: 0.5, size: 1.1, heart: 0.30 },
+  tulip: { petals: 6, mini: 6, spacing: 2, len: [1.14, 1.24], wid: [0.54, 0.60], rad: [0.028, 0.052], height: [0.022, 0], tiltBud: [0.34, 0.46], tiltOpen: [0.36, 0.64], bendBud: [0.64, 0.88], bendOpen: [0.42, 0.32], cupBud: 0.58, cupOpen: [0.52, 0.44], tipCurl: 0.04, point: 0.40, ruffle: 0, stagger: 0.38, widBud: 0.62, center: "stamens", stamens: 6, nod: 0.12, stand: 0.6, size: 1.15, heart: 0.52 },
+  lily: { petals: 6, mini: 6, spacing: 2, len: [1.28, 1.38], wid: [0.40, 0.42], rad: [0.028, 0.048], height: [0.022, 0], tiltBud: [0.26, 0.38], tiltOpen: [0.78, 1.12], bendBud: [0.50, 0.72], bendOpen: [-0.48, -0.68], cupBud: 0.46, cupOpen: [0.28, 0.22], tipCurl: 0.06, point: 0.80, ruffle: 0.04, stagger: 0.42, widBud: 0.52, center: "stamens", stamens: 12, nod: 0.26, stand: 0.6, size: 0.98, heart: 0.26 },
+  daisy: { petals: 28, mini: 20, spacing: 1, len: [1.02, 1.08], wid: [0.15, 0.15], rad: [0.25, 0.29], height: [0.03, 0.01], tiltBud: [0.34, 0.44], tiltOpen: [1.38, 1.50], bendBud: [0.66, 0.86], bendOpen: [0.12, 0.10], cupBud: 0.28, cupOpen: [0.16, 0.16], tipCurl: 0, point: 0, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.55, stand: 0.7, size: 1.1, heart: 0.15 },
+  sunflower: { petals: 36, mini: 24, spacing: 1, len: [0.85, 0.90], wid: [0.24, 0.24], rad: [0.47, 0.52], height: [0.03, 0.01], tiltBud: [0.36, 0.46], tiltOpen: [1.36, 1.50], bendBud: [0.70, 0.90], bendOpen: [0.15, 0.12], cupBud: 0.36, cupOpen: [0.20, 0.20], tipCurl: 0, point: 0.6, ruffle: 0, stagger: 0.32, center: "disc", stamens: 0, nod: 0.6, stand: 0.8, size: 1.1, heart: 0.15 },
 };
 /** How far a fully open flower of this shape reaches from its middle, in its own units. */
 const reachOf = (s: Shape) => s.rad[1] + s.len[1] * Math.min(1, Math.sin(Math.min(s.tiltOpen[1], Math.PI / 2)) + 0.1);
@@ -141,28 +152,36 @@ varying float vLayer, vSeed;
 float gLen, gWid, gRadius, gHeight, gTilt, gBendBud, gBendOpen, gCup, gCurl, gPhi, gSeed, gOpen;
 // (u from -1 to 1 across, v from 0 to 1 along) → flower space
 vec3 surface(float pu, float pv) {
-  // Slender botanical claw plugged directly into the receptacle at pv=0, broadening seamlessly into a full velvety blade!
+  // True silky obovate botanical petal: slender attached claw at pv=0, lush rounded waist at pv=0.58, smooth semicircular crown at top (ZERO boxy flat edge!).
   float pointed = pow(max(sin(pow(max(pv, 1e-4), 0.76) * PI), 1e-4), 0.78);
-  float x2 = abs(2.0 * pv - 1.0);
-  float rounded = sqrt(max(1.0 - x2 * x2 * x2, 0.0));
-  float oneMinusPv = max(1.0 - pv, 0.0);
-  float oneMinusPv2 = oneMinusPv * oneMinusPv;
-  float outline = mix(rounded, pointed, uPoint) + (oneMinusPv2 * oneMinusPv2) * 0.05;
+  float botT = clamp(pv / 0.58, 0.0, 1.0);
+  float topT = clamp((pv - 0.58) / 0.42, 0.0, 1.0);
+  float rounded = pv < 0.58
+    ? mix(0.08, 1.0, pow(sin(botT * PI * 0.5), 0.85))
+    : sqrt(max(1.0 - topT * topT, 0.0));
+  float outline = mix(rounded, pointed, uPoint);
   float x = pu * gWid * outline;
+  // Curve the crown arch smoothly downward toward the lateral corners so rounded rose/peony/hibiscus petals NEVER form flat straight horizontal bars!
+  float roundMask = 1.0 - uPoint;
+  float pvEff = pv * (1.0 - 0.18 * pu * pu * smoothstep(0.32, 1.0, pv) * roundMask);
   // Two-stage botanical turgor physics: base releases first while the tip holds its curve, then unfurls in a traveling wave!
-  float wave = smoothstep(0.0, 1.0, clamp(gOpen * 1.38 - pv * 0.38, 0.0, 1.0));
+  float wave = smoothstep(0.0, 1.0, clamp(gOpen * 1.38 - pvEff * 0.38, 0.0, 1.0));
   float bendRaw = mix(gBendBud, gBendOpen, wave);
   float bend = abs(bendRaw) < 0.002 ? 0.002 : bendRaw;
-  float a = pv * bend;
-  // Taper cup depth smoothly from the attached claw so adjacent bases fit snugly together with zero gap or slicing
-  float baseTaper = smoothstep(0.05, 0.35, pv);
-  float cupLift = pu * pu * gCup * outline * gWid * baseTaper * 0.52;
+  float a = pvEff * bend;
+  // Taper cup depth smoothly from the attached claw & soften at the crown lip so petals look velvety organic, never boxy!
+  float baseTaper = smoothstep(0.05, 0.34, pv);
+  float crownSoft = 1.0 - 0.42 * smoothstep(0.65, 1.0, pv) * roundMask;
+  float cupLift = pu * pu * gCup * outline * gWid * baseTaper * crownSoft * 0.48;
   float y = sin(a) / bend * gLen - sin(a) * cupLift;
-  float pv2 = pv * pv;
-  // Subtle helical pinwheel imbrication (contort aestivation): each petal's right edge glides cleanly OVER its neighbor's left edge!
-  float twist = pu * (0.036 * (1.0 - gOpen * 0.55) + 0.012) * gLen * outline * baseTaper;
-  float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - (pv2 * pv2) * gCurl * gLen
-    + uRuffle * sin(pu * 7.0 + gSeed * 9.0) * pv * pv * abs(pu) * gLen * gOpen;
+  float pv3 = pvEff * pvEff * pvEff;
+  // Subtle helical pinwheel imbrication for small whorls (lily, tulip, gumamela) so adjacent edges glide smoothly OVER each other
+  float whorlMask = step(1.5, uSpacing);
+  float twist = whorlMask * pu * (0.036 * (1.0 - gOpen * 0.55) + 0.012) * gLen * outline * baseTaper;
+  // Velvety central lip scroll (classic rose/hibiscus recurved crown edge, tapering softly toward lateral edges)
+  float lipScroll = pv3 * gCurl * gLen * (1.0 - 0.42 * pu * pu);
+  float inward = (1.0 - cos(a)) / bend * gLen + cos(a) * cupLift - lipScroll
+    + uRuffle * sin(pu * 6.5 + gSeed * 9.0) * pvEff * pvEff * (0.35 + 0.65 * abs(pu)) * gLen * gOpen;
   float z0 = -inward + twist;
   float y1 = y * cos(gTilt) - z0 * sin(gTilt) + gHeight;
   float z1 = y * sin(gTilt) + z0 * cos(gTilt) + gRadius;
@@ -173,7 +192,8 @@ void main() {
   float layer, phi;
   if (uSpacing < 0.5) { layer = idx / max(uCount - 1.0, 1.0); phi = idx * 2.39996323; }
   else if (uSpacing < 1.5) { layer = mod(idx, 2.0) * 0.6 + hash1(idx + 3.0) * 0.25; phi = (idx + mod(idx, 2.0) * 0.5) / uCount * 6.2831853; }
-  else { float w = step(2.5, idx); layer = w; phi = mod(idx, 3.0) * 2.0943951 + w * 1.0471976; }
+  else if (uSpacing < 2.5) { float w = step(2.5, idx); layer = w; phi = mod(idx, 3.0) * 2.0943951 + w * 1.0471976; }
+  else { layer = idx / max(uCount - 1.0, 1.0); phi = (idx / max(uCount, 1.0)) * 6.2831853; }
   float r1 = hash1(idx + 17.0), r2 = hash1(idx + 101.0);
   // Strict outer-first cascade: outer whorls peel open and clear airspace BEFORE inner whorls begin unfurling!
   float delay = (1.0 - layer) * uStagger;
@@ -401,10 +421,10 @@ function stalkMaterial(u: Bloom) {
 type Geometries = { stamen: THREE.BufferGeometry; glow: THREE.PlaneGeometry; disc: THREE.BufferGeometry };
 
 /** One flower: its petals, heart, stem and the light inside it. */
-function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometries: Geometries, o: { x: number; z: number; scale: number; yaw: number; mini: boolean; detail: number }) {
-  const shape = shapes[kind], u = bloomUniforms();
+function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometries: Geometries, o: { x: number; z: number; scale: number; yaw: number; mini: boolean; detail: number; form?: string }) {
+  const shape = shapeFor(kind, o.form), u = bloomUniforms();
   const count = o.mini ? shape.mini : shape.petals;
-  const grid: [number, number] = o.mini ? [8, 18] : o.detail ? [14, 30] : [10, 22];
+  const grid: [number, number] = o.mini ? [12, 18] : o.detail ? [20, 32] : [18, 26];
   // Outer group: where it stands, nodding toward the viewer. Inner: its own turn and size.
   const outer = new THREE.Group(), inner = new THREE.Group();
   outer.position.set(o.x, shape.stand * o.scale, o.z);
@@ -434,14 +454,15 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
   ];
   const calyx = new THREE.Mesh(keep(new THREE.LatheGeometry(cupPts, 24)), stalk);
   inner.add(stem, calyx);
-  // Five snug green calyx sepals hugging the underside of the flower receptacle (like a real hibiscus / lily / rose calyx)
+  // Five snug animated green calyx sepals clasping the closed bud and peeling gently open as the flower blooms!
+  const sepals: THREE.Mesh[] = [];
   if (shape.center !== "disc") {
     const sepalShape = new THREE.Shape();
     sepalShape.moveTo(0, 0);
-    sepalShape.quadraticCurveTo(0.055, 0.09, 0.032, 0.21);
-    sepalShape.quadraticCurveTo(0.01, 0.28, 0, 0.31);
-    sepalShape.quadraticCurveTo(-0.01, 0.28, -0.032, 0.21);
-    sepalShape.quadraticCurveTo(-0.055, 0.09, 0, 0);
+    sepalShape.quadraticCurveTo(0.052, 0.08, 0.030, 0.19);
+    sepalShape.quadraticCurveTo(0.01, 0.25, 0, 0.28);
+    sepalShape.quadraticCurveTo(-0.01, 0.25, -0.030, 0.19);
+    sepalShape.quadraticCurveTo(-0.052, 0.08, 0, 0);
     const sepalGeo = keep(new THREE.ShapeGeometry(sepalShape, 6));
     const sepalMat = stalk.clone();
     sepalMat.side = THREE.DoubleSide;
@@ -449,12 +470,48 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
     for (let k = 0; k < 5; k++) {
       const ang = (k / 5) * Math.PI * 2 + 0.31;
       const sepal = new THREE.Mesh(sepalGeo, sepalMat);
-      sepal.position.set(Math.sin(ang) * (cupR * 0.72), -0.01, Math.cos(ang) * (cupR * 0.72));
+      sepal.position.set(Math.sin(ang) * (cupR * 0.68), -0.01, Math.cos(ang) * (cupR * 0.68));
       sepal.rotation.order = "YXZ";
       sepal.rotation.y = ang;
-      sepal.rotation.x = 0.88;
+      sepal.rotation.x = 0.24;
       inner.add(sepal);
+      sepals.push(sepal);
     }
+  }
+  // Iconic gumamela (hibiscus) central staminal column with golden pollen anthers & 5 velvety crimson stigma pads!
+  let columnGroup: THREE.Group | null = null;
+  if (shape.center === "column") {
+    columnGroup = new THREE.Group();
+    const colMat = keep(stamenMaterial(u, false));
+    const tube = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.016, 0.036, 0.92, 12, 1).translate(0, 0.46, 0)), colMat);
+    columnGroup.add(tube);
+    // Spiral cluster of glowing golden pollen anthers along the upper third of the column
+    const antherCount = o.mini ? 14 : shape.stamens;
+    const antherGeo = keep(new THREE.SphereGeometry(0.022, 7, 6));
+    const anthers = new THREE.InstancedMesh(antherGeo, colMat, antherCount);
+    const aObj = new THREE.Object3D();
+    for (let i = 0; i < antherCount; i++) {
+      const f = i / Math.max(1, antherCount - 1);
+      const ang = i * 2.39996323;
+      const r = 0.048 + Math.sin(f * Math.PI) * 0.024;
+      aObj.position.set(Math.cos(ang) * r, 0.52 + f * 0.32, Math.sin(ang) * r);
+      aObj.scale.set(1, 0.85, 1);
+      aObj.updateMatrix();
+      anthers.setMatrixAt(i, aObj.matrix);
+    }
+    anthers.instanceMatrix.needsUpdate = true;
+    columnGroup.add(anthers);
+    // 5 tiny velvety crimson stigma pads crowning the very tip of the gumamela column
+    const padMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(palette.tip).multiplyScalar(0.95) }));
+    const padGeo = keep(new THREE.SphereGeometry(0.024, 8, 6));
+    for (let k = 0; k < 5; k++) {
+      const ang = (k / 5) * Math.PI * 2;
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.position.set(Math.cos(ang) * 0.042, 0.94, Math.sin(ang) * 0.042);
+      columnGroup.add(pad);
+    }
+    columnGroup.scale.set(0.55, 0.35, 0.55);
+    inner.add(columnGroup);
   }
   if (shape.center === "pod") {
     const pod = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.19, 0.1, 0.2, 28, 1)), keep(podMaterial(u)));
@@ -495,6 +552,17 @@ function makeFlower(kind: FlowerKind, palette: Palette, shared: Shared, geometri
       u.bloom.value = value;
       u.heart.value = 0.06 + 2.4 * smooth((value - 0.2) / 0.8);
       u.pulse.value = (0.3 + 0.7 * thump) * (1 - 0.9 * smooth(value * 1.4));
+      // Calyx sepals clasp the closed bud tightly (0.24 rad), then peel gracefully down as the flower opens!
+      if (sepals.length) {
+        const sepOpen = smooth(value / 0.52);
+        const sepAngle = 0.24 + sepOpen * 0.96;
+        for (const s of sepals) s.rotation.x = sepAngle;
+      }
+      // Gumamela central stamen column rises gracefully out of the heart as the petals part!
+      if (columnGroup) {
+        const colGrow = smooth((value - 0.14) / 0.72);
+        columnGroup.scale.set(0.55 + colGrow * 0.45, 0.35 + colGrow * 0.65, 0.55 + colGrow * 0.45);
+      }
     },
     dispose() { for (const d of disposables) d.dispose(); },
   };
@@ -857,9 +925,9 @@ export function moonPond(spec: FlowerSpec, dense: boolean): Arrangement {
   const entry = spec.flowers[0];
   const kind = entry?.kind ?? "lotus";
   const color = colorFor(spec, kind, 0, entry);
-  const shape = shapes[kind];
+  const shape = shapeFor(kind, entry?.form);
   const heroScale = 1.5 * shape.size;
-  const hero = makeFlower(kind, paletteFor(color, spec.shade, kind), shared, geometries, { x: 0, z: 0, scale: heroScale, yaw: 0, mini: false, detail: dense ? 1 : 0 });
+  const hero = makeFlower(kind, paletteFor(color, spec.shade, kind), shared, geometries, { x: 0, z: 0, scale: heroScale, yaw: 0, mini: false, detail: dense ? 1 : 0, form: entry?.form });
   root.add(hero.object);
   const heroHeart = hero.heart;
 
@@ -991,7 +1059,7 @@ export function moonPond(spec: FlowerSpec, dense: boolean): Arrangement {
       const named = spec.flowers[(i + 1) % spec.flowers.length] ?? entry;
       const k = named?.kind ?? kind;
       const c = colorFor(spec, k, i + 1, named);
-      const flower = makeFlower(k, paletteFor(c, spec.shade, k, spec.flowers.length > 1 ? i % 2 : [1, 0, 2][i % 3]), shared, geometries, { x, z, scale, yaw: Math.atan2(z, x) * 0.7 + i, mini: true, detail: 0 });
+      const flower = makeFlower(k, paletteFor(c, spec.shade, k, spec.flowers.length > 1 ? i % 2 : [1, 0, 2][i % 3]), shared, geometries, { x, z, scale, yaw: Math.atan2(z, x) * 0.7 + i, mini: true, detail: 0, form: named?.form });
       mine(flower);
       object.add(flower.object);
       const u = { appear: { value: 0 }, open: { value: 0 }, aspect: { value: THREE.MathUtils.clamp(photo.ratio || 1, 0.5, 2) }, has: { value: 0 }, waterY };
