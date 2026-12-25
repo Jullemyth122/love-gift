@@ -1162,7 +1162,7 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
-  max-width: min(640px, calc(100vw - 660px));
+  max-width: min(720px, calc(100vw - 440px));
   border: 1px solid rgba(255, 255, 255, .82);
   border-radius: 999px;
   padding: 7px 15px;
@@ -1172,7 +1172,7 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   white-space: nowrap;
   overflow: hidden;
 }
-@media (max-width: 1320px) {
+@media (max-width: 1080px) {
   .reveal.is-stage-expanded .reveal-scene-bar { display: none; }
 }
 .reveal.is-stage-expanded .reveal-scene-badge {

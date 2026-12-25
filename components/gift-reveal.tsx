@@ -169,7 +169,6 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                     <><Maximize2 size={14} strokeWidth={1.8} /><span>{t("Fullscreen 3D view")}</span></>
                   )}
                 </button>
-                {music.button}
               </div>
               <div className="reveal-top-right">
                 {expanded && (
