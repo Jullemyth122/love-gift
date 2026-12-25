@@ -1830,9 +1830,12 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
 
   if (lying) {
     const laid = laidDown(group, blooms, accent!, studio);
-    // Each place has its own view of it: low over the sand so the sea shows behind, from above on a table or the bed.
-    const pitch: Record<Surface, number> = { table: 0.82, marble: 0.72, bed: 0.82, window: 0.42, picnic: 0.66, beach: 0.22, bench: 0.6 };
-    return spec.surface ? { ...laid, pedestal: false, surface: spec.surface, pitch: pitch[spec.surface] } : laid;
+    // Each place has a flattering, grounded eye-level / 3/4 view (never a steep bird's-eye look-down!).
+    const pitch: Record<Surface, number> = { table: 0.48, marble: 0.42, bed: 0.48, window: 0.24, picnic: 0.34, beach: 0.22, bench: 0.22 };
+    const view = spec.surface === "bench"
+      ? { ...laid.view, above: 0.48, distance: 5.5, elevation: 1.0, radius: 2.35 }
+      : laid.view;
+    return spec.surface ? { ...laid, view, pedestal: false, surface: spec.surface, pitch: pitch[spec.surface] } : laid;
   }
   group.rotation.x = lean;
   // (In a pop-up book too: it stands on the paper floor.)

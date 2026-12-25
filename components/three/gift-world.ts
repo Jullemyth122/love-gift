@@ -557,6 +557,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   let auroraLayer: AuroraSkyLayer | null = null;
   const liveSunDir = new THREE.Vector3();
   let indoor = false;
+  let placeGroundDrop = 0;
+  let collageFloorDrop = 0;
   /** How far the key light turns with the scene: all the way outdoors, not at all in the studio. */
   const keyTurn = (y: number) => (studioSet.visible ? 0 : y);
   const finish = createFinish(renderer, scene, camera, {
@@ -876,7 +878,9 @@ export function createGiftWorld(host: HTMLElement, options: {
       outline.minX = outline.minY = Infinity; outline.maxX = outline.maxY = -Infinity;
       // The top at the subject's middle depth; the floor out to its front, where figures stand nearer the camera.
       // People and cats standing out front: their heads, and a little floor below their feet.
-      for (const x of [view.minX, view.maxX]) for (const [y, z] of [[floor + Math.max(top, view.stand), 0], [floor, 0], [floor - view.stand * 0.12, view.front]]) {
+      const lowerY = placeGroundDrop > 0 ? floor - placeGroundDrop : floor;
+      const frontLowerY = floor - Math.max(view.stand * 0.12, placeGroundDrop);
+      for (const x of [view.minX, view.maxX]) for (const [y, z] of [[floor + Math.max(top, view.stand), 0], [lowerY, 0], [frontLowerY, view.front]]) {
         corner.set(x, y, z).project(camera);
         outline.minX = Math.min(outline.minX, corner.x); outline.maxX = Math.max(outline.maxX, corner.x);
         outline.minY = Math.min(outline.minY, corner.y); outline.maxY = Math.max(outline.maxY, corner.y);
@@ -1880,7 +1884,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       const own = place.update;
       place = { ...place, land: true, update: t => { own?.(t); lawn.update?.(t); } };
     }
-    ground.position.y = floor - 0.002 - (place?.groundDrop ?? 0);
+    placeGroundDrop = place?.groundDrop ?? 0;
+    ground.position.y = floor - 0.002 - placeGroundDrop;
     indoor = Boolean(place?.indoor);
     if (place) {
       placeGroup.add(place.object); placeUpdate = place.update; placeSetSun = place.setSun; placeDispose = place.dispose;
@@ -2213,6 +2218,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       current?.blooms.forEach(b => { if (typeof b.userData.scale === "number") b.scale.setScalar(b.userData.scale); });
       pivot.updateMatrixWorld(true);
       const isHolidayTree = latest.setting === "holidaytree";
+      const isBenchHalo = current?.surface === "bench" && layout === "halo" && placeGroundDrop > 0;
+      const isBenchTucked = current?.surface === "bench" && layout === "tucked";
       try {
         if (latest.heartStems && layout === "tucked") {
           collage = createCollage(collageInput.photos, layout, {
@@ -2230,22 +2237,40 @@ export function createGiftWorld(host: HTMLElement, options: {
                   front: 0.95,
                   wide: false,
                 }
-              : latest.heartStems
+              : isBenchHalo
                 ? {
-                    top: Math.max(measuredTop, 2.15),
-                    left: Math.min(bodyLeft - 0.18, -1.55),
-                    right: Math.max(bodyRight + 0.18, 1.55),
-                    front: -0.35,
+                    // Plant both moon-gate plinth feet solidly on the grass outside the bench's ±2.3m legs and arch over the backrest!
+                    top: Math.max(measuredTop, 1.48) + placeGroundDrop,
+                    left: -2.42,
+                    right: 2.42,
+                    front: -0.25,
                     wide: false,
                   }
-                : {
-                    top: measuredTop > 0.2 ? measuredTop : 2.2,
-                    left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
-                    right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
-                    front: flowerFront,
-                    wide,
-                  },
-            ground: current && layout === "tucked" && !wide && !isHolidayTree && !latest.heartStems
+                : isBenchTucked
+                  ? {
+                      // Rise cleanly above the wooden bench backrest (y ≈ 1.32) with zero slat clipping
+                      top: Math.max(measuredTop, 1.42),
+                      left: Math.max(bodyLeft, -1.55),
+                      right: Math.min(bodyRight, 1.55),
+                      front: -0.18,
+                      wide: false,
+                    }
+                  : latest.heartStems
+                    ? {
+                        top: Math.max(measuredTop, 2.15),
+                        left: Math.min(bodyLeft - 0.18, -1.55),
+                        right: Math.max(bodyRight + 0.18, 1.55),
+                        front: -0.35,
+                        wide: false,
+                      }
+                    : {
+                        top: measuredTop > 0.2 ? measuredTop : 2.2,
+                        left: wide ? Math.max(bodyLeft, -1.15) : bodyLeft,
+                        right: wide ? Math.min(bodyRight, 1.15) : bodyRight,
+                        front: flowerFront,
+                        wide,
+                      },
+            ground: current && layout === "tucked" && !wide && !isHolidayTree && !latest.heartStems && !isBenchTucked
               ? groundProbe([current.group, companions, floorGroup, ...(pedestal.visible ? [pedestal] : [])], probe, isGround)
               : undefined,
           });
@@ -2256,7 +2281,12 @@ export function createGiftWorld(host: HTMLElement, options: {
         holder.remove(probe);
         pivot.updateMatrixWorld(true);
       }
-      collage.object.position.set(0, floor - holderY, latest.heartStems && layout !== "tucked" ? -0.34 : 0);
+      collageFloorDrop = isBenchHalo ? placeGroundDrop : 0;
+      collage.object.position.set(
+        0,
+        floor - holderY - collageFloorDrop,
+        isBenchHalo ? -0.45 : isBenchTucked ? -0.22 : latest.heartStems && layout !== "tucked" ? -0.34 : 0,
+      );
       holder.add(collage.object);
       collageAround = true;
       return;
@@ -2345,7 +2375,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   const collageAt = { x: -2, z: 0, turn: 0 };
   const placeCollage = () => {
     const r = pivot.rotation.y, c = Math.cos(r), s = Math.sin(r);
-    collageGroup.position.set(collageAt.x * c + collageAt.z * s + carry.x, floor, -collageAt.x * s + collageAt.z * c + carry.z);
+    collageGroup.position.set(collageAt.x * c + collageAt.z * s + carry.x, floor - collageFloorDrop, -collageAt.x * s + collageAt.z * c + carry.z);
     collageGroup.rotation.y = r + collageAt.turn;
   };
   function frameGift() {
@@ -2358,13 +2388,50 @@ export function createGiftWorld(host: HTMLElement, options: {
     petalsAvoidLeft = beside;
     // The pink side light moves to the right when photos stand on the left, so it never glares on them.
     kicker.position.x = beside ? 2.5 : -2.5;
-    if (!collage) return;
+    if (!collage) { collageFloorDrop = 0; return; }
     // Photos inside the arrangement: the camera takes in as far as they reach.
     if (collage.frame) {
       const f = collage.frame;
+      const fTop = Math.max(measuredTop, f.top - collageFloorDrop);
       Object.assign(viewTarget, {
         minX: Math.min(flowerLeft, f.minX), maxX: Math.max(flowerRight, f.maxX), front: Math.max(flowerFront, f.front),
-        top: Math.max(measuredTop, f.top), radius: Math.max(current.view.radius, ((f.maxX - f.minX) / 2) * 1.04),
+        top: fTop,
+        above: current.surface === "bench" ? Math.max(current.view.above, fTop * 0.42) : viewTarget.above,
+        radius: Math.max(current.view.radius, ((f.maxX - f.minX) / 2) * 1.04),
+      });
+      return;
+    }
+    collageFloorDrop = 0;
+    // Garden bench: the bouquet lies on the raised seat (y = floor), while the meadow lawn sits placeGroundDrop (1.1m) below.
+    // Plant any side photo display SOLIDLY ON THE GRASS beside the bench's left edge (x < -2.35), NEVER floating at seat height!
+    if (current.surface === "bench") {
+      collageFloorDrop = placeGroundDrop;
+      const photoCount = collageInput?.photos.length ?? 4;
+      const tall = narrow
+        ? Math.min(2.25, 1.95 + (photoCount >= 8 ? 0.25 : 0))
+        : Math.min(2.95, 2.45 + (photoCount >= 8 ? 0.38 : 0));
+      const maxW = narrow ? 2.15 : 3.25;
+      const size = Math.min(tall / collage.height, maxW / collage.width);
+      const turn = narrow ? 0.12 : 0.18;
+      collageGroup.scale.setScalar(size);
+      const h = collage.height * size;
+      const halfW = (collage.width * size) / 2;
+      const benchLeft = Math.min(flowerLeft, -2.36);
+      const benchRight = Math.max(flowerRight, 2.36);
+      const x = benchLeft - halfW - (narrow ? 0.22 : 0.34);
+      const z = narrow ? 0.22 : 0.14;
+      Object.assign(collageAt, { x, z, turn });
+      placeCollage();
+      const minX = x - halfW - 0.18;
+      const maxX = benchRight + 0.12;
+      const topAboveSeat = Math.max(measuredTop, 1.48, h - collageFloorDrop);
+      Object.assign(viewTarget, {
+        shift: (maxX + minX) * 0.48,
+        minX, maxX,
+        front: Math.max(flowerFront, z + collageDepth * size + 0.45),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.02 : 0.96)),
+        top: topAboveSeat,
+        above: Math.max(0.45, (topAboveSeat - collageFloorDrop * 0.45) * 0.45),
       });
       return;
     }
@@ -2497,6 +2564,8 @@ export function createGiftWorld(host: HTMLElement, options: {
     // Never further in than partway under the bouquet: the photos sit beside it, not beneath it.
     const furthest = Math.max(...reachRight.filter(Number.isFinite));
     x = Math.min(Number.isFinite(x) ? x : flowerLeft - gap - furthest, flowerLeft * 0.12 - furthest);
+    // On a picnic blanket (4.6m wide, groundDrop 0.07m), plant any collage standing off the blanket solidly onto the grass!
+    if (placeGroundDrop > 0 && current.surface === "picnic" && x < -2.1) collageFloorDrop = placeGroundDrop;
     Object.assign(collageAt, { x, z: narrow ? 0.05 : 0.12, turn });
     placeCollage();
     const left = -(x + leftmost), right = flowerRight;
