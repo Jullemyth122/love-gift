@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { CreatorCode } from "@/components/creator-code";
 import { useEffect, useRef, useState } from "react";
-import { Clock3, LogOut, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { ChevronDown, Clock3, ExternalLink, Flower2, LogOut, Pencil, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { ADMIN_EMAIL } from "@/lib/manual-qr";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { HITPAY_SESSION_KEY, PASS_SESSION_KEY, PassCheckout, POLAR_SESSION_KEY } from "@/components/pass-checkout";
@@ -15,7 +15,7 @@ import {
   accountRequest, closePlans, closeSignIn, inAppBrowser, isGiftWaiting, openPlans, openSignIn, refreshAccount, remindersChoice, setRemindersChoice,
   signIn, signInMessage, signOut, startAccount, useAccount,
 } from "@/lib/account-store";
-import { describeLimits, describeSends, describeTime, limitsOf, sendCostLine, type AccountStatus } from "@/lib/plans";
+import { describeGiftExpiry, describeLimits, describeSends, describeTime, limitsOf, sendCostLine, type AccountStatus, type SentGiftSummary } from "@/lib/plans";
 import { usePricing } from "@/lib/price-store";
 import type { Provider } from "@/lib/firebase-client";
 
@@ -101,6 +101,9 @@ export function AccountButton() {
   const { user, account, signIn: signInDialog, plans } = useAccount();
   const pricing = usePricing();
   const [menu, setMenu] = useState(false);
+  const [sentOpen, setSentOpen] = useState(false);
+  const [sentGifts, setSentGifts] = useState<SentGiftSummary[] | null>(null);
+  const [sentLoading, setSentLoading] = useState(false);
   const [bought, setBought] = useState<AccountStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [returnError, setReturnError] = useState("");
@@ -233,13 +236,35 @@ export function AccountButton() {
 
   // The menu closes on a click outside it or on Escape.
   useEffect(() => {
-    if (!menu) return;
+    if (!menu) { setSentOpen(false); return; }
     const away = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
   }, [menu]);
+
+  // Lazily fetch the user's sent & pending gifts only when they slide open "Sent flowers".
+  useEffect(() => {
+    if (!menu || !sentOpen || !user) return;
+    let alive = true;
+    setSentLoading(true);
+    accountRequest<{ gifts?: SentGiftSummary[] }>({ action: "list-gifts" })
+      .then(res => { if (alive) setSentGifts(Array.isArray(res.gifts) ? res.gifts : []); })
+      .catch(() => { if (alive) setSentGifts([]); })
+      .finally(() => { if (alive) setSentLoading(false); });
+    return () => { alive = false; };
+  }, [menu, sentOpen, user]);
+
+  function openGiftToEdit(txId: string) {
+    setMenu(false);
+    setSentOpen(false);
+    if (typeof window !== "undefined" && window.location.pathname === "/") {
+      window.dispatchEvent(new CustomEvent("aphrodite:edit-gift", { detail: { txId } }));
+      return;
+    }
+    window.location.href = `/?edit=${encodeURIComponent(txId)}#create`;
+  }
 
   const name = user?.displayName || user?.email || "You";
   const isGiftView = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("tx") || window.location.hash.startsWith("#gift="));
@@ -279,6 +304,60 @@ export function AccountButton() {
               {user.email && <p className="account-email">{user.email}</p>}
               {account && <p className={`account-access${account.active ? "" : " is-ended"}`}><Clock3 size={13} /> {accessLabel(account)}</p>}
               {account?.active && <p className="account-sends">{describeSends(account)}</p>}
+              <div className="account-sent-wrap">
+                <button
+                  type="button"
+                  className="account-sent-toggle"
+                  aria-expanded={sentOpen}
+                  onClick={() => setSentOpen(o => !o)}
+                >
+                  <Flower2 size={14} />
+                  <span>{t("Sent flowers")}{sentGifts ? ` (${sentGifts.length})` : ""}</span>
+                  <ChevronDown size={14} className={`account-sent-chevron${sentOpen ? " is-open" : ""}`} />
+                </button>
+                <div className={`account-sent-slide${sentOpen ? " is-open" : ""}`}>
+                  <div className="account-sent-inner">
+                    {sentLoading ? (
+                      <p className="account-sent-empty">{t("Loading…")}</p>
+                    ) : !sentGifts?.length ? (
+                      <p className="account-sent-empty">{t("No active flowers yet.")}</p>
+                    ) : (
+                      <ul className="account-sent-list">
+                        {sentGifts.map(item => (
+                          <li key={item.txId} className="account-sent-item">
+                            <div className="account-sent-meta">
+                              <span className="account-sent-name" title={item.name}>{item.name}</span>
+                              <span className={`account-sent-expiry${item.status === "pending" ? " is-pending" : ""}`}>
+                                {describeGiftExpiry(item)}
+                              </span>
+                            </div>
+                            <div className="account-sent-actions">
+                              <button
+                                type="button"
+                                className="account-sent-action"
+                                title={item.status === "pending" ? t("Edit or finish paying") : t("Edit gift")}
+                                onClick={() => openGiftToEdit(item.txId)}
+                              >
+                                <Pencil size={12} /> {t("Edit")}
+                              </button>
+                              {item.status === "unlocked" && (
+                                <a
+                                  href={`/?tx=${encodeURIComponent(item.txId)}`}
+                                  className="account-sent-open"
+                                  title={t("Open gift link")}
+                                  onClick={() => setMenu(false)}
+                                >
+                                  <ExternalLink size={12} />
+                                </a>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
               {account?.tier !== "lifetime" && <button type="button" role="menuitem" onClick={() => { setMenu(false); openPlans(); }}><Sparkles size={14} /> {account?.source === "pass" ? t("Add more time") : t("Get a pass")}</button>}
               {user.email?.toLowerCase() === ADMIN_EMAIL && (
                 <a href="/admin" role="menuitem" className="account-menu-link" onClick={() => setMenu(false)}>

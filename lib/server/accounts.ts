@@ -2,14 +2,15 @@
 // they've bought), and how many gifts they've sent in the current stretch. Accounts and pass purchases live in the
 // realtime database where only this service account can write (the database rules give browsers no access to either).
 import { getGoogleAccessToken } from "./google-auth.ts";
-import { cleanGiftId, extendGift, readGiftPhotos, readGiftStatus, readGiftWords, unlockGift } from "./gift-store.ts";
+import { cleanGiftId, extendGift, readGiftPhotos, readGiftStatus, readGiftSummary, readGiftWords, unlockGift, updateGiftContent } from "./gift-store.ts";
+import { countWords, encodeGift, validateGift, type GiftData } from "../gift.ts";
 import { findPaidPayment, type CheckoutSession } from "./paymongo.ts";
 import { fetchPaypalOrder, findCapture } from "./paypal.ts";
 import { formatPolarAmount, isPolarCheckoutPaid, isPolarOrderPaid, planFromPolarProductId, type PolarCheckout, type PolarOrder } from "./polar.ts";
 import { formatHitpayAmount, hitpayConfigured, isHitpayAmountValid, isHitpayPaid, parseHitpayReference, type HitpayPaymentRequest } from "./hitpay.ts";
 import { getLiveUsdRates, usdToPolarMinor } from "./fx.ts";
 import { passMinimum, readPassOrder } from "./price-quote.ts";
-import { DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type TierId } from "../plans.ts";
+import { DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type SentGiftSummary, type TierId } from "../plans.ts";
 
 export class AuthError extends Error {}
 
@@ -364,4 +365,77 @@ export async function sendWithAccount(uid: string, email: string, txId: string) 
   }).catch(() => {});
   await keepOpenGift(uid, id, { until: expiresAt, words }).catch(() => {});
   return { status, sent: true as const, ref, expiresAt };
+}
+
+/** Files a wrapped (unpaid/pending) gift under the signed-in sender's account so they can recover/edit or pay it later. */
+export async function trackGiftForAccount(uid: string, txId: string): Promise<boolean> {
+  const id = cleanGiftId(txId);
+  if (!id) return false;
+  const giftStatus = await readGiftStatus(id);
+  if (giftStatus === null) return false;
+  const existing = await read<number>(`${accountPath(uid)}/gifts/${encodeURIComponent(id)}`);
+  if (typeof existing.value === "number") return true;
+  await fetch(`${dbUrl()}/${accountPath(uid)}/gifts/${encodeURIComponent(id)}.json`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(Date.now()),
+  });
+  return true;
+}
+
+/** Lists this account's active sent and pending (unpaid) gifts, newest first (name + expiration only). */
+export async function listAccountGifts(uid: string, now = Date.now()): Promise<SentGiftSummary[]> {
+  const { value } = await read<Record<string, number>>(`${accountPath(uid)}/gifts`);
+  const entries = Object.entries(value ?? {})
+    .filter(([, ts]) => typeof ts === "number")
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 24);
+  if (!entries.length) return [];
+  const results = await Promise.all(entries.map(async ([id]) => {
+    try { return await readGiftSummary(id, now); } catch { return null; }
+  }));
+  const live: SentGiftSummary[] = [];
+  const stale: string[] = [];
+  results.forEach((summary, idx) => {
+    if (summary) live.push(summary);
+    else stale.push(entries[idx][0]);
+  });
+  // Clean up expired/deleted keys lazily so the sender's list stays fast.
+  if (stale.length) {
+    fetch(`${dbUrl()}/${accountPath(uid)}/gifts.json`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(stale.map(k => [k, null]))),
+    }).catch(() => {});
+  }
+  return live.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Saves edits to an existing gift owned by this signed-in account, keeping its link & expiration intact. */
+export async function updateOwnedGift(uid: string, email: string, txId: string, rawGift: unknown) {
+  const id = cleanGiftId(txId);
+  if (!id) throw new Error("Missing gift ID.");
+  const { value: trackedAt } = await read<number>(`${accountPath(uid)}/gifts/${encodeURIComponent(id)}`);
+  if (typeof trackedAt !== "number") throw new Error("You can only edit gifts created under your own account.");
+  const summary = await readGiftSummary(id);
+  if (!summary) throw new Error("This gift has already expired.");
+
+  const validated: GiftData = validateGift(rawGift);
+  const account = await ensureAccount(uid, email);
+  const pass = statusOf(account);
+  const words = countWords(validated.message);
+  const photos = validated.collage?.photos.length ?? 0;
+
+  if (summary.status === "unlocked" && pass.active) {
+    const prevWords = await readGiftWords(id).catch(() => 0);
+    const prevPhotos = await readGiftPhotos(id).catch(() => 0);
+    const maxWords = Math.max(pass.wordLimit, prevWords);
+    const maxPhotos = Math.max(pass.photoLimit, prevPhotos);
+    if (words > maxWords) return { updated: false as const, words, status: pass };
+    if (photos > maxPhotos) return { updated: false as const, photos, status: pass };
+  }
+
+  const encoded = encodeGift(validated);
+  await updateGiftContent(id, validated, encoded);
+  return { updated: true as const, status: pass, giftStatus: summary.status, expiresAt: summary.expiresAt };
 }

@@ -2840,6 +2840,137 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
 }
 .account-menu-link:hover { background: #dcfce7; }
 
+/* Simple collapsible "Sent flowers" dropdown slide inside account menu (text + expiry only, no images) */
+.account-sent-wrap {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.account-menu .account-sent-toggle {
+  margin-top: 0;
+  border-top: 0;
+  border-radius: 8px;
+  justify-content: flex-start;
+  font-weight: 500;
+}
+.account-sent-chevron {
+  margin-left: auto;
+  transition: transform 0.22s ease;
+  opacity: 0.7;
+}
+.account-sent-chevron.is-open { transform: rotate(180deg); }
+.account-sent-slide {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.account-sent-slide.is-open { grid-template-rows: 1fr; }
+.account-sent-inner { overflow: hidden; }
+.account-sent-empty {
+  margin: 2px 0 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.account-sent-list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 2px 0;
+  max-height: 210px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+.account-sent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--foam);
+}
+.account-sent-meta {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.account-sent-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-sent-expiry {
+  font-size: 11px;
+  color: var(--quiet);
+}
+.account-sent-expiry.is-pending {
+  color: #b45309;
+  font-weight: 600;
+}
+.account-sent-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.account-menu .account-sent-action {
+  width: auto;
+  margin-top: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--aegean);
+  font-size: 11px;
+  font-weight: 600;
+  gap: 4px;
+}
+.account-menu .account-sent-action:hover {
+  background: var(--aegean);
+  color: #fff;
+  border-color: var(--aegean);
+}
+.account-sent-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.account-sent-open:hover { color: var(--aegean); border-color: var(--aegean); }
+
+.editing-gift-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #eef4ff;
+  border: 1px solid #cddcfb;
+  color: var(--aegean-deep);
+  font-size: 12.5px;
+}
+.editing-gift-banner button {
+  padding: 4px 10px;
+  border: 1px solid #b5ccf8;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--aegean);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
 .manual-qr-checkout { display: grid; gap: 11px; min-width: 0; }
 .manual-qr-eta {
   display: flex;

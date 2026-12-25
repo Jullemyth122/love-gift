@@ -255,3 +255,33 @@ export function sendBlockedMessage(a: AccountStatus, now = Date.now(), tr: Trans
   const wait = describeWait(a.sendsResetAt, now);
   return `You’ve sent all ${a.sendLimit} gifts your pass allows ${perWindow(a.perDays)}. You can send more ${wait}${a.tier && tierRank(a.tier) >= tierRank("year") ? "." : ", or move up to a bigger pass now."}`;
 }
+
+/** Compact summary of a sent or pending (unpaid) flower gift shown inside the sender's account dropdown (no images). */
+export type SentGiftSummary = {
+  txId: string;
+  name: string;
+  to: string;
+  status: "unlocked" | "pending";
+  createdAt: number;
+  /** When the gift expires; null means it stays open forever. Pending (unpaid) gifts expire ~6 hours after wrapping. */
+  expiresAt: number | null;
+};
+
+/** Short remaining time label for a sent or unpaid gift ("Unpaid · 5h left", "13d left", "18h left", "Never expires"). */
+export function describeGiftExpiry(item: Pick<SentGiftSummary, "status" | "expiresAt">, now = Date.now()): string {
+  if (item.status === "pending") {
+    const left = Math.max(0, (item.expiresAt ?? now) - now);
+    if (left <= 0) return "Expired";
+    const mins = Math.max(1, Math.ceil(left / 60000));
+    if (mins < 60) return `Unpaid · ${mins}m left`;
+    const hrs = Math.ceil(left / 3600000);
+    return `Unpaid · ${hrs}h left`;
+  }
+  if (item.expiresAt === null) return "Never expires";
+  const left = Math.max(0, item.expiresAt - now);
+  if (left <= 0) return "Expired";
+  const hrs = Math.ceil(left / 3600000);
+  if (hrs < 24) return hrs <= 1 ? `${Math.max(1, Math.ceil(left / 60000))}m left` : `${hrs}h left`;
+  const d = Math.ceil(left / DAY);
+  return d === 1 ? "1 day left" : `${d} days left`;
+}

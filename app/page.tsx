@@ -39,6 +39,7 @@ import {
   generateGiftTransactionId,
 } from "@/lib/payment";
 import {
+  fetchGiftRecordRealtime,
   saveGiftRecordRealtime,
   subscribeToGiftRealtime,
   trackRecipientOpenRealtime,
@@ -547,6 +548,8 @@ export default function Home() {
   const [link, setLink] = useState("");
   const [encodedPayload, setEncodedPayload] = useState("");
   const [txId, setTxId] = useState("");
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [editingStatus, setEditingStatus] = useState<"unlocked" | "pending" | null>(null);
   const [emailDraft, setEmailDraft] = useState("");
   const [gmailDraft, setGmailDraft] = useState("");
   const [error, setError] = useState("");
@@ -730,6 +733,53 @@ export default function Home() {
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  // Load a sent or pending gift into the studio for editing (?edit=APH-... or clicking "Edit" in the Account dropdown).
+  const loadGiftForEdit = useCallback(async (targetTxId: string) => {
+    const clean = targetTxId.trim();
+    if (!clean) return;
+    try {
+      const record = await fetchGiftRecordRealtime(clean);
+      if (!record) { setError(t("This gift could not be found or has expired.")); return; }
+      const restored = record.gift ? validateGift(record.gift) : record.encodedGift ? decodeGift(record.encodedGift) : null;
+      if (!restored) { setError(t("This gift could not be loaded for editing.")); return; }
+      setRecipient(null);
+      setTo(restored.to);
+      setFrom(restored.from);
+      setMessage(restored.message);
+      setMood((moods as readonly string[]).includes(restored.mood) ? (restored.mood as Occasion) : moods[0]);
+      if (restored.flowers) { setPrompt(restored.flowers); setSettled(restored.flowers); }
+      setSenderEmail(record.senderEmail || "");
+      setRecipientEmail(record.recipientEmail || "");
+      setContents("flowers");
+      setLocalPhotos([]);
+      setSong(null);
+      restoreNote(restored);
+      setEditingTxId(clean);
+      setEditingStatus(record.status === "unlocked" ? "unlocked" : "pending");
+      setWrapped(false);
+      setError("");
+      setStep(0);
+      requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ behavior: "smooth" }));
+    } catch {
+      setError(t("Could not load that gift right now. Please try again."));
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const editParam = params.get("edit")?.trim();
+    if (editParam && !params.has("tx") && !params.has("id")) {
+      window.history.replaceState(null, "", "/#create");
+      void loadGiftForEdit(editParam);
+    }
+    const onEditEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ txId?: string }>).detail;
+      if (detail?.txId) void loadGiftForEdit(detail.txId);
+    };
+    window.addEventListener("aphrodite:edit-gift", onEditEvent);
+    return () => window.removeEventListener("aphrodite:edit-gift", onEditEvent);
+  }, [loadGiftForEdit]);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1124,6 +1174,41 @@ export default function Home() {
       setWrapping(true);
       setError("");
       const encoded = encodeGift(validated);
+
+      // Editing an existing gift from "Sent flowers": update it in-place without spending another send!
+      if (editingTxId) {
+        const res = await accountRequest<{ status: string; giftStatus?: "unlocked" | "pending" }>({
+          action: "update-gift",
+          txId: editingTxId,
+          gift: validated,
+        });
+        const trackedUrl = buildRecipientUrl(window.location.href, editingTxId);
+        const parsedUrl = new URL(trackedUrl);
+        const hasBothEmails = Boolean(senderEmail.trim() && recipientEmail.trim());
+        const draft = hasBothEmails ? createEmailDraft({ gift: validated, link: trackedUrl, senderEmail, recipientEmail }) : "";
+        const gmail = createGmailDraft({ gift: validated, link: trackedUrl, senderEmail, recipientEmail });
+        setEncodedPayload(encoded);
+        setTxId(editingTxId);
+        setLocalLink(["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedUrl.hostname));
+        setLink(trackedUrl);
+        setEmailDraft(draft);
+        setGmailDraft(gmail);
+        setCopied(false);
+        setAutoCopiedNotice(false);
+        setError("");
+        setPaymentError("");
+        setWrapped(true);
+        if (res.giftStatus === "unlocked" || editingStatus === "unlocked") {
+          await applyUnlockedRecipientUrl(trackedUrl, validated, editingTxId);
+        } else {
+          setPaymentUnlocked(false);
+          setVerifiedRefId("");
+        }
+        setEditingTxId(null);
+        setEditingStatus(null);
+        return;
+      }
+
       // The same gift wrapped again keeps its first link (and record); only a changed gift is saved anew.
       const again = wrappedBefore(encoded);
       const newTxId = again ?? generateGiftTransactionId("APH");
@@ -1154,6 +1239,8 @@ export default function Home() {
         openCount: 0,
         recipientStatus: "waiting",
       });
+      // Track under the signed-in user's account right away so unpaid gifts also appear with hours remaining until paid.
+      if (user) accountRequest({ action: "track-gift", txId: newTxId }).catch(() => {});
       rememberWrap(encoded, newTxId);
 
       setEncodedPayload(encoded);
@@ -1525,6 +1612,16 @@ export default function Home() {
               </aside>
 
               <div className="composer">
+                {editingTxId && (
+                  <div className="editing-gift-banner" role="status">
+                    <span>
+                      {editingStatus === "unlocked"
+                        ? t("Editing your sent gift ({0}) · saving updates your existing link.", { 0: to.trim() || editingTxId })
+                        : t("Editing your unpaid gift ({0}) · save & pay to unlock its link.", { 0: to.trim() || editingTxId })}
+                    </span>
+                    <button type="button" onClick={() => { setEditingTxId(null); setEditingStatus(null); }}>{t("Cancel")}</button>
+                  </div>
+                )}
                 <ol className="composer-progress" aria-label={t("Gift creation progress")}>
                   {["The flowers", `Your ${noteName}`, ...(withPhotos ? ["Photos"] : []), "Wrap & unlock"].map((label, index) => {
                     const reachable = canSelectStep(index);
@@ -1842,7 +1939,7 @@ export default function Home() {
                     <button type="button" className="preview-button" onClick={() => setPreview("personal")}><Play size={13} /> {t("Preview how they will unwrap your flowers")}{withPhotos && localPhotos.length ? t(", photos") : ""} {t("&")}{" "}{t(noteName)} <ArrowRight size={14} /></button>
                   </div>}
                   {error && !wrapped && <p className="form-error" role="alert">{error}</p>}
-                  <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
+                  <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : editingTxId ? (editingStatus === "unlocked" ? t("Save changes to my gift") : t("Save & finish unlocking")) : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
                   <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via Card · Apple Pay · Google Pay · Alipay · PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
                 </form>
               </div>

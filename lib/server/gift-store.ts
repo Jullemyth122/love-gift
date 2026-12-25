@@ -1,7 +1,8 @@
 // Server only. The one place a gift becomes "unlocked", and the one place expired gifts are deleted. Browsers can
 // create pending gifts, but the database rules only let this service account mark one as paid.
 import { getGoogleAccessToken, readServiceAccount } from "./google-auth.ts";
-import { countWords, decodeGift } from "../gift.ts";
+import { countWords, decodeGift, type GiftData } from "../gift.ts";
+import type { SentGiftSummary } from "../plans.ts";
 
 type Scalar = string | number;
 type Value = Scalar | null;
@@ -102,6 +103,58 @@ export async function unlockGift(params: {
     firestorePatch(`gifts/${encodeURIComponent(id)}`, unlocked),
     ...(paid ? [rtdb(`transactions/${encodeURIComponent(claimId)}`, "PUT", claim), firestorePatch(`paymentClaims/${encodeURIComponent(claimId)}`, claim)] : []),
   ]);
+}
+
+/**
+ * Compact summary of one gift for the sender's account dropdown (name + expiration only, no images).
+ * Returns null if the gift does not exist or has already expired.
+ */
+export async function readGiftSummary(txId: string, now = Date.now()): Promise<SentGiftSummary | null> {
+  const id = cleanGiftId(txId);
+  if (!id) return null;
+  const raw = (await rtdb(`gifts/${encodeURIComponent(id)}`, "GET")) as {
+    status?: string;
+    createdAt?: number;
+    unlockedAt?: number;
+    expiresAt?: number | null;
+    gift?: Partial<GiftData>;
+    encodedGift?: string;
+  } | null;
+  if (!raw || typeof raw !== "object") return null;
+  const status: "unlocked" | "pending" = raw.status === "unlocked" ? "unlocked" : "pending";
+  const createdAt = typeof raw.createdAt === "number" && raw.createdAt > 0
+    ? raw.createdAt
+    : typeof raw.unlockedAt === "number" && raw.unlockedAt > 0
+      ? raw.unlockedAt
+      : now;
+  const expiresAt: number | null = status === "unlocked"
+    ? (raw.expiresAt === null ? null : typeof raw.expiresAt === "number" ? raw.expiresAt : null)
+    : createdAt + UNSENT_MS;
+  if (typeof expiresAt === "number" && expiresAt <= now) return null;
+
+  let gift: Partial<GiftData> | undefined = raw.gift;
+  if (!gift && typeof raw.encodedGift === "string") {
+    try { gift = decodeGift(raw.encodedGift); } catch { /* ignore */ }
+  }
+  const to = String(gift?.to || "").trim();
+  const flowers = String(gift?.flowers || "").trim().replace(/\s+/g, " ");
+  const shortFlowers = flowers.length > 36 ? `${flowers.slice(0, 35).trimEnd()}…` : flowers;
+  const name = to && shortFlowers
+    ? `For ${to} · ${shortFlowers}`
+    : to
+      ? `For ${to}`
+      : shortFlowers || id;
+
+  return { txId: id, name, to, status, createdAt, expiresAt };
+}
+
+/** Updates an existing gift's flowers/note/photos in-place without changing its payment status or expiration. */
+export async function updateGiftContent(txId: string, gift: GiftData, encodedGift: string): Promise<void> {
+  const id = cleanGiftId(txId);
+  if (!id || (await readGiftStatus(id)) === null) throw new Error("This gift could not be found.");
+  const updatedAt = Date.now();
+  await rtdb(`gifts/${encodeURIComponent(id)}`, "PATCH", { gift, encodedGift, updatedAt });
+  await firestorePatch(`gifts/${encodeURIComponent(id)}`, { encodedGift, updatedAt }).catch(() => {});
 }
 
 /**

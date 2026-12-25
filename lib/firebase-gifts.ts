@@ -138,6 +138,23 @@ export function subscribeToGiftRealtime(
 }
 
 /**
+ * Read-only fetch of a gift record for the sender's studio edit flow (never increments openCount).
+ */
+export async function fetchGiftRecordRealtime(txId: string): Promise<RealtimeGiftRecord | null> {
+  if (!txId || typeof window === "undefined") return null;
+  const cleanId = sanitizeKey(txId);
+  try {
+    const rtdbSnap = await withTimeout(get(ref(rtdb, `gifts/${cleanId}`)), 3500);
+    if (rtdbSnap && rtdbSnap.exists()) return rtdbSnap.val() as RealtimeGiftRecord;
+  } catch { /* ignore */ }
+  try {
+    const fsSnap = await withTimeout(getDoc(doc(db, "gifts", cleanId)), 3500);
+    if (fsSnap && fsSnap.exists()) return fsSnap.data() as RealtimeGiftRecord;
+  } catch { /* ignore */ }
+  return null;
+}
+
+/**
  * Called when the recipient opens a gift URL containing ?tx=<txId>.
  * Marks the gift as opened in real time so the sender knows their recipient opened it,
  * and returns the stored gift record if available.

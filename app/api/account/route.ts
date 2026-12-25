@@ -1,4 +1,4 @@
-import { AuthError, dismissPriceNotice, ensureAccount, grantHitpayPass, grantPaidPass, grantPaypalPass, grantPolarCheckoutPass, sendWithAccount, statusOf, verifyUser } from "../../../lib/server/accounts.ts";
+import { AuthError, dismissPriceNotice, ensureAccount, grantHitpayPass, grantPaidPass, grantPaypalPass, grantPolarCheckoutPass, listAccountGifts, sendWithAccount, statusOf, trackGiftForAccount, updateOwnedGift, verifyUser } from "../../../lib/server/accounts.ts";
 import { setReminder } from "../../../lib/server/reminders.ts";
 import { createCheckout, fetchSession } from "../../../lib/server/paymongo.ts";
 import { createPolarCheckout, fetchPolarCheckout, isPolarCheckoutPending } from "../../../lib/server/polar.ts";
@@ -30,7 +30,31 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { uid, email } = await verifyUser(request);
-    const body = (await request.json().catch(() => ({}))) as { action?: string; txId?: string; plan?: string; orderId?: string; sessionId?: string; checkoutId?: string; requestId?: string; origin?: string; on?: boolean };
+    const body = (await request.json().catch(() => ({}))) as { action?: string; txId?: string; gift?: unknown; plan?: string; orderId?: string; sessionId?: string; checkoutId?: string; requestId?: string; origin?: string; on?: boolean };
+
+    // List this account's active sent & unpaid gifts (compact name + expiration only).
+    if (body.action === "list-gifts") {
+      const gifts = await listAccountGifts(uid);
+      return json({ gifts });
+    }
+
+    // Associate a freshly wrapped (pending/unpaid) gift with the signed-in account so they can recover/edit/pay it.
+    if (body.action === "track-gift") {
+      const txId = typeof body.txId === "string" ? body.txId.trim() : "";
+      if (!txId) return json({ error: "Missing gift ID." }, 400);
+      await trackGiftForAccount(uid, txId);
+      return json({ status: "tracked" });
+    }
+
+    // Update an existing gift owned by this signed-in account in-place.
+    if (body.action === "update-gift") {
+      const txId = typeof body.txId === "string" ? body.txId.trim() : "";
+      if (!txId || !body.gift) return json({ error: "Missing gift details." }, 400);
+      const result = await updateOwnedGift(uid, email, txId, body.gift);
+      if (!result.updated && "words" in result && result.words !== undefined) return json({ error: noteTooLongMessage(result.words, result.status.wordLimit) }, 413);
+      if (!result.updated && "photos" in result && result.photos !== undefined) return json({ error: tooManyPhotosMessage(result.photos, result.status.photoLimit) }, 413);
+      return json({ status: "updated", giftStatus: result.giftStatus, expiresAt: result.expiresAt });
+    }
 
     // Acknowledge the one-time price-update thank-you notice for existing paid users.
     if (body.action === "dismiss-price-notice") {
