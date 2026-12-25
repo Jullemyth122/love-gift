@@ -1069,16 +1069,18 @@ export function createCollage(
       // Grounded Twin-Ring Botanical Moon-Gate Arch safely behind all hanging prints (zero OBB collision!)
       const deepestZ = wide ? frontZ - 0.22 : frontZ - (Math.max(1, counts.length) - 1) * 0.14 - 0.22;
       const outerRing = rings[Math.min(counts.length - 1, rings.length - 1)];
-      const gateRx = outerRing.rx + cw * 0.42;
-      const gateRy = outerRing.ry + ch * 0.48;
-      const archCrownY = (x: number) => {
-        const u = Math.min(0.98, Math.abs(x) / Math.max(0.2, gateRx));
-        return cy + gateRy * Math.sqrt(Math.max(0.02, 1 - u * u));
+      const gateRx = outerRing.rx + cw * 0.54;
+      const gateRy = outerRing.ry + ch * 0.72;
+      const innerRx = gateRx * 0.92;
+      const innerRy = gateRy * 0.92;
+      const innerCrownY = (x: number) => {
+        const u = Math.min(0.96, Math.abs(x) / Math.max(0.2, innerRx));
+        return cy + innerRy * Math.sqrt(Math.max(0.02, 1 - u * u));
       };
 
-      const eyeletGeo = keep(new THREE.TorusGeometry(0.030, 0.0065, 8, 16));
-      const chainGeo = keep(new THREE.CylinderGeometry(0.0042, 0.0042, 1, 6));
-      const hookGeo = keep(new THREE.SphereGeometry(0.014, 8, 8));
+      const eyeletGeo = keep(new THREE.TorusGeometry(0.028, 0.006, 8, 16));
+      const chainGeo = keep(new THREE.CylinderGeometry(0.004, 0.004, 1, 6));
+      const hookGeo = keep(new THREE.SphereGeometry(0.015, 8, 8));
 
       let i = 0;
       counts.forEach((count, ring) => {
@@ -1096,27 +1098,27 @@ export function createCollage(
           const py = Math.max(ch * 0.55 + 0.08, cy + p.y);
           const pz = wide ? frontZ + ring * 0.12 - (k % 2) * 0.025 : frontZ - ring * 0.14 - (k % 2) * 0.03;
           c.pos.set(p.x, py, pz);
-          c.rot.set(0, 0, (angle - Math.PI / 2) * (wide ? 0.09 : 0.11));
+          c.rot.set(0, 0, (angle - Math.PI / 2) * (wide ? 0.07 : 0.09));
           c.scale = s; c.delay = 0.15 + i * 0.06;
 
-          // Brushed-brass top eyelet + petite satin ribbon bow + slender gold chain rising up to the moon-gate crown!
+          // Brushed-brass top eyelet + petite satin ribbon bow + slender gold chain terminating cleanly on the inner brass hoop!
           const eyelet = new THREE.Mesh(eyeletGeo, brass);
-          eyelet.position.set(0, CARD_H / 2 + 0.018, -0.002);
+          eyelet.position.set(0, CARD_H / 2 + 0.016, -0.002);
           eyelet.userData.noAO = true;
           const bow = makeRibbonBow(keep, ribbonMat, 0.72);
           bow.position.set(0, CARD_H / 2 - 0.004, THICK / 2 + 0.008);
           c.group.add(eyelet, bow);
 
           const topWorldY = py + (CARD_H * s) / 2;
-          const archYAtX = archCrownY(p.x);
-          const cordWorld = THREE.MathUtils.clamp(archYAtX - topWorldY, 0.12, 1.05);
+          const hoopY = innerCrownY(p.x);
+          const cordWorld = THREE.MathUtils.clamp(hoopY - topWorldY - 0.014, 0.035, 0.85);
           const cordLocal = cordWorld / Math.max(0.25, s);
           const chain = new THREE.Mesh(chainGeo, brass);
           chain.scale.set(1, cordLocal, 1);
-          chain.position.set(0, CARD_H / 2 + 0.02 + cordLocal / 2, -0.008);
+          chain.position.set(0, CARD_H / 2 + 0.018 + cordLocal / 2, -0.008);
           chain.userData.noAO = true;
           const hook = new THREE.Mesh(hookGeo, pearl);
-          hook.position.set(0, CARD_H / 2 + 0.02 + cordLocal, -0.008);
+          hook.position.set(0, CARD_H / 2 + 0.018 + cordLocal, -0.008);
           hook.userData.noAO = true;
           c.group.add(chain, hook);
 

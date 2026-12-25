@@ -2140,40 +2140,49 @@ export function createGiftWorld(host: HTMLElement, options: {
       latest.setting === "waterfall" ||
       latest.setting === "lanternhill"
     );
-  /** Dedicated lower-center window slots for `tucked` photos framed cleanly BELOW the kissing roses inside a living heart arch. */
+  /** Dedicated lower-center & side-curve window slots for `tucked` photos framed cleanly BELOW the kissing roses inside a living heart arch. */
   const heartBackSlots = (count: number): PhotoSlot[] => {
     if (count <= 1) {
-      return [{ x: 0, y: 0.72, z: -0.34, tilt: 0, scale: 0.74, stick: 0.74 }];
+      return [{ x: 0, y: 0.56, z: -0.34, tilt: 0, scale: 0.64, stick: 0.58 }];
     }
-    if (count <= 3) {
-      const scale = count === 2 ? 0.60 : 0.52;
-      const spacing = 0.62 * scale * 1.26;
-      return Array.from({ length: count }, (_, i) => {
-        const u = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2);
-        const y = 0.68 + (1 - u * u) * 0.08;
-        return {
-          x: (i - (count - 1) / 2) * spacing,
-          y,
-          z: -0.38 - Math.abs(u) * 0.08,
-          tilt: -u * 0.07,
-          scale,
-          stick: y + 0.04,
-        };
-      });
+    if (count === 2) {
+      return [
+        { x: -0.30, y: 0.58, z: -0.36, tilt: 0.06, scale: 0.54, stick: 0.60 },
+        { x: 0.30, y: 0.58, z: -0.36, tilt: -0.06, scale: 0.54, stick: 0.60 },
+      ];
     }
-    const most = narrow ? 3 : 5;
+    if (count === 3) {
+      return [
+        { x: -0.52, y: 0.64, z: -0.40, tilt: 0.08, scale: 0.48, stick: 0.66 },
+        { x: 0, y: 0.50, z: -0.34, tilt: 0, scale: 0.50, stick: 0.52 },
+        { x: 0.52, y: 0.64, z: -0.40, tilt: -0.08, scale: 0.48, stick: 0.66 },
+      ];
+    }
+    if (count === 4) {
+      // Nested cleanly in the wide open curves of the heart: bottom pair in the V, upper pair out under the left & right stem arches (ZERO rose-head overlap!)
+      return [
+        { x: -0.68, y: 0.78, z: -0.44, tilt: 0.09, scale: 0.44, stick: 0.80 },
+        { x: -0.23, y: 0.46, z: -0.34, tilt: 0.04, scale: 0.45, stick: 0.48 },
+        { x: 0.23, y: 0.46, z: -0.34, tilt: -0.04, scale: 0.45, stick: 0.48 },
+        { x: 0.68, y: 0.78, z: -0.44, tilt: -0.09, scale: 0.44, stick: 0.80 },
+      ];
+    }
+    const most = narrow ? 4 : 5;
     const perRow = count <= most ? count : Math.ceil(count / Math.ceil(count / most));
     const rows = Math.ceil(count / perRow);
-    const scale = rows === 1 ? Math.max(0.44, 0.56 - (count - 3) * 0.04) : Math.max(0.38, 0.48 - (rows - 2) * 0.04);
-    const cw = 0.62 * scale, ch = 0.74 * scale, spacing = cw * 1.20;
+    const scale = rows === 1 ? Math.max(0.40, 0.48 - (count - 4) * 0.03) : Math.max(0.34, 0.42 - (rows - 2) * 0.03);
+    const cw = 0.62 * scale, ch = 0.74 * scale, spacing = cw * 1.18;
     return Array.from({ length: count }, (_, i) => {
       const row = Math.floor(i / perRow), k = i % perRow, inRow = Math.min(perRow, count - row * perRow);
       const u = inRow === 1 ? 0 : (k - (inRow - 1) / 2) / ((inRow - 1) / 2);
-      const y = 0.64 + row * ch * 1.18 + (1 - u * u) * 0.06;
+      // Push upper rows outward slightly so they clear the two kissing center blooms (|x| < 0.45, y > 0.90)
+      const baseX = (k - (inRow - 1) / 2) * spacing;
+      const spreadX = row > 0 && Math.abs(baseX) < 0.44 ? baseX + Math.sign(baseX || (k % 2 ? 1 : -1)) * 0.28 : baseX;
+      const y = 0.44 + row * ch * 1.16 + Math.abs(u) * 0.08;
       return {
-        x: (k - (inRow - 1) / 2) * spacing,
+        x: spreadX,
         y,
-        z: -0.44 - row * 0.14 - Math.abs(u) * 0.08,
+        z: -0.40 - row * 0.14 - Math.abs(u) * 0.06,
         tilt: -u * 0.07,
         scale,
         stick: y + 0.04,
