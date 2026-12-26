@@ -105,6 +105,8 @@ export type GiftWorld = {
   untieBouquet(): void;
   /** Smoothly flies all fallen flowers, wrapping sheets, and ribbon bow back into a tied bouquet. */
   retieBouquet(): void;
+  /** Smoothly returns a held single flower back into its exact bouquet slot. */
+  returnBouquetFlower(): void;
   /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
   renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
@@ -454,6 +456,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   onPages?: (pages: { count: number; at: number } | null) => void;
   /** Interactive ribbon-untie physics state for wrapped bouquets (null when current scene is not a wrapped bouquet). */
   onBouquetState?: (state: BouquetPhysicsState | null) => void;
+  /** True while the user has plucked and is holding a single flower in front of the bouquet. */
+  onHoldingFlower?: (holding: boolean) => void;
 }): GiftWorld {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
@@ -2105,17 +2109,27 @@ export function createGiftWorld(host: HTMLElement, options: {
           }
           options.onBouquetState?.(next);
         },
+        onHeldChange: holding => {
+          canvas.dataset.holdingFlower = holding ? "true" : "false";
+          options.onHoldingFlower?.(holding);
+        },
       });
       if (bouquetPhysics) {
         canvas.dataset.bouquetState = "tied";
+        canvas.dataset.holdingFlower = "false";
         options.onBouquetState?.("tied");
+        options.onHoldingFlower?.(false);
       } else {
         delete canvas.dataset.bouquetState;
+        delete canvas.dataset.holdingFlower;
         options.onBouquetState?.(null);
+        options.onHoldingFlower?.(false);
       }
     } else {
       delete canvas.dataset.bouquetState;
+      delete canvas.dataset.holdingFlower;
       options.onBouquetState?.(null);
+      options.onHoldingFlower?.(false);
     }
     holdForShaders(true);
     canvas.setAttribute("aria-label", VIEW_LABEL);
@@ -3002,14 +3016,15 @@ export function createGiftWorld(host: HTMLElement, options: {
         glassProgress = THREE.MathUtils.clamp(elapsed / GLASS_DUR, 0, 1);
       }
     }
+    const heldFocus = bouquetPhysics?.heldFlowerFocusDist ?? null;
     finish.render(clock, {
       night, glow: current?.glow, ink: ink ?? (wash ? { strength: 0.3, color: inkColor.set("#6b5440"), fadeNear: 14, fadeFar: 30, paper: (scene.fog as THREE.Fog).color } : undefined),
       light: sky.uniforms.glow.value, wash,
       lens: {
-        focus: camDistance,
-        range: Math.max(baseRange, collageSpan),
+        focus: heldFocus !== null ? heldFocus : camDistance,
+        range: heldFocus !== null ? 1.35 : Math.max(baseRange, collageSpan),
         blur: !painted && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
-        aperture: cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
+        aperture: heldFocus !== null ? 1.25 : cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
         bokehPop: cinemaLook ? 0.75 : auroraHeroDof ? 0.55 : 0,
         sun: sunAhead ? sunScreen : null,
         sunColor: sky.uniforms.glow.value,
@@ -3245,6 +3260,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         const boxWaits = (unboxing && unboxing.openedAt === null) || (booking && booking.openedAt === null) || (!unboxing && budAt > 0 && !!current?.bloom?.waiting());
         if (photo !== null) options.onPhoto?.(photo);
         else if (!boxWaits && bouquetPhysics?.state === "untied" && bouquetPhysics.tapFallen(e.clientX, e.clientY)) { /* hopped fallen flower */ }
+        else if (!boxWaits && bouquetPhysics?.state === "tied" && bouquetPhysics.tapTiedFlower(e.clientX, e.clientY)) { /* plucked or returned single flower */ }
         else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
       }
       spin.yaw = spin.tilt = 0;
@@ -3696,11 +3712,13 @@ export function createGiftWorld(host: HTMLElement, options: {
     turnPage() { turnPage(); },
     untieBouquet() { bouquetPhysics?.untie(); },
     retieBouquet() { bouquetPhysics?.retie(); },
+    returnBouquetFlower() { bouquetPhysics?.returnFlower(); },
     look(yawDeg: number, tiltDeg: number) { look(THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(tiltDeg)); },
     zoomBy,
     resetView,
     replay() {
       if (!motion || gift !== "roses" || !current || phase === "out") return;
+      if (bouquetPhysics?.holdingFlower) { bouquetPhysics.returnFlower(); return; }
       if (bouquetPhysics?.state === "untied") { bouquetPhysics.retie(); return; }
       clearSprays();
       if (brokenGlass) resetGlassShatter(1.8);

@@ -69,6 +69,7 @@ export default function GiftScene({
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
   // Wrapped-bouquet Rapier3D physics state ("tied" | "pulling" | "untied" | "retying" | null).
   const [bouquetState, setBouquetState] = useState<BouquetPhysicsState | null>(null);
+  const [holdingFlower, setHoldingFlower] = useState(false);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -85,6 +86,7 @@ export default function GiftScene({
     setSwitching(false);
     setPages(null);
     setBouquetState(null);
+    setHoldingFlower(false);
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -97,6 +99,7 @@ export default function GiftScene({
             onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
             onBouquetState: next => { if (!disposed) setBouquetState(next); },
+            onHoldingFlower: next => { if (!disposed) setHoldingFlower(next); },
           });
           world.current.setInsetRight(inset.current);
         } catch {
@@ -154,6 +157,17 @@ export default function GiftScene({
         >
           <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
           <span>Re-tie bouquet</span>
+        </button>
+      )}
+      {ready && !switching && !failed && bouquetState === "tied" && holdingFlower && (
+        <button
+          type="button"
+          className="scene-retie-btn"
+          onClick={() => world.current?.returnBouquetFlower()}
+          aria-label="Return flower to bouquet"
+        >
+          <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
+          <span>Return flower</span>
         </button>
       )}
       {ready && !switching && !failed && controls && (

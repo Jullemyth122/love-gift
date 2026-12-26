@@ -1518,7 +1518,7 @@ export default function Home() {
                   <X size={14} strokeWidth={2} aria-hidden="true" />
                 </button>
               )}
-              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull or tap the ribbon bow · Tap the flowers") : t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
+              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull the ribbon bow · Click a flower to hold it") : t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
             </div>
           </div>
         </section>

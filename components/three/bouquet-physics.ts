@@ -14,25 +14,33 @@ export type BouquetPhysicsState = "tied" | "pulling" | "untied" | "retying";
 
 export type BouquetPhysicsController = {
   readonly state: BouquetPhysicsState;
-  /** True while the user is actively pulling the ribbon (pauses camera orbit). */
+  /** True while the user is actively pulling the ribbon or waving a held flower (pauses camera orbit). */
   readonly grabbing: boolean;
+  /** True while a single plucked flower is presented in front of the viewer. */
+  readonly holdingFlower: boolean;
+  /** World-space distance from the camera to the currently held flower (for smooth cinematic DoF focus rack). */
+  readonly heldFlowerFocusDist: number | null;
   /** 0 when tied (floating bob active), smoothly transitions to 1 when untied (grounded on floor). */
   readonly groundedBlend: number;
-  /** Checks whether client pointer coordinates are over the ribbon bow (tied) or a fallen flower (untied). */
+  /** Checks whether client pointer coordinates are over the ribbon bow, held flower, tied flower, or fallen flower. */
   hover(clientX: number, clientY: number): "grab" | "pointer" | null;
-  /** Attempts to grab a ribbon tail/loop. Returns true if the event was claimed by the ribbon. */
+  /** Attempts to grab the ribbon bow or the currently held single flower. Returns true if claimed. */
   pointerDown(clientX: number, clientY: number): boolean;
-  /** Pulls the live 3D silk ribbon straight to the pointer position. Returns true while grabbing. */
+  /** Updates live ribbon pull or waves the held single flower with smooth wind-swoosh audio. */
   pointerMove(clientX: number, clientY: number): boolean;
-  /** Releases the ribbon: recoils if pulled partway, or unties if tapped / pulled past threshold. */
+  /** Finishes a ribbon pull or held-flower drag. */
   pointerUp(clientX: number, clientY: number, cancelled?: boolean): boolean;
+  /** Handles a quick click/tap while tied: plucks a flower to your front, or returns a held flower to the bouquet. */
+  tapTiedFlower(clientX: number, clientY: number): boolean;
   /** Hops a fallen flower on the studio floor with a playful Rapier3D impulse. */
   tapFallen(clientX: number, clientY: number): boolean;
+  /** Smoothly returns the currently held single flower back into its exact bouquet slot. */
+  returnFlower(): void;
   /** Triggers the smooth pull-through untie animation programmatically. */
   untie(): void;
   /** Smoothly flies all fallen flowers, wrapping sheets, and the ribbon bow back into a tied bouquet. */
   retie(): void;
-  /** Advances ribbon untie kinematics, Rapier3D physics, flying wrappers, and re-tie animation. */
+  /** Advances ribbon untie kinematics, held-flower motion, Rapier3D physics, flying wrappers, and re-tie animation. */
   update(dt: number, elapsed: number): void;
   /** Frees Rapier3D WASM memory and pre-allocated live ribbon geometry cleanly. */
   dispose(): void;
@@ -56,13 +64,14 @@ export function preloadRapier(): Promise<typeof RapierNS> | null {
   return rapierPromise;
 }
 
-/* ---------- Real Studio Acoustic Foley (Paper, Silk Ribbon & Botanical Brush — ZERO synthetic beeps!) ---------- */
-type FoleyKey = "ribbonSlide" | "paperUnwrap" | "flowerRustle" | "stemLand";
+/* ---------- Real Studio Acoustic Foley (Paper, Silk Ribbon, Wind Swoosh & Botanical Brush — ZERO synthetic beeps!) ---------- */
+type FoleyKey = "ribbonSlide" | "paperUnwrap" | "flowerRustle" | "stemLand" | "windSwoosh";
 const FOLEY_URLS: Record<FoleyKey, string> = {
   ribbonSlide: "/audio/ribbon-slide.wav",
   paperUnwrap: "/audio/paper-unwrap.wav",
   flowerRustle: "/audio/flower-rustle.wav",
   stemLand: "/audio/stem-land.wav",
+  windSwoosh: "/audio/wind-swoosh.wav",
 };
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -196,6 +205,35 @@ function playRetieSound() {
     rate: 0.98,
     delay: 0.34,
     lowpass: 2600,
+  });
+}
+
+/** Gentle botanical slip when plucking a single flower out of the bouquet or tucking it back in. */
+function playPluckSound(puttingBack = false) {
+  playFoleyClip("flowerRustle", {
+    volume: puttingBack ? 0.24 : 0.3,
+    rate: puttingBack ? 0.9 : 1.06 + Math.random() * 0.08,
+    lowpass: puttingBack ? 2800 : 3800,
+  });
+  playFoleyClip("ribbonSlide", {
+    volume: 0.14,
+    rate: puttingBack ? 0.86 : 1.02,
+    delay: 0.03,
+    lowpass: 2200,
+  });
+}
+
+let lastSwooshAt = 0;
+/** Smooth airy wind swoosh triggered when waving a held single flower briskly through the air. */
+function playWindSwoosh(intensity: number) {
+  const nowMs = performance.now();
+  if (nowMs - lastSwooshAt < 230) return;
+  lastSwooshAt = nowMs;
+  const k = Math.max(0, Math.min(1, intensity));
+  playFoleyClip("windSwoosh", {
+    volume: 0.18 + k * 0.3,
+    rate: 0.86 + k * 0.32 + (Math.random() - 0.5) * 0.08,
+    lowpass: 850 + k * 900,
   });
 }
 
@@ -415,8 +453,9 @@ export function createBouquetPhysics(opts: {
   floor: number;
   onBurst: (originWorld: THREE.Vector3, count: number, scale: number) => void;
   onStateChange?: (state: BouquetPhysicsState) => void;
+  onHeldChange?: (holding: boolean) => void;
 }): BouquetPhysicsController | null {
-  const { root, pivot, camera, canvas, floor, onBurst, onStateChange } = opts;
+  const { root, pivot, camera, canvas, floor, onBurst, onStateChange, onHeldChange } = opts;
 
   const stems: StemRec[] = [];
   const sheets: SheetRec[] = [];
@@ -561,6 +600,190 @@ export function createBouquetPhysics(opts: {
   let retieElapsed = 0;
   const RETIE_DUR = 0.88;
   let disposed = false;
+
+  // Single-flower pluck, hold-and-wave, and return state
+  type ReturningStem = {
+    stem: StemRec;
+    fromWorldPos: THREE.Vector3;
+    fromWorldQuat: THREE.Quaternion;
+    fromScale: number;
+    elapsed: number;
+  };
+  let heldStem: StemRec | null = null;
+  let heldPhase: "none" | "plucking" | "held" = "none";
+  let heldElapsed = 0;
+  const PLUCK_DUR = 0.56;
+  const RETURN_DUR = 0.54;
+  // At fov 27°, d=5.2 gives ~2.5u vertical view cleanly ~3u in front of the bouquet — frames the full bloom + curved stem!
+  const HOLD_DIST = 5.2;
+  const HOLD_SCALE = 0.82;
+  let draggingHeld = false;
+  let heldDragStartClient = { x: 0, y: 0 };
+  let heldMaxDragPx = 0;
+  const heldFromWorldPos = new THREE.Vector3();
+  const heldFromWorldQuat = new THREE.Quaternion();
+  const heldAlignUpright = new THREE.Quaternion();
+  const heldWorldPos = new THREE.Vector3();
+  const heldWorldQuat = new THREE.Quaternion();
+  const heldOffsetCam = new THREE.Vector2(0, 0); // local right/up offset on the front inspection plane
+  const heldTargetOffsetCam = new THREE.Vector2(0, 0);
+  const heldDragGrabDelta = new THREE.Vector2(0, 0);
+  const heldVelCam = new THREE.Vector2(0, 0);
+  let heldTapSpin = 0;
+  let heldScale = 1;
+  let lastPetalShedAt = 0;
+  const returningStems: ReturningStem[] = [];
+
+  const camRight = new THREE.Vector3();
+  const camUp = new THREE.Vector3();
+  const camFwd = new THREE.Vector3();
+  const camBasisQ = new THREE.Quaternion();
+  const heldPlane = new THREE.Plane();
+  const heldPlaneOrigin = new THREE.Vector3();
+  const invParentMat = new THREE.Matrix4();
+  const heldEuler = new THREE.Euler();
+
+  const notifyHeld = (next: boolean) => {
+    onHeldChange?.(next);
+  };
+
+  /** Computes the camera's live world basis vectors and default hero front position for a held flower. */
+  const updateCamFrame = () => {
+    camera.updateMatrixWorld();
+    camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+    camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
+    camBasisQ.setFromRotationMatrix(camera.matrixWorld);
+    heldPlaneOrigin.copy(camera.position)
+      .addScaledVector(camFwd, HOLD_DIST)
+      .addScaledVector(camUp, -0.34);
+    heldPlane.setFromNormalAndCoplanarPoint(camFwd.clone().negate(), heldPlaneOrigin);
+  };
+
+  /** Projects a screen coordinate onto the held-flower front plane, returning (right, up) offsets in world units. */
+  const pointerToHeldCamOffset = (clientX: number, clientY: number, out: THREE.Vector2): boolean => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    updateCamFrame();
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    if (!raycaster.ray.intersectPlane(heldPlane, hitWorld)) return false;
+    tmpV.copy(hitWorld).sub(heldPlaneOrigin);
+    out.set(
+      THREE.MathUtils.clamp(tmpV.dot(camRight), -1.65, 1.65),
+      THREE.MathUtils.clamp(tmpV.dot(camUp), -0.95, 1.05),
+    );
+    return true;
+  };
+
+  /** Picks the frontmost tied flower in the bouquet under (clientX, clientY). */
+  const pickTiedStem = (clientX: number, clientY: number): StemRec | null => {
+    if (state !== "tied" || subState !== "idle") return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let best: StemRec | null = null;
+    let bestScore = Infinity;
+    for (const s of stems) {
+      if (s === heldStem) continue;
+      if (returningStems.some(r => r.stem === s)) continue;
+      tmpV.copy(s.headLocal).applyMatrix4(s.unit.matrixWorld);
+      const pt = projectPoint(tmpV, rect);
+      if (pt.z < -1 || pt.z > 1) continue;
+      const d = Math.hypot(px - pt.x, py - pt.y);
+      const reach = 38;
+      if (d < reach) {
+        // Favor the closest to cursor, breaking ties toward the frontmost bloom (smaller z)
+        const score = d + pt.z * 14;
+        if (score < bestScore) {
+          bestScore = score;
+          best = s;
+        }
+      }
+    }
+    return best;
+  };
+
+  /** Checks if client coordinates are over the currently held single flower (head or stem). */
+  const isOverHeldFlower = (clientX: number, clientY: number): boolean => {
+    if (!heldStem || heldPhase === "none") return false;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    // Check bloom head, stem center, and lower stem so grabbing anywhere on the held flower feels effortless!
+    tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
+    const pHead = projectPoint(tmpV, rect);
+    if (Math.hypot(px - pHead.x, py - pHead.y) < 78) return true;
+    heldStem.unit.getWorldPosition(tmpV);
+    const pMid = projectPoint(tmpV, rect);
+    if (Math.hypot(px - pMid.x, py - pMid.y) < 74) return true;
+    tmpV.copy(heldStem.footLocal).lerp(heldStem.headLocal, 0.3).applyMatrix4(heldStem.unit.matrixWorld);
+    const pLow = projectPoint(tmpV, rect);
+    return Math.hypot(px - pLow.x, py - pLow.y) < 56;
+  };
+
+  /** Smoothly sends the currently held flower back into its exact bouquet slot. */
+  const sendHeldBack = (silent = false) => {
+    if (!heldStem) return;
+    const returning = heldStem;
+    returning.unit.updateMatrixWorld(true);
+    const curPos = new THREE.Vector3();
+    const curQuat = new THREE.Quaternion();
+    const curScl = new THREE.Vector3();
+    returning.unit.matrixWorld.decompose(curPos, curQuat, curScl);
+    returningStems.push({
+      stem: returning,
+      fromWorldPos: curPos,
+      fromWorldQuat: curQuat,
+      fromScale: heldScale,
+      elapsed: 0,
+    });
+    heldStem = null;
+    heldPhase = "none";
+    draggingHeld = false;
+    heldOffsetCam.set(0, 0);
+    heldTargetOffsetCam.set(0, 0);
+    heldVelCam.set(0, 0);
+    heldScale = 1;
+    notifyHeld(false);
+    if (!silent) playPluckSound(true);
+  };
+
+  /** Plucks a single flower smoothly out of the tied bouquet to float right in front of the viewer! */
+  const pluckStem = (s: StemRec) => {
+    if (heldStem && heldStem !== s) sendHeldBack(true);
+    // Cancel any in-flight return for this exact stem
+    const retIdx = returningStems.findIndex(r => r.stem === s);
+    if (retIdx >= 0) returningStems.splice(retIdx, 1);
+
+    s.unit.updateMatrixWorld(true);
+    s.unit.matrixWorld.decompose(heldFromWorldPos, heldFromWorldQuat, tmpScale);
+    heldWorldPos.copy(heldFromWorldPos);
+    heldWorldQuat.copy(heldFromWorldQuat);
+
+    // Align this flower's exact stem axis straight upright so any flower from any side of the dome stands cleanly!
+    const stemAxis = tmpV.copy(s.headLocal).sub(s.footLocal).normalize();
+    heldAlignUpright.setFromUnitVectors(stemAxis, UP);
+
+    heldStem = s;
+    heldPhase = "plucking";
+    heldElapsed = 0;
+    draggingHeld = false;
+    heldOffsetCam.set(0, 0);
+    heldTargetOffsetCam.set(0, 0);
+    heldVelCam.set(0, 0);
+    heldTapSpin = 0;
+    heldScale = 1;
+    getAudio();
+    preloadFoleyBuffers();
+    playPluckSound(false);
+    notifyHeld(true);
+  };
 
   // Live ribbon target & current tip positions (in `bow` local coordinates — knot is at (0,0,0)!)
   const pullTargetLocal = new THREE.Vector3(0.16, -0.38, 0.05);
@@ -1038,6 +1261,16 @@ export function createBouquetPhysics(opts: {
   /** Final release once the ribbon loop has pulled all the way through the knot! */
   const releaseBouquet = () => {
     if (state === "untied" || state === "retying") return;
+    // If a single flower was being held or returning, release it cleanly into Rapier3D physics with the rest!
+    if (heldStem) {
+      heldStem.unit.scale.setScalar(1);
+      heldStem = null;
+      heldPhase = "none";
+      draggingHeld = false;
+      notifyHeld(false);
+    }
+    for (const r of returningStems) r.stem.unit.scale.setScalar(1);
+    returningStems.length = 0;
     subState = "released";
     setState("untied");
     untieElapsed = 0;
@@ -1155,14 +1388,27 @@ export function createBouquetPhysics(opts: {
 
   return {
     get state() { return state; },
-    get grabbing() { return state === "pulling" && subState === "drag"; },
+    get grabbing() { return (state === "pulling" && subState === "drag") || draggingHeld; },
+    get holdingFlower() { return heldStem !== null; },
+    get heldFlowerFocusDist() {
+      if (!heldStem || heldPhase === "none") return null;
+      tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
+      return camera.position.distanceTo(tmpV);
+    },
     get groundedBlend() { return groundedBlend; },
 
     hover(clientX: number, clientY: number) {
       if (state === "tied" && subState === "idle") {
+        // When a single flower is held in front of the camera, hovering it takes top priority over the bow behind it!
+        if (heldStem && isOverHeldFlower(clientX, clientY)) {
+          hoveredSide = 0;
+          return "grab";
+        }
         const side = hitBowSide(clientX, clientY);
         hoveredSide = side;
-        return side !== 0 ? "grab" : null;
+        if (side !== 0) return "grab";
+        if (pickTiedStem(clientX, clientY)) return "pointer";
+        return null;
       }
       hoveredSide = 0;
       if (state === "untied") {
@@ -1173,29 +1419,58 @@ export function createBouquetPhysics(opts: {
 
     pointerDown(clientX: number, clientY: number) {
       if (state !== "tied" || subState === "auto_pull") return false;
-      const side = hitBowSide(clientX, clientY);
-      if (side === 0) return false;
-      grabSide = side;
-      subState = "drag";
-      setState("pulling");
-      downClient = { x: clientX, y: clientY };
-      maxDragPx = 0;
-      pullProgress = 0;
-      playedTug = false;
-      getAudio();
-      preloadFoleyBuffers();
-
-      // Anchor the live ribbon start smoothly right where the bow tail sits, then pull toward mouse!
-      pullCurrentLocal.set(grabSide * 0.16, -0.34, 0.05);
-      if (pointerToBowLocal(clientX, clientY, hitLocal)) {
-        pullTargetLocal.copy(hitLocal);
-      } else {
-        pullTargetLocal.copy(pullCurrentLocal);
+      // 1. If a single flower is held right in front of the viewer, grabbing it ALWAYS wins over the bow behind it!
+      if (heldStem && isOverHeldFlower(clientX, clientY)) {
+        draggingHeld = true;
+        heldPhase = "held";
+        heldDragStartClient = { x: clientX, y: clientY };
+        heldMaxDragPx = 0;
+        getAudio();
+        preloadFoleyBuffers();
+        if (pointerToHeldCamOffset(clientX, clientY, heldDragGrabDelta)) {
+          heldDragGrabDelta.sub(heldOffsetCam);
+        } else {
+          heldDragGrabDelta.set(0, 0);
+        }
+        return true;
       }
-      return true;
+      // 2. Ribbon bow pull-to-untie
+      const side = hitBowSide(clientX, clientY);
+      if (side !== 0) {
+        grabSide = side;
+        subState = "drag";
+        setState("pulling");
+        downClient = { x: clientX, y: clientY };
+        maxDragPx = 0;
+        pullProgress = 0;
+        playedTug = false;
+        getAudio();
+        preloadFoleyBuffers();
+
+        pullCurrentLocal.set(grabSide * 0.16, -0.34, 0.05);
+        if (pointerToBowLocal(clientX, clientY, hitLocal)) {
+          pullTargetLocal.copy(hitLocal);
+        } else {
+          pullTargetLocal.copy(pullCurrentLocal);
+        }
+        return true;
+      }
+      return false;
     },
 
     pointerMove(clientX: number, clientY: number) {
+      if (draggingHeld && heldStem) {
+        const dragPx = Math.hypot(clientX - heldDragStartClient.x, clientY - heldDragStartClient.y);
+        if (dragPx > heldMaxDragPx) heldMaxDragPx = dragPx;
+        const nextOff = new THREE.Vector2();
+        if (pointerToHeldCamOffset(clientX, clientY, nextOff)) {
+          heldTargetOffsetCam.set(
+            THREE.MathUtils.clamp(nextOff.x - heldDragGrabDelta.x, -1.6, 1.6),
+            THREE.MathUtils.clamp(nextOff.y - heldDragGrabDelta.y, -0.9, 1.0),
+          );
+        }
+        return true;
+      }
       if (state !== "pulling" || subState !== "drag") return false;
       const dragPx = Math.hypot(clientX - downClient.x, clientY - downClient.y);
       if (dragPx > maxDragPx) maxDragPx = dragPx;
@@ -1227,6 +1502,21 @@ export function createBouquetPhysics(opts: {
     },
 
     pointerUp(clientX: number, clientY: number, cancelled = false) {
+      if (draggingHeld) {
+        draggingHeld = false;
+        const dragPx = Math.hypot(clientX - heldDragStartClient.x, clientY - heldDragStartClient.y);
+        if (!cancelled && Math.max(dragPx, heldMaxDragPx) < 11 && heldStem) {
+          // Gentle tap on the held flower gives a soft petal flutter + cute spin!
+          heldTapSpin += 0.9;
+          playHopSound();
+          tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
+          onBurst(tmpV.clone(), 6, 0.34);
+        } else {
+          // Glide gently back to the balanced center presentation pose so it's easy to keep playing with or return
+          heldTargetOffsetCam.set(0, 0);
+        }
+        return true;
+      }
       if (state !== "pulling" || subState !== "drag") return false;
       if (cancelled) {
         recoilStartProgress = pullProgress;
@@ -1253,6 +1543,26 @@ export function createBouquetPhysics(opts: {
         setState("tied");
       }
       return true;
+    },
+
+    tapTiedFlower(clientX: number, clientY: number) {
+      if (state !== "tied" || subState !== "idle") return false;
+      // Clicking another flower in the bouquet smoothly plucks it out to your front!
+      const picked = pickTiedStem(clientX, clientY);
+      if (picked) {
+        pluckStem(picked);
+        return true;
+      }
+      // Clicking empty space / bouquet while holding a flower smoothly places it back into its exact bouquet slot!
+      if (heldStem && !isOverHeldFlower(clientX, clientY)) {
+        sendHeldBack(false);
+        return true;
+      }
+      return false;
+    },
+
+    returnFlower() {
+      sendHeldBack(false);
     },
 
     tapFallen(clientX: number, clientY: number) {
@@ -1290,8 +1600,110 @@ export function createBouquetPhysics(opts: {
       const targetGround = state === "untied" ? 1 : 0;
       groundedBlend += (targetGround - groundedBlend) * (1 - Math.exp(-dt * 7));
 
-      // 1. Tied idle & playful elastic recoil after a partial tug
+      // 1. Tied idle, held single-flower motion, returning flowers, & playful elastic bow recoil
       if (state === "tied") {
+        // 1a. Smoothly animate any returning flower(s) sliding back down into their exact bouquet slot!
+        if (returningStems.length) {
+          for (let i = returningStems.length - 1; i >= 0; i--) {
+            const r = returningStems[i];
+            r.elapsed += dt;
+            const u = Math.min(1, r.elapsed / RETURN_DUR);
+            const e = easeInOutCubic(u);
+            r.stem.parent.updateMatrixWorld(true);
+            invParentMat.copy(r.stem.parent.matrixWorld).invert();
+            // Compute live target slot world position & rotation (stays accurate even if camera/bouquet sways!)
+            tmpV2.copy(r.stem.basePos).applyMatrix4(r.stem.parent.matrixWorld);
+            r.stem.parent.getWorldQuaternion(tmpQ2).multiply(r.stem.baseQuat);
+
+            tmpV.lerpVectors(r.fromWorldPos, tmpV2, e);
+            // Graceful upward arc so the stem glides neatly DOWN into the wrapping paper collar
+            tmpV.y += Math.sin(u * Math.PI) * 0.42;
+            tmpQ.slerpQuaternions(r.fromWorldQuat, tmpQ2, e);
+            const scl = THREE.MathUtils.lerp(r.fromScale, 1, e);
+
+            if (u >= 1) {
+              r.stem.unit.position.copy(r.stem.basePos);
+              r.stem.unit.quaternion.copy(r.stem.baseQuat);
+              r.stem.unit.scale.setScalar(1);
+              returningStems.splice(i, 1);
+            } else {
+              tmpM.compose(tmpV, tmpQ, tmpScale.setScalar(scl));
+              tmpM2.multiplyMatrices(invParentMat, tmpM);
+              tmpM2.decompose(r.stem.unit.position, r.stem.unit.quaternion, r.stem.unit.scale);
+            }
+          }
+        }
+
+        // 1b. Animate the currently held single flower floating & waving right in front of the viewer!
+        if (heldStem && heldPhase !== "none") {
+          updateCamFrame();
+          const safeDt = Math.max(0.001, dt);
+          const prevX = heldOffsetCam.x;
+          const prevY = heldOffsetCam.y;
+          const springK = draggingHeld ? 20 : 7.5;
+          const alpha = 1 - Math.exp(-safeDt * springK);
+          heldOffsetCam.x += (heldTargetOffsetCam.x - heldOffsetCam.x) * alpha;
+          heldOffsetCam.y += (heldTargetOffsetCam.y - heldOffsetCam.y) * alpha;
+
+          // Smooth velocity tracking for dynamic aerodynamic banking + real smooth wind-swoosh sound!
+          const instVx = (heldOffsetCam.x - prevX) / safeDt;
+          const instVy = (heldOffsetCam.y - prevY) / safeDt;
+          const velBlend = 1 - Math.exp(-safeDt * 14);
+          heldVelCam.x += (instVx - heldVelCam.x) * velBlend;
+          heldVelCam.y += (instVy - heldVelCam.y) * velBlend;
+
+          if (draggingHeld) {
+            const speed = Math.hypot(heldVelCam.x, heldVelCam.y);
+            if (speed > 2.35) {
+              const intensity = Math.min(1, (speed - 2.35) / 6.5);
+              playWindSwoosh(intensity);
+              // Trail 2-3 soft loose petals when waving swiftly through the air!
+              const nowMs = performance.now();
+              if (speed > 4.2 && nowMs - lastPetalShedAt > 360) {
+                lastPetalShedAt = nowMs;
+                tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
+                onBurst(tmpV.clone(), 4, 0.28);
+              }
+            }
+          }
+
+          // Hero front-of-camera target world position & graceful upright orientation with dynamic wave banking!
+          const bob = draggingHeld ? 0 : Math.sin(elapsed * 2.1) * 0.032;
+          const idleSway = draggingHeld ? 0 : Math.sin(elapsed * 1.35) * 0.06;
+          tmpV2.copy(heldPlaneOrigin)
+            .addScaledVector(camRight, heldOffsetCam.x)
+            .addScaledVector(camUp, heldOffsetCam.y + bob);
+
+          heldTapSpin *= Math.exp(-safeDt * 4.5);
+          const bankZ = THREE.MathUtils.clamp(-heldVelCam.x * 0.14 + idleSway, -0.55, 0.55);
+          const pitchX = THREE.MathUtils.clamp(0.32 + heldVelCam.y * 0.09, -0.2, 0.72);
+          const yawY = Math.sin(elapsed * 0.75) * 0.18 + heldOffsetCam.x * 0.22 + heldTapSpin;
+          heldEuler.set(pitchX, yawY, bankZ, "YXZ");
+          tmpQ2.copy(camBasisQ).multiply(tmpQ.setFromEuler(heldEuler)).multiply(heldAlignUpright);
+
+          if (heldPhase === "plucking") {
+            heldElapsed += safeDt;
+            const u = Math.min(1, heldElapsed / PLUCK_DUR);
+            const e = easeOutCubic(u);
+            heldWorldPos.lerpVectors(heldFromWorldPos, tmpV2, e);
+            // Lift cleanly UP out of the bouquet collar before gliding forward to your hand!
+            heldWorldPos.y += Math.sin(u * Math.PI) * 0.44;
+            heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, e);
+            heldScale = THREE.MathUtils.lerp(1, HOLD_SCALE, e);
+            if (u >= 1) heldPhase = "held";
+          } else {
+            heldWorldPos.copy(tmpV2);
+            heldWorldQuat.slerp(tmpQ2, 1 - Math.exp(-safeDt * 16));
+            heldScale += (HOLD_SCALE - heldScale) * (1 - Math.exp(-safeDt * 10));
+          }
+
+          heldStem.parent.updateMatrixWorld(true);
+          invParentMat.copy(heldStem.parent.matrixWorld).invert();
+          tmpM.compose(heldWorldPos, heldWorldQuat, tmpScale.setScalar(heldScale));
+          tmpM2.multiplyMatrices(invParentMat, tmpM);
+          tmpM2.decompose(heldStem.unit.position, heldStem.unit.quaternion, heldStem.unit.scale);
+        }
+
         if (subState === "recoil") {
           recoilElapsed += dt;
           const u = Math.min(1, recoilElapsed / 0.24);
