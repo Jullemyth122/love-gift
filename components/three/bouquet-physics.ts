@@ -56,8 +56,18 @@ export function preloadRapier(): Promise<typeof RapierNS> | null {
   return rapierPromise;
 }
 
-/* ---------- Lightweight Procedural Web Audio Foley ---------- */
+/* ---------- Real Studio Acoustic Foley (Paper, Silk Ribbon & Botanical Brush — ZERO synthetic beeps!) ---------- */
+type FoleyKey = "ribbonSlide" | "paperUnwrap" | "flowerRustle" | "stemLand";
+const FOLEY_URLS: Record<FoleyKey, string> = {
+  ribbonSlide: "/audio/ribbon-slide.wav",
+  paperUnwrap: "/audio/paper-unwrap.wav",
+  flowerRustle: "/audio/flower-rustle.wav",
+  stemLand: "/audio/stem-land.wav",
+};
+
 let sharedAudioCtx: AudioContext | null = null;
+const foleyBuffers: Partial<Record<FoleyKey, AudioBuffer>> = {};
+let foleyPreloadStarted = false;
 
 function getAudio(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -72,129 +82,120 @@ function getAudio(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-function playTugSound(tension: number) {
+function preloadFoleyBuffers() {
+  if (typeof window === "undefined" || foleyPreloadStarted || typeof fetch === "undefined") return;
+  foleyPreloadStarted = true;
   const ctx = getAudio();
   if (!ctx) return;
-  const now = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(320 + tension * 220, now);
-  osc.frequency.exponentialRampToValueAtTime(490 + tension * 240, now + 0.04);
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(0.028, now + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.055);
+  (Object.keys(FOLEY_URLS) as FoleyKey[]).forEach(key => {
+    fetch(FOLEY_URLS[key])
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(arr => (arr ? ctx.decodeAudioData(arr) : null))
+      .then(buf => { if (buf) foleyBuffers[key] = buf; })
+      .catch(() => {});
+  });
 }
 
-function playUntieSound() {
+function playFoleyClip(
+  key: FoleyKey,
+  opts: { volume: number; rate?: number; delay?: number; lowpass?: number; offset?: number; duration?: number },
+) {
   const ctx = getAudio();
   if (!ctx) return;
-  const now = ctx.currentTime;
+  const buf = foleyBuffers[key];
+  if (!buf) return;
+  const startAt = ctx.currentTime + (opts.delay ?? 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = opts.rate ?? 1;
 
-  // Airy silk-slip + paper rustle whoosh
-  const dur = 0.48;
-  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < data.length; i++) {
-    const white = Math.random() * 2 - 1;
-    last = (last + 0.08 * white) / 1.08;
-    data[i] = last * 2.2;
+  let out: AudioNode = src;
+  if (opts.lowpass) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = opts.lowpass;
+    lp.Q.value = 0.6;
+    out.connect(lp);
+    out = lp;
   }
-  const noise = ctx.createBufferSource();
-  noise.buffer = buf;
-  const filter = ctx.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.setValueAtTime(750, now);
-  filter.frequency.exponentialRampToValueAtTime(2100, now + 0.18);
-  filter.frequency.exponentialRampToValueAtTime(900, now + dur);
-  filter.Q.value = 1.4;
-  const nGain = ctx.createGain();
-  nGain.gain.setValueAtTime(0.0001, now);
-  nGain.gain.linearRampToValueAtTime(0.075, now + 0.06);
-  nGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-  noise.connect(filter).connect(nGain).connect(ctx.destination);
-  noise.start(now);
 
-  // Soft pastel chime sparkle
-  const notes = [1046.5, 1318.5, 1568.0, 1975.5];
-  notes.forEach((freq, idx) => {
-    const t0 = now + idx * 0.045;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, t0);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.028 - idx * 0.003, t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
-    osc.connect(g).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + 0.34);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(opts.volume, startAt);
+  out.connect(gain).connect(ctx.destination);
+  if (opts.duration !== undefined) {
+    src.start(startAt, opts.offset ?? 0, opts.duration);
+  } else {
+    src.start(startAt, opts.offset ?? 0);
+  }
+}
+
+/** Gentle real silk-on-paper glide as the user pulls the ribbon tail through the knot. */
+function playTugSound(tension: number) {
+  playFoleyClip("ribbonSlide", {
+    volume: 0.24 + Math.min(0.14, tension * 0.14),
+    rate: 0.92 + Math.random() * 0.14 + tension * 0.08,
+    lowpass: 2400 + tension * 700,
+  });
+}
+
+/** Smooth ribbon release followed by crisp florist tissue wrapping sheets billowing open into the air. */
+function playUntieSound() {
+  // 1. Soft ribbon slip free from the knot
+  playFoleyClip("ribbonSlide", {
+    volume: 0.34,
+    rate: 1.04 + Math.random() * 0.08,
+    lowpass: 2900,
+  });
+  // 2. Primary crisp florist wrapping paper unfurl
+  playFoleyClip("paperUnwrap", {
+    volume: 0.44,
+    rate: 0.96 + Math.random() * 0.08,
+    delay: 0.045,
+  });
+  // 3. Soft secondary tissue sheet catching the breeze slightly after
+  playFoleyClip("paperUnwrap", {
+    volume: 0.22,
+    rate: 1.12 + Math.random() * 0.08,
+    delay: 0.15,
+    lowpass: 4200,
   });
 }
 
 let lastThudAt = 0;
+/** Subtle, organic muffled botanical/stem brush as fallen flowers settle onto the surface. */
 function playSoftLandSound(speed: number) {
-  const ctx = getAudio();
-  if (!ctx) return;
   const nowMs = performance.now();
-  if (nowMs - lastThudAt < 65) return;
+  if (nowMs - lastThudAt < 85) return;
   lastThudAt = nowMs;
-  const now = ctx.currentTime;
-  const vol = Math.min(0.038, Math.max(0.007, speed * 0.008));
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(160 + Math.random() * 60, now);
-  osc.frequency.exponentialRampToValueAtTime(68, now + 0.07);
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.linearRampToValueAtTime(vol, now + 0.006);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-  osc.connect(g).connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.085);
+  const vol = Math.min(0.24, Math.max(0.08, speed * 0.045));
+  playFoleyClip("stemLand", {
+    volume: vol,
+    rate: 0.86 + Math.random() * 0.26,
+    lowpass: 1350 + Math.random() * 450,
+  });
 }
 
-const HOP_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-let hopNoteIdx = 0;
+/** Delicate real petal & leaf brush rustle when tapping a flower (zero beeps or musical chimes!). */
 function playHopSound() {
-  const ctx = getAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const freq = HOP_SCALE[hopNoteIdx++ % HOP_SCALE.length];
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime(freq * 0.92, now);
-  osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.09);
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.linearRampToValueAtTime(0.038, now + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-  osc.connect(g).connect(ctx.destination);
-  osc.start(now);
-  osc.stop(now + 0.24);
+  playFoleyClip("flowerRustle", {
+    volume: 0.28 + Math.random() * 0.06,
+    rate: 0.94 + Math.random() * 0.22,
+    lowpass: 3400 + Math.random() * 900,
+  });
 }
 
+/** Soft wrapping-paper gather & silk cinch when re-tying the bouquet. */
 function playRetieSound() {
-  const ctx = getAudio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
-  const notes = [659.25, 783.99, 1046.5, 1318.5];
-  notes.forEach((freq, idx) => {
-    const t0 = now + idx * 0.06;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, t0);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.025, t0 + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
-    osc.connect(g).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + 0.32);
+  playFoleyClip("paperUnwrap", {
+    volume: 0.3,
+    rate: 0.88,
+    lowpass: 3200,
+  });
+  playFoleyClip("ribbonSlide", {
+    volume: 0.32,
+    rate: 0.98,
+    delay: 0.34,
+    lowpass: 2600,
   });
 }
 
@@ -505,8 +506,9 @@ export function createBouquetPhysics(opts: {
 
   if (!stems.length || !bowGroup || !sheets.length) return null;
 
-  // Pre-warm Rapier3D WASM silently right away so untying has zero WASM init hitch!
+  // Pre-warm Rapier3D WASM & real studio paper/silk foley buffers silently in the background!
   preloadRapier()?.catch(() => {});
+  preloadFoleyBuffers();
 
   const bow = bowGroup as THREE.Object3D;
   const isTwine = Boolean(bow.userData?.twineTie);
@@ -1181,6 +1183,7 @@ export function createBouquetPhysics(opts: {
       pullProgress = 0;
       playedTug = false;
       getAudio();
+      preloadFoleyBuffers();
 
       // Anchor the live ribbon start smoothly right where the bow tail sits, then pull toward mouse!
       pullCurrentLocal.set(grabSide * 0.16, -0.34, 0.05);
