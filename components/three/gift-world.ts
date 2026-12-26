@@ -112,15 +112,15 @@ type Atmosphere = {
   exposure: number; env: number; air: Air; airColor: string; speed: number;
 };
 const atmospheres: Record<Mood, Atmosphere> = {
-  tender: { key: "#fff6ee", keyI: 2.65, rim: "#a6c6ff", rimI: 2.55, sky: "#f2f6ff", ground: "#b9c7dc", kicker: "#ffe0ea", exposure: 0.94, env: 0.44, air: "dust", airColor: "#789bd7", speed: 1 },
-  apology: { key: "#fff0e4", keyI: 2.15, rim: "#c4ceff", rimI: 2.0, sky: "#f4f1f6", ground: "#c9c6d6", kicker: "#ffd4c2", exposure: 0.93, env: 0.44, air: "dust", airColor: "#a9afd0", speed: 0.65 },
-  longing: { key: "#ffe4d4", keyI: 2.35, rim: "#b4c4ff", rimI: 2.5, sky: "#e3e4ff", ground: "#a7a3c8", kicker: "#ffc7a6", exposure: 0.94, env: 0.44, air: "motes", airColor: "#ffcf8f", speed: 0.8 },
+  tender: { key: "#fff6ee", keyI: 2.6, rim: "#8fb2ff", rimI: 2.4, sky: "#f2f6ff", ground: "#b9c7dc", kicker: "#ffd9e4", exposure: 1.02, env: 0.55, air: "dust", airColor: "#789bd7", speed: 1 },
+  apology: { key: "#fff0e4", keyI: 2.1, rim: "#b9c4ff", rimI: 1.6, sky: "#f4f1f6", ground: "#c9c6d6", kicker: "#ffd4c2", exposure: 0.98, env: 0.5, air: "dust", airColor: "#a9afd0", speed: 0.65 },
+  longing: { key: "#ffe4d4", keyI: 2.3, rim: "#a9b8ff", rimI: 2.4, sky: "#e3e4ff", ground: "#a7a3c8", kicker: "#ffc7a6", exposure: 1, env: 0.5, air: "motes", airColor: "#ffcf8f", speed: 0.8 },
   // Rose-gold motes, not hearts: the big tumbling hearts only come when the prompt asks for them ("floating hearts"), so
   // an "I love you" occasion never puts hearts in a scene whose words don't have any.
-  passion: { key: "#ffe7e2", keyI: 2.8, rim: "#ffa2b8", rimI: 2.75, sky: "#fff0f3", ground: "#d9b3c2", kicker: "#ff9db2", exposure: 0.95, env: 0.46, air: "motes", airColor: "#f39ab0", speed: 1 },
-  joy: { key: "#fff8e8", keyI: 2.9, rim: "#afd8ff", rimI: 2.6, sky: "#fffaf0", ground: "#d6dcef", kicker: "#ffe6a6", exposure: 0.96, env: 0.48, air: "confetti", airColor: "#ffffff", speed: 1.4 },
-  gratitude: { key: "#ffe4ba", keyI: 2.75, rim: "#ffd898", rimI: 2.4, sky: "#fff6e6", ground: "#d8c7a8", kicker: "#ffd79e", exposure: 0.95, env: 0.46, air: "motes", airColor: "#e2ae48", speed: 0.9 },
-  serene: { key: "#eef7ff", keyI: 2.25, rim: "#aee8e8", rimI: 2.4, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 0.94, env: 0.48, air: "mist", airColor: "#ffffff", speed: 0.6 },
+  passion: { key: "#ffe7e2", keyI: 2.8, rim: "#ff8ea8", rimI: 2.6, sky: "#fff0f3", ground: "#d9b3c2", kicker: "#ff9db2", exposure: 1.02, env: 0.55, air: "motes", airColor: "#f39ab0", speed: 1 },
+  joy: { key: "#fff8e8", keyI: 3, rim: "#9fd0ff", rimI: 2.4, sky: "#fffaf0", ground: "#d6dcef", kicker: "#ffe6a6", exposure: 1.06, env: 0.6, air: "confetti", airColor: "#ffffff", speed: 1.4 },
+  gratitude: { key: "#ffe4ba", keyI: 2.8, rim: "#ffd08a", rimI: 2, sky: "#fff6e6", ground: "#d8c7a8", kicker: "#ffd79e", exposure: 1.03, env: 0.55, air: "motes", airColor: "#e2ae48", speed: 0.9 },
+  serene: { key: "#eef7ff", keyI: 2.2, rim: "#9fe0e0", rimI: 2, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 1, env: 0.6, air: "mist", airColor: "#ffffff", speed: 0.6 },
 };
 // The time of day and the weather repaint the light on top of the feeling.
 const skies: Record<Exclude<Sky, "day">, Partial<Atmosphere>> = {
@@ -458,8 +458,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor("#161d2e", 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // AgX Tone Mapping: cinema-grade highlight roll-off so luminous blues, petals & white baby's breath stay rich and never wash out!
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const canvas = renderer.domElement;
@@ -528,12 +527,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   key.shadow.camera.left = key.shadow.camera.bottom = -3.2;
   key.shadow.camera.right = key.shadow.camera.top = 3.2;
   key.shadow.camera.near = 1; key.shadow.camera.far = 20;
-  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.042; key.shadow.radius = 7.5;
-  // Strong soft rear editorial rim/backlight so translucent wrapping paper edges & outer rose petals glow from behind!
-  const rim = new THREE.DirectionalLight("#a8c8ff", 3.1);
-  rim.position.set(-2.4, 3.8, -5.2);
-  const kicker = new THREE.PointLight("#ffe2ec", 6.5, 10, 2);
-  kicker.position.set(-2.5, 1.0, 3.2);
+  key.shadow.bias = -0.0006; key.shadow.normalBias = 0.038; key.shadow.radius = 4;
+  const rim = new THREE.DirectionalLight("#8fb2ff", 2.4);
+  rim.position.set(-5, 3, -4);
+  const kicker = new THREE.PointLight("#ffd9e4", 6, 9, 2);
+  kicker.position.set(-2.5, 0.8, 3);
   scene.add(hemi, key, rim, kicker);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(45, 72).rotateX(-Math.PI / 2), groundMaterial);
   ground.position.y = floor - 0.002; ground.receiveShadow = true; ground.userData.quietInk = true;
@@ -579,18 +577,22 @@ export function createGiftWorld(host: HTMLElement, options: {
     return false;
   };
 
-  // Staging: grounded studio soft contact shadow (multi-layered feathered ambient occlusion directly beneath floating bouquets — ZERO harsh white cutout disc!).
+  // Staging: a stone pedestal and a soft contact shadow under anything that floats.
   const pedestal = new THREE.Group();
+  if (hero) {
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.2, 96), kit.marble);
+    top.position.y = floor - 0.1; top.receiveShadow = true;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.56, 0.14, 96), kit.marble);
+    base.position.y = floor - 0.27; base.receiveShadow = true;
+    // Mesh toon leaves the stone unlined: it sits flush with the floor, where an outline would only flicker.
+    top.userData.quietInk = base.userData.quietInk = true;
+    pedestal.add(top, base);
+  }
   scene.add(pedestal);
-  const shadowDisc = softDisc("rgba(16,32,68,0.58)", "rgba(16,32,68,0)");
-  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, opacity: 0.86, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const contactOuterMat = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, opacity: 0.50, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const contact = new THREE.Group();
-  const contactCore = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.10), contactMaterial);
-  contactCore.rotation.x = -Math.PI / 2; contactCore.position.y = floor + 0.009;
-  const contactHalo = new THREE.Mesh(new THREE.PlaneGeometry(3.35, 2.45), contactOuterMat);
-  contactHalo.rotation.x = -Math.PI / 2; contactHalo.position.y = floor + 0.006;
-  contact.add(contactHalo, contactCore);
+  const shadowDisc = softDisc("rgba(18,34,64,0.55)", "rgba(18,34,64,0)");
+  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7), contactMaterial);
+  contact.rotation.x = -Math.PI / 2; contact.position.y = floor + 0.008;
   scene.add(contact);
 
   const pivot = new THREE.Group();
@@ -1717,11 +1719,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       spec.spectrum !== "ukiyoe" &&
       !spec.effects.includes("aurora")
     );
-    pedestal.visible = false;
+    pedestal.visible = hero && current.pedestal && !spec.spectrum;
     contact.visible = current.floats && !spec.spectrum;
-    // Floating bouquets use our soft, grounded dual-layer studio contact shadow on the open floor (eliminating the harsh offset blue shadow blob!),
-    // while grounded scenes (tables, meadows, vases, dioramas, Christmas houses) keep full directional shadow casting!
-    ground.receiveShadow = !current.floats || !!current.studio || !!current.surface || spec.setting !== "bouquet";
     Object.assign(viewTarget, current.view, { shift: 0 });
     // How tall it stands, measured at full size before anything perches on it.
     const shrunk = holder.scale.x;
@@ -3496,9 +3495,8 @@ export function createGiftWorld(host: HTMLElement, options: {
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));
     const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 : 0;
     pivot.position.y = lift;
-    contact.scale.setScalar(1 - lift * 0.85);
-    contactMaterial.opacity = 0.72 - lift * 1.6;
-    contactOuterMat.opacity = 0.38 - lift * 0.8;
+    contact.scale.setScalar(1 - lift * 0.9);
+    contactMaterial.opacity = 0.85 - lift * 2;
     current?.animate?.(t, camera);
     floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = viewTurn;
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
@@ -3663,7 +3661,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       studioSet.geometry.dispose();
       sky.dispose(); skyLight.dispose(); finish.dispose(); air.dispose();
       drifting.forEach(p => p.material?.dispose());
-      loose.dispose(); shadowDisc.dispose(); contactCore.geometry.dispose(); contactHalo.geometry.dispose(); contactMaterial.dispose(); contactOuterMat.dispose();
+      loose.dispose(); shadowDisc.dispose(); contact.geometry.dispose(); contactMaterial.dispose();
       ground.geometry.dispose(); groundMaterial.dispose(); groundNoise.dispose();
       kit.dispose(); scene.environment?.dispose(); renderer.dispose(); canvas.remove();
     },
