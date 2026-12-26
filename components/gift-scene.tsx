@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, Stars } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, CloudRain, Droplets, Flame, Flower2, Gift, LocateFixed, Mic, Minus, Plus, Snowflake, Sparkles, Stars, Sun } from "lucide-react";
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
-import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
+import type { CollageInput, GiftWorld, InteractiveHUDState, MicroWeatherMode, Stage } from "@/components/three/gift-world";
 
 export default function GiftScene({
   gift,
@@ -66,6 +66,8 @@ export default function GiftScene({
   const [switching, setSwitching] = useState(false);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
+  // Live HUD for modular interactive 3D gift layers (secret notes, weather dome, watering can, wish mic, wax envelope).
+  const [hud, setHud] = useState<InteractiveHUDState | null>(null);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -81,6 +83,7 @@ export default function GiftScene({
     setReady(false);
     setSwitching(false);
     setPages(null);
+    setHud(null);
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -92,6 +95,7 @@ export default function GiftScene({
             onShown: () => { if (!disposed) { setReady(true); setSwitching(false); } },
             onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
+            onInteractiveHUD: next => { if (!disposed) setHud(next); },
           });
           world.current.setInsetRight(inset.current);
         } catch {
@@ -138,6 +142,86 @@ export default function GiftScene({
         <div className="scene-typing-pill" role="status" aria-live="polite">
           <span className="scene-typing-dot" aria-hidden="true" />
           <span>Ready to grow your new scene…</span>
+        </div>
+      )}
+      {ready && !switching && !failed && hud && (
+        <div className="interactive-hud" style={insetRight ? { right: insetRight + 16 } : undefined}>
+          {hud.toast && (
+            <div key={hud.toast.id} className="interactive-toast" role="status" aria-live="polite">
+              <span>{hud.toast.text}</span>
+            </div>
+          )}
+          {hud.envelope?.open && (
+            <div className="interactive-envelope-card" role="note">
+              {hud.envelope.lines.map((line, i) => <p key={i}>{line}</p>)}
+            </div>
+          )}
+          <div className="interactive-hud-dock">
+            {hud.weatherMode && (
+              <div className="interactive-pill-group" role="group" aria-label="Micro-weather dome">
+                {([
+                  ["blossoms", "Blossoms", Flower2],
+                  ["rain", "Rain", CloudRain],
+                  ["snow", "Snow", Snowflake],
+                  ["aurora", "Aurora", Sparkles],
+                  ["clear", "Clear", Sun],
+                ] as const).map(([mode, label, Icon]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`interactive-pill${hud.weatherMode === mode ? " is-active" : ""}`}
+                    onClick={() => world.current?.setWeatherMode?.(mode as MicroWeatherMode)}
+                  >
+                    <Icon size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {hud.wish && (
+              <div className="interactive-pill-group">
+                <button type="button" className="interactive-pill" onClick={() => world.current?.triggerBlowWish?.()}>
+                  <Flame size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>{hud.wish.active ? "Blow to wish" : "Relight"}</span>
+                </button>
+                {hud.wish.active && (
+                  <button
+                    type="button"
+                    className={`interactive-pill${hud.wish.micListening ? " is-active" : ""}`}
+                    onClick={() => world.current?.toggleMicWish?.()}
+                  >
+                    <Mic size={13} strokeWidth={2} aria-hidden="true" />
+                    <span>{hud.wish.micListening ? "Listening… blow!" : "Use mic"}</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {hud.water && (
+              <div className="interactive-pill-group">
+                <button
+                  type="button"
+                  className={`interactive-pill${hud.water.pouring ? " is-active" : ""}`}
+                  onPointerDown={() => world.current?.setWatering?.(true)}
+                  onPointerUp={() => world.current?.setWatering?.(false)}
+                  onPointerLeave={() => world.current?.setWatering?.(false)}
+                  onPointerCancel={() => world.current?.setWatering?.(false)}
+                >
+                  <Droplets size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {hud.water.progress >= 0.99
+                      ? "Water again"
+                      : `Hold to water (${Math.round(hud.water.progress * 100)}%)`}
+                  </span>
+                </button>
+              </div>
+            )}
+            {hud.hints.length > 0 && !hud.weatherMode && !hud.wish && !hud.water && (
+              <div className="interactive-hint-pill">
+                <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
+                <span>{hud.hints[0]}</span>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {ready && !switching && !failed && controls && (

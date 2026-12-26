@@ -9,6 +9,24 @@ export type Sky = "day" | "dawn" | "sunset" | "night";
 export type Weather = "rain" | "clouds" | "snow" | "mist";
 export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
 export type CreatureKind = "toad" | "bird" | "butterfly" | "koi" | "cat" | "robot" | "blocky";
+/** Modular interactive 3D gift features that stack freely onto bouquets & scenes. */
+export type Interaction =
+  | "untie"
+  | "polaroidRing"
+  | "perchedCritters"
+  | "waxEnvelope"
+  | "pluckPetals"
+  | "vinyl"
+  | "miniGift"
+  | "ribbonCharm"
+  | "blowWish"
+  | "weatherDome"
+  | "windChimes"
+  | "waterGrow";
+export type CharmKind = "locket" | "moon" | "cat" | "initial";
+export type MiniGiftItem = "ring" | "plushie" | "ticket" | "coupon";
+export type WishKind = "candle" | "sparkler" | "dandelion";
+export type VinylStyle = "vinyl" | "musicbox";
 /** What bursts out as the gift appears: the flowers' own petals, confetti, little hearts, soap bubbles or sparkles. */
 export type Burst = "petals" | "confetti" | "hearts" | "bubbles" | "sparkles";
 export const bursts: Burst[] = ["petals", "confetti", "hearts", "bubbles", "sparkles"];
@@ -173,7 +191,9 @@ export type Concept =
    * How the sender's photos are arranged with the flowers ("a heart of our photos", "a scrapbook"). Photos only show
    * when the gift has some; with none, these words change nothing in the scene.
    */
-  | { group: "collage"; id?: CollageLayout; words: string[] };
+  | { group: "collage"; id?: CollageLayout; words: string[] }
+  /** Modular interactive 3D gift layers (pull-to-untie ribbon, orbiting polaroid ring, wax envelope, spinning vinyl, wind chimes, etc.). */
+  | { group: "interaction"; id: Interaction; words: string[]; implies?: Partial<Implied> };
 
 type Implied = { sky: Sky; effect: Effect; weather: Weather; setting: Setting };
 
@@ -1057,6 +1077,75 @@ export const concepts: Concept[] = [
     "jolly snowman", "friendly snowman", "funny snowman", "talking snowman", "living snowman", "walking snowman", "summer snowman", "snowman friend",
     "snowman buddy", "snow buddy", "snow friend", "snowman who hugs", "hugging snowman", "warm hugs snowman", "cozy snowman", "knitted snowman",
     "snowman with a scarf", "snowman in a scarf", "snowman with mittens", "taong niyebe", "taong yelo"]),
+
+  /* ---------- Modular Interactive 3D Gift Layers (12 tactile experiences that stack freely) ---------- */
+  { group: "interaction", id: "untie", words: [
+    "pull to untie", "pull-to-untie", "untie ribbon", "untie the ribbon", "untie bow", "untie the bow",
+    "untieable ribbon", "interactive ribbon", "ribbon untie", "pull ribbon", "pull the ribbon",
+    "untie and bloom", "ribbon bloom", "loosen ribbon", "unwrapping ribbon",
+  ] },
+  { group: "interaction", id: "polaroidRing", words: [
+    "orbiting polaroids", "orbiting polaroid", "polaroid ring", "3d polaroid ring", "orbiting 3d polaroids",
+    "orbiting photo ring", "orbiting photos", "floating polaroid ring", "flipping polaroids",
+    "interactive polaroids", "polaroid orbit", "ring of polaroids",
+  ] },
+  { group: "interaction", id: "perchedCritters", words: [
+    "interactive butterflies", "interactive fireflies", "interactive bees", "perched butterflies",
+    "perched butterfly", "perched bees", "perched bee", "fluttering bees", "honeybee", "honeybees",
+    "honey bee", "honey bees", "bumblebee", "bumblebees", "bumble bee", "bumble bees",
+    "bee", "bees", "curious butterflies", "curious bees", "curious fireflies", "shy butterflies",
+    "butterflies on roses", "bees on flowers", "bees on roses",
+  ] },
+  { group: "interaction", id: "waxEnvelope", words: [
+    "wax-sealed envelope", "wax sealed envelope", "wax-sealed letter", "wax sealed letter",
+    "wax-sealed love letter", "wax sealed love letter", "3d wax envelope", "wax envelope",
+    "floating letter", "floating envelope", "floating love letter", "sealed envelope",
+    "interactive letter", "interactive envelope", "crack the wax seal", "openable letter",
+  ] },
+  { group: "interaction", id: "pluckPetals", words: [
+    "pluckable petals", "pluck petals", "plucking petals", "loves me loves me not",
+    "loves me not", "he loves me", "she loves me", "secret petal notes", "petal notes",
+    "secret notes", "10 reasons i love you", "ten reasons i love you", "reasons i love you",
+    "inside jokes", "interactive petals", "tap to pluck",
+  ] },
+  { group: "interaction", id: "vinyl", words: [
+    "mini vinyl", "spinning vinyl", "spinning mini vinyl", "vinyl record", "vinyl player",
+    "mini turntable", "turntable", "record player", "vinyl", "music box", "mini music box",
+    "spinning music box", "floating vinyl", "floating music box", "drop the needle", "tonearm",
+  ] },
+  { group: "interaction", id: "miniGift", words: [
+    "mini gift", "mini gift box", "tap to unbox", "tap-to-unbox", "tap to unbox mini gift",
+    "mystery mini box", "secret mini gift", "tiny gift box", "little gift box", "mini keepsake",
+    "keepsake box", "date coupon", "movie ticket", "mini plushie", "mini surprise box",
+    "gift at the base", "unbox mini gift",
+  ] },
+  { group: "interaction", id: "ribbonCharm", words: [
+    "ribbon charm", "ribbon charms", "dangling charm", "dangling charms", "dangling ribbon charm",
+    "dangling ribbon charms", "heart locket", "gold locket", "locket charm", "locket",
+    "crescent moon charm", "moon charm", "cat charm", "tiny cat charm", "initial charm",
+    "letter charm", "bouquet charm", "charm on the ribbon", "hanging charm",
+  ] },
+  { group: "interaction", id: "blowWish", words: [
+    "blow to wish", "blow-to-wish", "blow wish", "wish candle", "birthday candle",
+    "blow out candle", "blow out the candle", "floating candle", "sparkler", "sparklers",
+    "wish sparkler", "birthday sparkler", "magic sparkler", "make a wish", "wish dandelion",
+    "blow dandelion", "blow the dandelion", "interactive candle",
+  ] },
+  { group: "interaction", id: "weatherDome", words: [
+    "weather dome", "micro weather dome", "micro-weather dome", "interactive weather",
+    "interactive weather dome", "weather toggle", "weather switch", "magic weather dome",
+    "snow globe dome", "changing weather", "cycle weather", "four seasons dome",
+  ] },
+  { group: "interaction", id: "windChimes", words: [
+    "wind chimes", "wind chime", "glass wind chimes", "glass chimes", "crystal wind chimes",
+    "crystal chimes", "swipeable chimes", "swipeable wind chimes", "crystal prisms",
+    "hanging prisms", "glass hearts chimes", "musical chimes", "pentatonic chimes", "chimes",
+  ] },
+  { group: "interaction", id: "waterGrow", words: [
+    "water to grow", "water-to-grow", "water to grow reveal", "watering can", "floating watering can",
+    "water the flowers", "water the bouquet", "water buds", "water the buds", "interactive watering",
+    "grow reveal", "pour water to grow", "tilt to water", "hold to water",
+  ] },
 
   /* ---------- Motion ---------- */
   { group: "motion", id: "flowing", words: ["flowing", "flow", "flows", "drifting", "drift", "drifts", "swirling", "carried", "gliding", "sailing", "streaming", "tumbling"] },

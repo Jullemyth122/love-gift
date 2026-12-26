@@ -42,6 +42,7 @@ import { BOOK_INK, BOOK_PAPER, popupBook, type PopupBook } from "./popup";
 import { ROOM_BACKDROP } from "./toon-room";
 import { NATURE_BACKDROP } from "./nature-book";
 import { burstCounts, burstSpray, easeOutBack as springOut, easeOutCubic, smoother, fitBox, giftBox, heartGeometry, LANDING, OPENING, type Footprint, type GiftBox, type Spray } from "./opening";
+import { createInteractiveSuite, type InteractiveHUDState, type InteractiveSuite, type MicroWeatherMode } from "./interactive-suite";
 
 /**
  * How far a scene's own ground reaches from its middle (a meadow's grass, a pond and its banks), measured in its own
@@ -100,9 +101,15 @@ export type GiftWorld = {
   resetView(): void;
   /** Turns an open pop-up book of several rooms to its next room (as tapping it does). */
   turnPage(): void;
+  /** Controls for modular interactive 3D gift layers (weather dome, wish candle/mic, watering can). */
+  setWeatherMode?(mode: MicroWeatherMode): void;
+  triggerBlowWish?(): void;
+  toggleMicWish?(): void;
+  setWatering?(pouring: boolean): void;
   /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
   renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
+export type { InteractiveHUDState, MicroWeatherMode };
 /** The photos to show beside the flowers, and how to arrange them. */
 export type CollageInput = { layout: CollageLayout; photos: ShownPhoto[] };
 
@@ -447,6 +454,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   onSwitching?: (switching: boolean) => void;
   /** A pop-up book of more than one room, once open: how many rooms and which faces the viewer (null: none showing). */
   onPages?: (pages: { count: number; at: number } | null) => void;
+  /** Live HUD state for modular interactive 3D gift layers (secret notes, weather dome, watering can, wax letter, wish mic). */
+  onInteractiveHUD?: (state: InteractiveHUDState | null) => void;
 }): GiftWorld {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
@@ -723,6 +732,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   };
 
   let current: Arrangement | null = null, specKey = "", pending: FlowerSpec | null = null, lookSet = false, holderY = 0, measuredTop = 0;
+  let interactiveSuite: InteractiveSuite | null = null;
+  let interactiveGrabbed = false;
+  let lastPointerMoveMs = 0;
+  const liveHoverRay = new THREE.Raycaster();
+  let hasHoverRay = false;
   /**
    * Mesh toon: 1 while the scene is drawn inked and cel-shaded. New things that arrive later (models that finish
    * loading, petals given their own fading copy) are patched by a sweep every few frames.
@@ -2065,6 +2079,45 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (around && collageStart !== null && motion) collageStart = boxNow() + 0.55;
       collage?.update(collageStart === null ? -1 : motion ? boxNow() - collageStart : 99, clock, camera);
     }
+    if (interactiveSuite) { interactiveSuite.dispose(); interactiveSuite = null; options.onInteractiveHUD?.(null); }
+    if (spec.interactions?.length && current) {
+      const accentHex = current.accent?.body ?? "#d96b8a";
+      const ribbonHex = spec.ribbon?.hex ?? "#1d3765";
+      interactiveSuite = createInteractiveSuite({
+        spec,
+        arrangementGroup: current.group,
+        blooms: current.blooms,
+        floorY: floor,
+        accentHex,
+        ribbonHex,
+        petalColors: petalColors(spec),
+        photos: collageInput?.photos,
+        onBurst: (kind, origin, count = 18) => {
+          const spray = burstSpray(kind, {
+            colors: kind === "petals" ? petalColors(spec) : [],
+            origin: origin.clone(),
+            floor,
+            scale: 0.45,
+            spread: kind === "sparkles" || kind === "confetti" ? "up" : "around",
+            count,
+            seed: Math.floor(boxNow() * 1000) + sprays.length * 17,
+          });
+          scene.add(spray.object);
+          sprays.push(spray);
+        },
+        onHUD: next => options.onInteractiveHUD?.(next),
+      });
+      if (interactiveSuite) {
+        holder.add(interactiveSuite.pivotGroup);
+        floorGroup.add(interactiveSuite.floorGroup);
+        // Ensure camera framing comfortably includes orbiting polaroids / floating vinyl / wax envelope / chimes!
+        const reachBoost = spec.interactions.some(k => ["polaroidRing", "waxEnvelope", "vinyl", "windChimes", "waterGrow"].includes(k)) ? 0.48 : 0;
+        if (reachBoost > 0) {
+          flowerLeft = Math.min(flowerLeft, -(current.view.radius + reachBoost));
+          flowerRight = Math.max(flowerRight, current.view.radius + reachBoost);
+        }
+      }
+    }
     frameGift();
     holdForShaders(true);
     canvas.setAttribute("aria-label", VIEW_LABEL);
@@ -3124,10 +3177,28 @@ export function createGiftWorld(host: HTMLElement, options: {
     turnY = 0; tiltY = 0; zoomTarget = 1; panTarget.x = panTarget.y = 0; spin.yaw = spin.tilt = 0;
     settleStill();
   };
+  const rayFromEvent = (e: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    pointerAt.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    pointerRay.setFromCamera(pointerAt, camera);
+    return pointerRay;
+  };
   const down = (e: PointerEvent) => {
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
     spin.yaw = spin.tilt = 0;
+    if (fingers.size === 1 && e.button === 0 && interactiveSuite && motion) {
+      const r = rayFromEvent(e);
+      if (r && interactiveSuite.onPointerDown(r)) {
+        interactiveGrabbed = true;
+        dragging = false;
+        lastX = e.clientX; lastY = e.clientY;
+        tap = { x: e.clientX, y: e.clientY, at: performance.now() };
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+    }
     if (fingers.size === 2) { pinchFrom = spread(); pinchZoom = zoomTarget; pinchMid = midpoint(); dragging = false; tap = null; return; }
     dragging = true; lastX = e.clientX; lastY = e.clientY; lastMoveAt = performance.now();
     // A drag orbits; a right-button or shift drag slides the view instead.
@@ -3136,6 +3207,23 @@ export function createGiftWorld(host: HTMLElement, options: {
   };
   const move = (e: PointerEvent) => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (interactiveSuite && motion) {
+      const r = rayFromEvent(e);
+      if (r) {
+        liveHoverRay.ray.copy(r.ray);
+        hasHoverRay = true;
+        lastPointerMoveMs = performance.now();
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        if (interactiveGrabbed) {
+          lastX = e.clientX; lastY = e.clientY;
+          interactiveSuite.onPointerMove(r, dx, dy);
+          return;
+        }
+        if (!dragging) {
+          interactiveSuite.onPointerMove(r, e.movementX || dx * 0.25, e.movementY || dy * 0.25);
+        }
+      }
+    }
     const perPixel = (2 * camDistance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / Math.max(1, height);
     if (fingers.size === 2 && pinchFrom > 0) {
       // Two fingers: pinch to zoom, and the pair sliding together moves the view with them.
@@ -3169,6 +3257,12 @@ export function createGiftWorld(host: HTMLElement, options: {
   const up = (e: PointerEvent) => {
     fingers.delete(e.pointerId);
     if (fingers.size < 2) pinchFrom = 0;
+    if (interactiveGrabbed) {
+      interactiveGrabbed = false;
+      interactiveSuite?.onPointerUp();
+      tap = null; dragging = false; canvas.style.cursor = "";
+      return;
+    }
     const now = performance.now();
     if (e.type === "pointerup" && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && now - tap.at < 500) {
       // A second tap close by, soon after the first, puts the view back where it started.
@@ -3179,7 +3273,13 @@ export function createGiftWorld(host: HTMLElement, options: {
         // (A box or book still to open, or a bud waiting to open, takes the tap as before.)
         const boxWaits = (unboxing && unboxing.openedAt === null) || (booking && booking.openedAt === null) || (!unboxing && budAt > 0 && !!current?.bloom?.waiting());
         if (photo !== null) options.onPhoto?.(photo);
-        else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
+        else if (!boxWaits && motion && interactiveSuite) {
+          const r = rayFromEvent(e);
+          const hitMain = r && current ? r.intersectObject(current.group, true).length > 0 : false;
+          if (!r || !interactiveSuite.onTap(r, !hitMain)) {
+            if (!pokeAt(e.clientX, e.clientY)) openBox();
+          }
+        } else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
       }
       spin.yaw = spin.tilt = 0;
     }
@@ -3296,7 +3396,13 @@ export function createGiftWorld(host: HTMLElement, options: {
     return collage.pick(pointerRay);
   };
   const hover = (e: PointerEvent) => {
-    if (e.pointerType === "mouse" && !dragging && motion && (!collage || !options.onPhoto)) { canvas.style.cursor = tapTarget(e.clientX, e.clientY) ? "pointer" : ""; return; }
+    if (e.pointerType === "mouse" && !dragging && !interactiveGrabbed && motion) {
+      if (interactiveSuite) {
+        const r = rayFromEvent(e);
+        if (r && interactiveSuite.isHovering(r)) { canvas.style.cursor = "pointer"; return; }
+      }
+      if (!collage || !options.onPhoto) { canvas.style.cursor = tapTarget(e.clientX, e.clientY) ? "pointer" : ""; return; }
+    }
     if (e.pointerType !== "mouse" || dragging || !collage || !options.onPhoto) return;
     const photo = photoAt(e);
     canvas.style.cursor = photo !== null ? "pointer" : "";
@@ -3498,6 +3604,18 @@ export function createGiftWorld(host: HTMLElement, options: {
     contact.scale.setScalar(1 - lift * 0.9);
     contactMaterial.opacity = 0.85 - lift * 2;
     current?.animate?.(t, camera);
+    if (interactiveSuite) {
+      const ptrMoving = performance.now() - lastPointerMoveMs < 650;
+      interactiveSuite.update(t, dt, camera, hasHoverRay ? liveHoverRay : null, ptrMoving);
+      const beat = interactiveSuite.beatPulse();
+      if (beat > 0.001 && phase === "idle") {
+        pivot.rotation.z = Math.sin(t * 2.1) * 0.045 * (0.4 + beat * 0.6);
+        holder.scale.setScalar(1 + beat * 0.028);
+      } else if (phase === "idle") {
+        pivot.rotation.z *= Math.exp(-dt * 6);
+        holder.scale.setScalar(1);
+      }
+    }
     floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = viewTurn;
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
     if (collage && !collageInside && !collageAround) placeCollage();
@@ -3618,6 +3736,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     },
     open: openBox,
     turnPage() { turnPage(); },
+    setWeatherMode(mode: MicroWeatherMode) { interactiveSuite?.setWeatherMode(mode); },
+    triggerBlowWish() { interactiveSuite?.triggerBlowWish(); },
+    toggleMicWish() { interactiveSuite?.toggleMicWish(); },
+    setWatering(pouring: boolean) { interactiveSuite?.setWatering(pouring); },
     look(yawDeg: number, tiltDeg: number) { look(THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(tiltDeg)); },
     zoomBy,
     resetView,
@@ -3655,6 +3777,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("keydown", onKey);
       window.removeEventListener("keydown", onSpectrumKey);
       clearSurroundings();
+      if (interactiveSuite) { interactiveSuite.dispose(); interactiveSuite = null; }
       if (current) disposeArrangement(current.group, kit);
       disposeArrangement(pedestal, kit);
       disposeArrangement(placeGroup, kit);

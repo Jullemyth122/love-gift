@@ -100,4 +100,123 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Modular Interactive 3D Gift HUD (minimal frosted pills + floating secret note toast) */
+.interactive-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 14px 76px;
+}
+
+.interactive-toast {
+  margin-top: 46px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 252, 248, 0.88);
+  color: #2c2030;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 8px 26px rgba(18, 28, 52, 0.14);
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  animation: interactive-toast-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.interactive-envelope-card {
+  max-width: 310px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(255, 252, 245, 0.92);
+  color: #3f2f2b;
+  border: 1px solid rgba(212, 178, 108, 0.55);
+  box-shadow: 0 12px 32px rgba(24, 24, 42, 0.16);
+  backdrop-filter: blur(12px);
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: center;
+  animation: interactive-toast-in 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.interactive-envelope-card p {
+  margin: 2px 0;
+}
+
+.interactive-hud-dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.interactive-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 6px 20px rgba(20, 30, 56, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+.interactive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #24304a;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
+  user-select: none;
+}
+
+.interactive-pill:hover {
+  background: rgba(36, 48, 74, 0.08);
+}
+
+.interactive-pill.is-active {
+  background: #1d3765;
+  color: #ffffff;
+}
+
+.interactive-hint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  color: #34415e;
+  font-size: 11.5px;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.is-clean-view .interactive-hud-dock {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+@keyframes interactive-toast-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 

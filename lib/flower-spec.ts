@@ -2,7 +2,7 @@
 // the sky and weather around them, any creatures keeping them company, and the feeling behind it all.
 // Deterministic, so a recipient's link regrows exactly what the sender saw.
 import type { CollageLayout } from "./collage.ts";
-import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type Sky, type SpectrumMode, type Style, type Surface, type Tie, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
+import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type CharmKind, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Interaction, type MiniGiftItem, type Move, type Present, type Sky, type SpectrumMode, type Style, type Surface, type Tie, type VinylStyle, type Weather, type WishKind, type WrapPattern, type WrapShape } from "./lexicon.ts";
 
 export const flowerKinds = ["rose", "peony", "tulip", "lotus", "sunflower", "daisy", "lily"] as const;
 export type FlowerKind = typeof flowerKinds[number];
@@ -33,8 +33,7 @@ export interface HolidayTreeSpec {
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
-export type { SpectrumMode };
-export type { Burst, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, Weather, WrapPattern, WrapShape };
+export type { Burst, CharmKind, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Interaction, MiniGiftItem, Move, Present, Sky, SpectrumMode, Style, Surface, Tie, VinylStyle, Weather, WishKind, WrapPattern, WrapShape };
 /** The characters that come when named. the snowman is staged the way the robots are (the same creature kind, "robot"). */
 export type Robot = "WALL-E" | "EVE" | "Snowman";
 /**
@@ -219,6 +218,18 @@ export type FlowerSpec = {
   fluorescentSelf?: true;
   /** Explicit color requested for the aurora borealis / northern lights (e.g. "green aurora borealis", "red aurora borealis"), independent of the flowers' own colors. */
   auroraColor?: AuroraColor;
+  /** Modular interactive 3D gift layers (pull-to-untie ribbon, orbiting polaroid ring, wax envelope, vinyl, wind chimes, etc.). */
+  interactions?: Interaction[];
+  /** Specific dangling charm style when `ribbonCharm` is active. */
+  charmKind?: CharmKind;
+  /** Specific surprise keepsake revealed inside the tap-to-unbox mini gift box. */
+  miniGiftItem?: MiniGiftItem;
+  /** Specific blow-to-wish interactive prop tucked into the bouquet. */
+  wishKind?: WishKind;
+  /** Turntable vinyl vs. brass music box style when `vinyl` is active. */
+  vinylStyle?: VinylStyle;
+  /** Specific perched interactive creature preference when `perchedCritters` is active. */
+  perchedKind?: "butterfly" | "bee" | "firefly";
 };
 
 /** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
@@ -698,6 +709,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   let present: Present | undefined;
   let diorama: ChristmasDioramaId | undefined;
   let layout: CollageLayout | undefined;
+  const interactions = new Set<Interaction>();
   for (const [index, { concept, at, text: said }] of matches.entries()) {
     if (claimed.has(index)) continue;
     const implies = "implies" in concept ? concept.implies : undefined;
@@ -783,6 +795,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       case "diorama": diorama ??= concept.id; break;
       case "burst": break; // read above, with what each one carries
       case "collage": photos = true; layout ??= concept.id; break;
+      case "interaction": interactions.add(concept.id); break;
     }
   }
   if (!settings.size) flowerPlaces.forEach(place => settings.add(place));
@@ -1370,6 +1383,49 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ? (/\b(?:girl|woman|lady|girlfriend|wife|daughter|mom|mother|sister|she|her|queen|princess)\b/i.test(lowerAll) ? "girl" : "boy")
     : undefined;
 
+  // Modular interactive 3D gift layers & sub-variants (stack freely on bouquets & compatible scenes; strip incompatible underwater/papercraft clashes)
+  if (setting === "underwater") {
+    interactions.delete("untie");
+    interactions.delete("ribbonCharm");
+    interactions.delete("blowWish");
+    interactions.delete("waterGrow");
+    interactions.delete("waxEnvelope");
+  }
+  if (bare) {
+    interactions.delete("untie");
+    interactions.delete("ribbonCharm");
+    interactions.delete("waterGrow");
+  }
+  if (interactions.has("waxEnvelope")) {
+    for (let i = gifts.length - 1; i >= 0; i--) if (gifts[i].kind === "letter") gifts.splice(i, 1);
+  }
+  const interactionList = [...interactions];
+  const charmKind: CharmKind | undefined = interactions.has("ribbonCharm")
+    ? (/\b(?:moon|crescent)\b/i.test(lowerAll) ? "moon"
+      : /\b(?:cat|kitty|kitten)\b/i.test(lowerAll) ? "cat"
+      : /\b(?:initial|monogram|letter\s+charm|engraved)\b/i.test(lowerAll) ? "initial"
+      : "locket")
+    : undefined;
+  const miniGiftItem: MiniGiftItem | undefined = interactions.has("miniGift")
+    ? (/\b(?:plush|plushie|bear|stuffed)\b/i.test(lowerAll) ? "plushie"
+      : /\b(?:ticket|movie|cinema)\b/i.test(lowerAll) ? "ticket"
+      : /\b(?:coupon|voucher|date)\b/i.test(lowerAll) ? "coupon"
+      : "ring")
+    : undefined;
+  const wishKind: WishKind | undefined = interactions.has("blowWish")
+    ? (/\b(?:sparkler|sparklers)\b/i.test(lowerAll) ? "sparkler"
+      : /\b(?:dandelion|dandelions|wish\s+seed)\b/i.test(lowerAll) ? "dandelion"
+      : "candle")
+    : undefined;
+  const vinylStyle: VinylStyle | undefined = interactions.has("vinyl")
+    ? (/\b(?:music\s+box|musicbox)\b/i.test(lowerAll) ? "musicbox" : "vinyl")
+    : undefined;
+  const perchedKind: "butterfly" | "bee" | "firefly" | undefined = interactions.has("perchedCritters")
+    ? (/\b(?:bee|bees|bumblebee|bumblebees|honeybee|honeybees)\b/i.test(lowerAll) ? "bee"
+      : /\b(?:firefl(?:y|ies)|glowworm|glowworms)\b/i.test(lowerAll) ? "firefly"
+      : "butterfly")
+    : undefined;
+
   return {
     flowers: entries, kinds: entries.map(f => f.kind), colors, colorful,
     shade: deep ? "deep" : soft ? "soft" : "true",
@@ -1406,6 +1462,12 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(fluorescentHex ? { fluorescent: fluorescentHex } : {}),
     ...(fluorescentSelf ? { fluorescentSelf: true as const } : {}),
     ...(effects.has("aurora") && auroraColor ? { auroraColor } : {}),
+    ...(interactionList.length ? { interactions: interactionList } : {}),
+    ...(charmKind ? { charmKind } : {}),
+    ...(miniGiftItem ? { miniGiftItem } : {}),
+    ...(wishKind ? { wishKind } : {}),
+    ...(vinylStyle ? { vinylStyle } : {}),
+    ...(perchedKind ? { perchedKind } : {}),
     seed: hash(text.trim() || "aphrodite"),
   };
 }
@@ -1660,7 +1722,7 @@ export function describeSpec(spec: FlowerSpec) {
   });
   // "On a moonlit pond" already says it's night.
   const atmosphere = [spec.setting === "moonpond" ? "" : skyWords[spec.sky], ...spec.weather.filter(w => !(w === "clouds" && spec.weather.includes("rain"))).map(w => weatherWords[w])].filter(Boolean);
-  const extras = [...(spec.gifts ?? []).map(g => giftWords[g.kind].said(g.color?.name)), ...spec.effects.map(e => effectWords[e])];
+  const extras = [...(spec.gifts ?? []).map(g => giftWords[g.kind].said(g.color?.name)), ...spec.effects.map(e => effectWords[e]), ...(spec.interactions ?? []).map(i => interactionWords[i].said)];
   // "WALL-E offers EVE a red rose", "EVE holds a golden sunflower"
   const held = colorLabels[heldColor(spec)];
   // "the snowman holds a bouquet of red roses": what he hugs is named as the bouquet it is.
@@ -1757,6 +1819,7 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),
+      ...(spec.interactions ?? []).map(i => interactionWords[i].tag),
       mood.label,
     ],
   };
@@ -1791,6 +1854,20 @@ const spectrumTags: Record<SpectrumMode, string> = {
   plasmaShock: "Plasma Shockwave",
 };
 const cinemaTags: Record<CinemaLook, string> = { golden: "Cinematic bokeh", film: "35mm film", moody: "Moody editorial" };
+const interactionWords: Record<Interaction, { said: string; tag: string }> = {
+  untie: { said: "pull-to-untie ribbon", tag: "Untie ribbon" },
+  polaroidRing: { said: "orbiting Polaroids", tag: "Orbiting Polaroids" },
+  perchedCritters: { said: "interactive perched critters", tag: "Perched critters" },
+  waxEnvelope: { said: "a wax-sealed envelope", tag: "Wax-sealed letter" },
+  pluckPetals: { said: "pluckable secret petals", tag: "Pluckable petals" },
+  vinyl: { said: "a spinning mini vinyl", tag: "Spinning vinyl" },
+  miniGift: { said: "a tap-to-unbox mini gift", tag: "Mini keepsake box" },
+  ribbonCharm: { said: "a dangling ribbon charm", tag: "Ribbon charm" },
+  blowWish: { said: "a blow-to-wish candle", tag: "Blow to wish" },
+  weatherDome: { said: "an interactive weather dome", tag: "Weather dome" },
+  windChimes: { said: "swipeable glass wind chimes", tag: "Glass wind chimes" },
+  waterGrow: { said: "water-to-grow buds", tag: "Water to grow" },
+};
 const holidayTreeSpeciesTag: Record<HolidayTreeSpecies, string> = {
   classicFir: "Classic Fir Tree",
   frostedPine: "Frosted Pine Tree",

@@ -21,6 +21,12 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
     groups: ["Favorites"],
   },
   {
+    id: "interactive",
+    label: "Interactive 3D",
+    description: "Pull-to-untie ribbons, orbiting flip Polaroids, wax-sealed letters, pluckable note petals, spinning vinyl, wind chimes, charms, blow-to-wish candles & water-to-grow buds.",
+    groups: ["Interactive 3D Gifts"],
+  },
+  {
     id: "optics",
     label: "Optics & Film",
     description: "Volumetric northern lights aurora, luminous crystal dew & bioluminescence, moonlit nights, golden sunflare bokeh & 35mm film grain.",
@@ -142,6 +148,23 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   if (spec.sky === "sunset") tags.push("Sunset");
   else if (spec.sky === "night") tags.push("Moonlight");
   else if (spec.sky === "dawn") tags.push("Dawn");
+  if (spec.interactions?.length) {
+    const intLabels: Record<string, string> = {
+      untie: "Pull to untie",
+      polaroidRing: "Orbiting Polaroids",
+      perchedCritters: "Interactive critters",
+      waxEnvelope: "Wax-sealed letter",
+      pluckPetals: "Pluckable petals",
+      vinyl: spec.vinylStyle === "musicbox" ? "Music box" : "Spinning vinyl",
+      miniGift: "Mini gift box",
+      ribbonCharm: "Ribbon charm",
+      blowWish: "Blow to wish",
+      weatherDome: "Weather dome",
+      windChimes: "Glass wind chimes",
+      waterGrow: "Water to grow",
+    };
+    for (const id of spec.interactions) tags.push(intLabels[id] ?? id);
+  }
 
   const info: PromptPreviewInfo = { src, tags: tags.slice(0, 4) };
   cache.set(key, info);

@@ -904,6 +904,24 @@ export const guideGroups: SampleGroup[] = [
     ],
   },
   {
+    title: "Interactive 3D Gifts",
+    tip: "Stack any modular toy onto any bouquet: [Bouquet] + [Companion] + [Weather] + [Tap Interaction]. Try pull-to-untie ribbon, orbiting polaroids, wax-sealed letter, pluckable petals, spinning mini vinyl, tap-to-unbox mini gift, ribbon charms, blow-to-wish candle, weather dome, glass wind chimes, bees, or water-to-grow buds.",
+    prompts: [
+      "Ocean blue roses with glowing fireflies, orbiting polaroids, and a wax-sealed letter",
+      "Pink peonies and roses with pull-to-untie ribbon and a dangling heart locket charm",
+      "Deep red roses with pluckable petals, secret notes, and a wax-sealed envelope",
+      "Lavender tulips and peonies with swipeable glass wind chimes and a spinning mini vinyl",
+      "Soft pink roses with a tap-to-unbox mini gift box revealing a ring and crescent moon charm",
+      "Ocean blue roses, peonies and lilies with interactive bees, orbiting polaroids, and glass wind chimes",
+      "Golden sunflowers and daisies with a birthday candle blow to wish and interactive weather dome",
+      "White lilies and blush roses with water to grow watering can and perched butterflies",
+      "Red roses and baby's breath with a music box, date coupon mini gift, and pull-to-untie ribbon",
+      "Peach peonies and tulips with a wish sparkler, cat charm, and interactive micro-weather dome",
+      "Pink roses with a movie ticket mini gift, initial charm, and loves me loves me not pluckable petals",
+      "Ocean blue hydrangeas and white roses with a wish dandelion, orbiting polaroids, and swipeable glass wind chimes",
+    ],
+  },
+  {
     title: "More florist flowers",
     tip: "Proteas, anemones, poppies, chrysanthemums, baby’s breath, sweet peas, alstroemerias, anthuriums, birds of paradise, plumerias, cornflowers and over a hundred more. Name the ones they love.",
     prompts: [
