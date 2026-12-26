@@ -19,170 +19,81 @@ export type HologramTrackerStatus = {
 
 export interface HologramChamber {
   group: THREE.Group;
-  /** Resizes the recessed display box so its front opening stays locked flush to the viewport glass plane. */
+  /** Resizes the transparent glass window aperture so its front frame stays locked flush to the viewport plane. */
   fit: (winHalfW: number, winHalfH: number, centerY: number, windowZ: number) => void;
-  /** Animates subtle holographic scan shimmer, projector rings, and depth motes. */
+  /** Animates floating 3D parallax depth motes across the front & back of the window plane. */
   update: (t: number, eyeX: number, eyeY: number) => void;
   dispose: () => void;
 }
 
-const WALL_VERTEX = /* glsl */`
-varying vec2 vUv;
-varying vec3 vLocal;
-void main() {
-  vUv = uv;
-  vLocal = position;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-// Architectural brushed-obsidian recessed interior wall shader:
-// Crisp perspective depth ribs, glowing cyan/accent hairline grid, metric bezel ticks & subtle scan pulse.
-const WALL_FRAGMENT = /* glsl */`
-uniform float uTime;
-uniform vec3 uAccent;
-uniform vec2 uScale;   // (width, depth) in world units so grid spacing stays square & uniform
-uniform float uIsBack; // 1.0 on the deep back wall, 0.0 on the 4 receding side/floor/ceiling walls
-uniform float uIsFloor;
-varying vec2 vUv;
-varying vec3 vLocal;
-
-void main() {
-  // u = across wall (0..1), v = depth (0 = deep back, 1 = front screen bezel) on side walls
-  float depthFade = uIsBack > 0.5 ? 0.24 : smoothstep(0.0, 1.0, vUv.y);
-  // Deep gallery obsidian gradient (brighter subtle cool-navy reflection near front bezel, dark void in back)
-  vec3 base = mix(vec3(0.012, 0.018, 0.038), vec3(0.032, 0.052, 0.095), depthFade * 0.85);
-  vec3 cyan = vec3(0.22, 0.88, 1.0);
-  vec3 tint = mix(cyan, uAccent, 0.34);
-
-  // Metric architectural grid lines (sharp glowing ribs receding into the box sell the 3D window illusion!)
-  vec2 worldCoord = vUv * uScale;
-  float cell = 0.52;
-  vec2 g = abs(fract(worldCoord / cell - 0.5) - 0.5) / max(fwidth(worldCoord / cell), vec2(0.002));
-  float gridLine = 1.0 - min(min(g.x, g.y), 1.0);
-
-  // Stronger primary depth ribs every 2 cells along depth + crisp bezel rim right at the front opening
-  float ribFreq = cell * 2.0;
-  float ribCoord = (uIsBack > 0.5 ? worldCoord.y : worldCoord.y) / ribFreq;
-  float ribG = abs(fract(ribCoord - 0.5) - 0.5) / max(fwidth(ribCoord), 0.002);
-  float depthRib = (1.0 - min(ribG, 1.0)) * (1.0 - uIsBack);
-
-  // Subtle holographic scan wave sweeping calmly from back to front
-  float scan = exp(-pow((vUv.y - fract(uTime * 0.14)) * 12.0, 2.0)) * (1.0 - uIsBack) * 0.35;
-
-  // Front glass bezel edge glow (vUv.y near 1.0)
-  float frontRim = (1.0 - uIsBack) * smoothstep(0.965, 1.0, vUv.y);
-  // Subtle edge framing lines along wall seams (vUv.x near 0 or 1)
-  float seam = (1.0 - uIsBack) * (smoothstep(0.985, 1.0, vUv.x) + smoothstep(0.015, 0.0, vUv.x));
-
-  vec3 col = base;
-  col += tint * gridLine * mix(0.10, 0.30, depthFade);
-  col += cyan * depthRib * (0.28 + scan * 0.8) * (0.35 + 0.65 * depthFade);
-  col += mix(cyan, vec3(1.0), 0.45) * frontRim * 0.72;
-  col += tint * seam * 0.28 * (0.3 + 0.7 * depthFade);
-  col += cyan * scan * 0.14;
-
-  // Holographic floor projector stage rings directly beneath the bouquet!
-  if (uIsFloor > 0.5) {
-    vec2 p = (vUv - vec2(0.5, 0.72)) * uScale;
-    float r = length(p);
-    float ring1 = exp(-pow((r - 0.92) * 28.0, 2.0));
-    float ring2 = exp(-pow((r - 1.38) * 22.0, 2.0)) * 0.65;
-    float ring3 = exp(-pow((r - 0.45) * 20.0, 2.0)) * 0.55;
-    float coreGlow = exp(-r * r * 1.15) * 0.26;
-    float pulse = 0.82 + 0.18 * sin(uTime * 2.0 - r * 3.0);
-    col += mix(cyan, uAccent, 0.35) * (ring1 + ring2 + ring3) * 0.62 * pulse;
-    col += mix(uAccent, cyan, 0.45) * coreGlow;
-  }
-
-  // Soft back-wall radial portal halo framing the bouquet from behind
-  if (uIsBack > 0.5) {
-    vec2 p = (vUv - 0.5) * 2.0;
-    float r = length(p);
-    col += mix(uAccent, cyan, 0.55) * exp(-r * r * 2.6) * 0.16;
-    // Fine horizontal cyber scanlines on the back panel
-    float sl = 0.5 + 0.5 * sin(vUv.y * 180.0 + uTime * 1.4);
-    col += cyan * sl * 0.018;
-  }
-
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
-/** Builds the recessed 3D architectural hologram chamber, glowing front bezel, rim lights, and 3D depth motes. */
-export function createHologramChamber(accentHex = "#ff5ca8"): HologramChamber {
+/**
+ * Builds a crystal-clear mixed-reality glass window aperture & 3D parallax depth cues that sit
+ * seamlessly inside the REAL Aphrodite environment (real sky, ground, studio backdrop & lighting —
+ * ZERO opaque black walls blocking the world!).
+ *
+ * The ultra-thin front glass bezel + corner L-brackets stay pinned flush to the viewport plane
+ * (`z = windowZ`), subtle recessed depth tick-lines whisper along the outer window aperture, and
+ * soft floating light motes span from in front of the glass (`z > windowZ`) deep behind the bouquet
+ * so moving your head, phone, or cursor creates an unmistakable real-world 3D display-window illusion.
+ */
+export function createHologramChamber(accentHex = "#5b86cc", darkSky = false): HologramChamber {
   const group = new THREE.Group();
   group.userData.noAO = true;
   const accent = new THREE.Color(accentHex);
   const disposables: { dispose: () => void }[] = [];
   const keep = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x; };
 
-  const sharedTime = { value: 0 };
-  const makeWallMat = (isBack: boolean, isFloor: boolean) =>
-    keep(new THREE.ShaderMaterial({
-      vertexShader: WALL_VERTEX,
-      fragmentShader: WALL_FRAGMENT,
-      uniforms: {
-        uTime: sharedTime,
-        uAccent: { value: accent.clone() },
-        uScale: { value: new THREE.Vector2(4, 4) },
-        uIsBack: { value: isBack ? 1 : 0 },
-        uIsFloor: { value: isFloor ? 1 : 0 },
-      },
-    }));
-
-  const unitPlane = keep(new THREE.PlaneGeometry(1, 1));
-  const floorMat = makeWallMat(false, true);
-  const ceilMat = makeWallMat(false, false);
-  const leftMat = makeWallMat(false, false);
-  const rightMat = makeWallMat(false, false);
-  const backMat = makeWallMat(true, false);
-
-  const floorMesh = new THREE.Mesh(unitPlane, floorMat);
-  const ceilMesh = new THREE.Mesh(unitPlane, ceilMat);
-  const leftMesh = new THREE.Mesh(unitPlane, leftMat);
-  const rightMesh = new THREE.Mesh(unitPlane, rightMat);
-  const backMesh = new THREE.Mesh(unitPlane, backMat);
-  for (const m of [floorMesh, ceilMesh, leftMesh, rightMesh, backMesh]) {
-    m.userData.noAO = true;
-    m.renderOrder = -2;
-  }
-  group.add(floorMesh, ceilMesh, leftMesh, rightMesh, backMesh);
-
-  // Crisp glowing front glass-bezel hairline rails + corner brackets locked right to z = windowZ
-  const bezelGroup = new THREE.Group();
+  // Subtle translucent glass-bezel rim right at z = windowZ (adapts cleanly to bright day vs dark night skies!)
+  const frameColor = darkSky
+    ? new THREE.Color("#9befff").lerp(accent, 0.25)
+    : new THREE.Color("#ffffff").lerp(accent, 0.18);
   const railGeo = keep(new THREE.BoxGeometry(1, 1, 1));
-  const railMat = keep(new THREE.MeshBasicMaterial({ color: "#7ff2ff", transparent: true, opacity: 0.72 }));
+  const railMat = keep(new THREE.MeshBasicMaterial({
+    color: frameColor,
+    transparent: true,
+    opacity: darkSky ? 0.52 : 0.48,
+    depthWrite: false,
+  }));
   const topRail = new THREE.Mesh(railGeo, railMat);
   const botRail = new THREE.Mesh(railGeo, railMat);
   const leftRail = new THREE.Mesh(railGeo, railMat);
   const rightRail = new THREE.Mesh(railGeo, railMat);
-  bezelGroup.add(topRail, botRail, leftRail, rightRail);
-  group.add(bezelGroup);
 
-  // Dual holographic rim lights kissing the 3D bouquet with crisp cyan + rose-accent mixed-reality highlights
-  const cyanRim = new THREE.PointLight("#46ecff", 3.4, 14, 1.4);
-  const accentRim = new THREE.PointLight(accentHex, 2.8, 14, 1.4);
-  const topStage = new THREE.PointLight("#eef8ff", 2.2, 16, 1.3);
-  group.add(cyanRim, accentRim, topStage);
+  // Subtle recessed inner depth-frame wire (one recessed ring 1.8m behind the glass plane) — gives pure
+  // glass-case perspective depth cues WITHOUT blocking a single pixel of the real Aphrodite sky or floor!
+  const ribMat = keep(new THREE.MeshBasicMaterial({
+    color: darkSky ? "#6fe8ff" : accent.clone().lerp(new THREE.Color("#ffffff"), 0.55),
+    transparent: true,
+    opacity: darkSky ? 0.20 : 0.16,
+    depthWrite: false,
+  }));
+  const depthRibs: THREE.Mesh[] = [];
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(railGeo, ribMat);
+    m.userData.noAO = true;
+    depthRibs.push(m);
+    group.add(m);
+  }
+  for (const m of [topRail, botRail, leftRail, rightRail]) {
+    m.userData.noAO = true;
+    group.add(m);
+  }
 
-  // Floating 3D holographic dust motes spanning deep inside the box AND gently popping IN FRONT of the glass plane!
-  const moteCount = 96;
+  // Soft 3D parallax depth motes floating both IN FRONT of the glass plane (z > windowZ) and behind the bouquet!
+  const moteCount = 68;
   const moteSeeds = Array.from({ length: moteCount }, (_, i) => {
     const s = (n: number) => {
       const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453;
       return x - Math.floor(x);
     };
-    return { x: s(1) * 2 - 1, y: s(2) * 2 - 1, z: s(3), speed: 0.12 + s(4) * 0.25, phase: s(5) * Math.PI * 2 };
+    return { x: s(1) * 2 - 1, y: s(2) * 2 - 1, z: s(3), speed: 0.10 + s(4) * 0.22, phase: s(5) * Math.PI * 2 };
   });
   const motePos = new Float32Array(moteCount * 3);
   const moteCol = new Float32Array(moteCount * 3);
-  const cCyan = new THREE.Color("#5ef4ff");
-  const cWarm = accent.clone().lerp(new THREE.Color("#ffffff"), 0.45);
+  const cLight = darkSky ? new THREE.Color("#a8f4ff") : new THREE.Color("#ffffff");
+  const cAccent = accent.clone().lerp(new THREE.Color("#ffffff"), darkSky ? 0.45 : 0.65);
   for (let i = 0; i < moteCount; i++) {
-    const c = i % 3 === 0 ? cWarm : cCyan;
+    const c = i % 3 === 0 ? cAccent : cLight;
     moteCol[i * 3] = c.r;
     moteCol[i * 3 + 1] = c.g;
     moteCol[i * 3 + 2] = c.b;
@@ -191,12 +102,12 @@ export function createHologramChamber(accentHex = "#ff5ca8"): HologramChamber {
   moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
   moteGeo.setAttribute("color", new THREE.BufferAttribute(moteCol, 3));
   const moteMat = keep(new THREE.PointsMaterial({
-    size: 0.055,
+    size: darkSky ? 0.055 : 0.045,
     vertexColors: true,
     transparent: true,
-    opacity: 0.78,
+    opacity: darkSky ? 0.65 : 0.42,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: darkSky ? THREE.AdditiveBlending : THREE.NormalBlending,
   }));
   const motes = new THREE.Points(moteGeo, moteMat);
   motes.frustumCulled = false;
@@ -206,8 +117,8 @@ export function createHologramChamber(accentHex = "#ff5ca8"): HologramChamber {
   let curHalfW = 2.6;
   let curHalfH = 1.8;
   let curCenterY = 0;
-  let curWinZ = 0.85;
-  let curDepth = 4.6;
+  let curWinZ = 0.72;
+  let curDepth = 3.2;
 
   const fit = (winHalfW: number, winHalfH: number, centerY: number, windowZ: number) => {
     curHalfW = Math.max(0.8, winHalfW);
@@ -216,42 +127,10 @@ export function createHologramChamber(accentHex = "#ff5ca8"): HologramChamber {
     curWinZ = windowZ;
     const W = curHalfW * 2;
     const H = curHalfH * 2;
-    curDepth = Math.max(4.4, Math.min(7.2, Math.max(W, H) * 0.92));
-    const midZ = windowZ - curDepth * 0.5;
-    const backZ = windowZ - curDepth;
+    curDepth = Math.max(2.6, Math.min(4.6, Math.max(W, H) * 0.65));
 
-    // Floor: lies at y = centerY - curHalfH, UV.y runs 0 (back) -> 1 (front bezel)
-    floorMesh.position.set(0, centerY - curHalfH, midZ);
-    floorMesh.rotation.set(-Math.PI / 2, 0, 0);
-    floorMesh.scale.set(W, curDepth, 1);
-    floorMat.uniforms.uScale.value.set(W, curDepth);
-
-    // Ceiling: lies at y = centerY + curHalfH, UV.y runs 0 (back) -> 1 (front bezel)
-    ceilMesh.position.set(0, centerY + curHalfH, midZ);
-    ceilMesh.rotation.set(Math.PI / 2, 0, 0);
-    ceilMesh.scale.set(W, curDepth, 1);
-    ceilMat.uniforms.uScale.value.set(W, curDepth);
-
-    // Left wall: lies at x = -curHalfW, rotated so UV.y runs 0 (back) -> 1 (front bezel)
-    leftMesh.position.set(-curHalfW, centerY, midZ);
-    leftMesh.rotation.set(0, Math.PI / 2, Math.PI / 2);
-    leftMesh.scale.set(H, curDepth, 1);
-    leftMat.uniforms.uScale.value.set(H, curDepth);
-
-    // Right wall: lies at x = +curHalfW, rotated so UV.y runs 0 (back) -> 1 (front bezel)
-    rightMesh.position.set(curHalfW, centerY, midZ);
-    rightMesh.rotation.set(0, -Math.PI / 2, -Math.PI / 2);
-    rightMesh.scale.set(H, curDepth, 1);
-    rightMat.uniforms.uScale.value.set(H, curDepth);
-
-    // Deep back wall: closes the chamber cleanly at z = backZ
-    backMesh.position.set(0, centerY, backZ);
-    backMesh.rotation.set(0, 0, 0);
-    backMesh.scale.set(W, H, 1);
-    backMat.uniforms.uScale.value.set(W, H);
-
-    // Ultra-thin luminous bezel rails pinned just inside the viewport perimeter at z = windowZ
-    const thick = Math.max(0.012, Math.min(W, H) * 0.0045);
+    // Hairline front glass aperture frame locked right at z = windowZ
+    const thick = Math.max(0.010, Math.min(W, H) * 0.0038);
     const pad = thick * 0.5;
     topRail.position.set(0, centerY + curHalfH - pad, windowZ);
     topRail.scale.set(W, thick, thick);
@@ -262,26 +141,38 @@ export function createHologramChamber(accentHex = "#ff5ca8"): HologramChamber {
     rightRail.position.set(curHalfW - pad, centerY, windowZ);
     rightRail.scale.set(thick, H, thick);
 
-    cyanRim.position.set(-curHalfW * 0.85, centerY + curHalfH * 0.35, windowZ - 0.5);
-    accentRim.position.set(curHalfW * 0.85, centerY + curHalfH * 0.15, windowZ - 0.4);
-    topStage.position.set(0, centerY + curHalfH * 0.88, windowZ - curDepth * 0.32);
+    // 4 recessed corner perspective depth edges (running from front bezel at z = windowZ straight back to z = windowZ - curDepth)
+    // plus 4 subtle back-frame hairlines — crystal-clear invisible glass display-case framing over the real sky & ground!
+    const rt = thick * 0.65;
+    const midZ = windowZ - curDepth * 0.5;
+    const backZ = windowZ - curDepth;
+    const corners: [number, number][] = [
+      [-curHalfW + pad, centerY + curHalfH - pad],
+      [curHalfW - pad, centerY + curHalfH - pad],
+      [-curHalfW + pad, centerY - curHalfH + pad],
+      [curHalfW - pad, centerY - curHalfH + pad],
+    ];
+    for (let i = 0; i < 4; i++) {
+      depthRibs[i].position.set(corners[i][0], corners[i][1], midZ);
+      depthRibs[i].scale.set(rt, rt, curDepth);
+    }
+    depthRibs[4].position.set(0, centerY + curHalfH - pad, backZ);
+    depthRibs[4].scale.set(W, rt, rt);
+    depthRibs[5].position.set(0, centerY - curHalfH + pad, backZ);
+    depthRibs[5].scale.set(W, rt, rt);
+    depthRibs[6].position.set(-curHalfW + pad, centerY, backZ);
+    depthRibs[6].scale.set(rt, H, rt);
+    depthRibs[7].position.set(curHalfW - pad, centerY, backZ);
+    depthRibs[7].scale.set(rt, H, rt);
   };
 
-  const update = (t: number, eyeX: number, eyeY: number) => {
-    sharedTime.value = t;
-    // Subtle dynamic rim-light shift responding to viewer angle for extra glass-box realism
-    cyanRim.position.x = -curHalfW * 0.82 - eyeX * 0.15;
-    accentRim.position.x = curHalfW * 0.82 - eyeX * 0.15;
-    topStage.position.y = curCenterY + curHalfH * 0.86 - eyeY * 0.08;
-
-    // Update 3D floating holographic depth motes (from back wall all the way slightly in front of z = windowZ!)
+  const update = (t: number) => {
     for (let i = 0; i < moteCount; i++) {
       const m = moteSeeds[i];
-      const driftY = ((m.y + 1) * 0.5 + t * m.speed * 0.08) % 1;
-      const x = m.x * curHalfW * 0.92 + Math.sin(t * 0.55 + m.phase) * 0.12;
-      const y = curCenterY + (driftY * 2 - 1) * curHalfH * 0.92;
-      // 18% of motes float gently IN FRONT of the glass plane (z > windowZ) to enhance the pop-out parallax!
-      const z = curWinZ + 0.38 - m.z * (curDepth + 0.25);
+      const driftY = ((m.y + 1) * 0.5 + t * m.speed * 0.06) % 1;
+      const x = m.x * curHalfW * 0.92 + Math.sin(t * 0.48 + m.phase) * 0.10;
+      const y = curCenterY + (driftY * 2 - 1) * curHalfH * 0.90;
+      const z = curWinZ + 0.36 - m.z * (curDepth + 0.4);
       motePos[i * 3] = x;
       motePos[i * 3 + 1] = y;
       motePos[i * 3 + 2] = z;

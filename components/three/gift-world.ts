@@ -888,7 +888,11 @@ export function createGiftWorld(host: HTMLElement, options: {
       camDistance = eyeZ;
       applyOffAxisProjection(camera, winHalfW, winHalfH, centerY, windowZ, eyeX, eyeY, eyeZ, width > 0 ? insetNow / width : 0);
       const fog = scene.fog as THREE.Fog | null;
-      if (fog) { fog.near = eyeZ + 4.5; fog.far = eyeZ + 18; }
+      if (fog) {
+        if (field) { fog.near = eyeZ + 3.0; fog.far = eyeZ + 42; }
+        else if (current?.surface === "beach") { fog.near = eyeZ + 26; fog.far = eyeZ + 92; }
+        else { fog.near = eyeZ + view.radius * 0.9; fog.far = fog.near + 9; }
+      }
       return;
     }
     // Pull back far enough that the scene's full width fits, so tall or narrow canvases never crop it.
@@ -1771,19 +1775,11 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (hologramTracker.getMode() !== "pointer") hologramTracker.stop();
       if (wasHologram) camera.updateProjectionMatrix();
     }
-    sky.mesh.visible = !hologramMode;
+    sky.mesh.visible = true;
     if (hologramMode) {
-      hologramChamber = createHologramChamber(current.accent?.body ?? "#ff5ca8");
+      const darkSky = spec.sky === "night" || spec.sky === "sunset";
+      hologramChamber = createHologramChamber(current.accent?.body ?? "#5b86cc", darkSky);
       scene.add(hologramChamber.group);
-      pedestal.visible = false;
-      contact.visible = false;
-      studioSet.visible = false;
-      ground.visible = false;
-      fill.visible = true;
-      fill.color.set("#d8eeff");
-      fill.intensity = 1.05;
-      fogTarget.set("#040814");
-      kit.fresnelBoost.value = Math.max(kit.fresnelBoost.value, 0.34);
     }
     const isDarkVoidSpec = Boolean(
       spec.spectrum &&
@@ -1792,8 +1788,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       spec.spectrum !== "ukiyoe" &&
       !spec.effects.includes("aurora")
     );
-    pedestal.visible = hero && current.pedestal && !spec.spectrum && !hologramMode;
-    contact.visible = current.floats && !spec.spectrum && !hologramMode;
+    pedestal.visible = hero && current.pedestal && !spec.spectrum;
+    contact.visible = current.floats && !spec.spectrum;
     Object.assign(viewTarget, current.view, { shift: 0 });
     // How tall it stands, measured at full size before anything perches on it.
     const shrunk = holder.scale.x;
@@ -1890,9 +1886,9 @@ export function createGiftWorld(host: HTMLElement, options: {
     const sun = new THREE.Vector3(...look.glowDir).normalize();
     keyBase.set(sun.x * 8, Math.max(sun.y, 0.42) * 8, Math.max(sun.z, -0.2) * 8 + 4);
     // In the studio: its own wall and floor color, the haze the same, and a soft key from the upper left.
-    const inStudio = !!current.studio && !hologramMode;
-    studioSet.visible = inStudio; fill.visible = inStudio || hologramMode; ground.visible = !inStudio && !hologramMode && spec.setting !== "portrait" && !(spec.spectrum && current.floats);
-    if (!hologramMode) { fill.color.set("#fff8f2"); fill.intensity = 0.95; }
+    const inStudio = !!current.studio;
+    studioSet.visible = fill.visible = inStudio; ground.visible = !inStudio && spec.setting !== "portrait" && !(spec.spectrum && current.floats);
+    fill.color.set("#fff8f2"); fill.intensity = 0.95;
     // The painted field: the sun or moon is behind them, so a soft light from the viewer's side keeps their faces (and
     // the meadow at their feet) lit, gentle by day and moonlit blue by night, never dark silhouettes.
     // (The open field outdoors: WALL-E, EVE and the snowman, the meadow, the pond and the waterfall.)

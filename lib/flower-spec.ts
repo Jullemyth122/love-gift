@@ -1373,16 +1373,16 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     : undefined;
 
   // Mixed-reality Off-Axis 3D Window ("Hologram flowers bouquet", "hologram red roses bouquet", "mixed reality", "3d window"):
-  // Keeps explicit 4-slice quadrant / "hologram style" / "hologram look" spectrum prompts separate so zero vocabulary clashes occur.
+  // Preserves the real Aphrodite environment (sky, studio backdrop, ground, shadows, sunlight/sunset/night/aurora)
+  // while enabling true off-axis perspective projection & head/camera/tilt tracking!
   const wantsHologram = (
     /\b(?:hologram|holograms|mixed\s+reality|3d\s+window|parallax\s+window|head[-\s]?tracked|off[-\s]?axis)\b/i.test(text)
     || (/\bholographic\b/i.test(text) && !/\b(?:prism|nebula|scanlines?)\b/i.test(text))
   ) && !/\b(?:hologram\s+(?:style|look)|quadrant|4[-\s]?slice|four[-\s]?slice|split[-\s]?screen)\b/i.test(text);
-  const hologramEligible = wantsHologram && !book && !isPapercraft && setting !== "underwater" && setting !== "moonpond" && setting !== "diorama" && setting !== "holidaytree" && setting !== "christmas" && setting !== "meadow" && setting !== "pond" && setting !== "waterfall" && setting !== "lanternhill";
+  const hologramEligible = wantsHologram && !book && !isPapercraft && setting !== "underwater" && setting !== "moonpond";
   const hologram = hologramEligible ? (true as const) : undefined;
   if (hologram) {
     unbox = false;
-    surface = undefined;
   }
 
   return {
@@ -1390,17 +1390,17 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     shade: deep ? "deep" : soft ? "soft" : "true",
     setting, count, mood,
     ...(pairAct ? { pair: pairAct } : diorama === "papercraftCozyHome" && /\b(?:couple|two\s+people|family|friends|together|lovers|partners|husband|wife|boyfriend|girlfriend|boy\s+and\s+girl|man\s+and\s+woman)\b/i.test(lowerAll) ? { pair: "hands" as const } : {}),
-    // The moonlit pond is always at night, and always has its fireflies; Hologram 3D window defaults to sleek dark night unless a sky was named.
-    sky: setting === "moonpond" ? "night" : hologram && !sky ? "night" : sky ?? impliedSky ?? "day",
+    // The moonlit pond is always at night, and always has its fireflies; Hologram preserves the natural sky & environment!
+    sky: setting === "moonpond" ? "night" : sky ?? impliedSky ?? "day",
     weather: [...weather], effects: setting === "moonpond" && !effects.has("fireflies") ? [...effects, "fireflies"] : [...effects], creatures: company, flowing, ...(bare ? { bare } : {}), ...(holder ? { holder } : {}), ...(holder && heldAt > 0 ? { held: heldAt } : {}), ...(moves.length ? { moves } : {}),
     ...(bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
     ...(trims.wrap ? { wrap: trims.wrap } : {}), ...(trims.ribbon ? { ribbon: trims.ribbon } : {}),
     ...(pattern ? { pattern } : {}), ...(pattern && wrapAccent ? { wrapAccent } : {}),
     ...(wrapShape ? { wrapShape } : {}), ...(sleeve && wrapShape !== "lying" ? { sleeve: true as const } : {}), ...(filler ? { filler } : {}), ...(tie ? { tie } : {}),
-    ...(placed && !isPapercraft && !hologram ? { surface } : {}),
+    ...(placed && !isPapercraft ? { surface } : {}),
     // The studio: a hand-tied bouquet only, by day in clear weather, asked for or dressed in a florist style (not set
-    // down somewhere real, and not inside a hologram portal).
-    ...(!placed && !book && !hologram && setting === "bouquet" && !bare && (sky ?? impliedSky ?? "day") === "day" && !weather.size && (backdrop || pattern || wrapShape || sleeve)
+    // down somewhere real).
+    ...(!placed && !book && setting === "bouquet" && !bare && (sky ?? impliedSky ?? "day") === "day" && !weather.size && (backdrop || pattern || wrapShape || sleeve)
       ? { studio: trims.backdrop ? { color: trims.backdrop } : {} } : {}),
     ...(gifts.length && !bare ? { gifts: gifts.slice(0, 4) } : {}),
     ...(unbox ? { unbox: true as const } : {}), ...(book ? { popup: true as const } : {}), ...(toonRoom ? { room: true as const } : {}), ...(unbox && box.length ? { box: { paper: box[0], ...(box[1] ? { ribbon: box[1] } : {}) } } : {}),

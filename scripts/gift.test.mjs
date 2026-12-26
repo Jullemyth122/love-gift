@@ -1525,7 +1525,7 @@ test('hologram 3D window vocabulary activates off-axis mixed-reality bouquet mod
  const holoBouquet=flowerSpec('Hologram flowers bouquet of red roses and peonies');
  assert.equal(holoBouquet.hologram,true);
  assert.equal(holoBouquet.setting,'bouquet');
- assert.equal(holoBouquet.sky,'night');
+ assert.equal(holoBouquet.sky,'day');
  assert.equal(holoBouquet.spectrum,undefined);
  assert.ok(describeSpec(holoBouquet).title.toLowerCase().includes('hologram bouquet'));
  assert.ok(describeSpec(holoBouquet).tags.includes('Hologram 3D window'));
