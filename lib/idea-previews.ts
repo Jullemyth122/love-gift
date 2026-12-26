@@ -23,8 +23,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "optics",
     label: "Optics & Film",
-    description: "Volumetric northern lights aurora, luminous crystal dew & bioluminescence, moonlit nights, golden sunflare bokeh & 35mm film grain.",
-    groups: ["Aurora & Northern Lights", "Luminous & Celestial", "Moonlit nights", "Cinematic & 35mm film", "Real light & watercolor", "Sky, weather & magic"],
+    description: "Mixed-reality Hologram 3D Window (head-tracked off-axis projection), volumetric northern lights aurora, luminous crystal dew & bioluminescence, moonlit nights, golden sunflare bokeh & 35mm film grain.",
+    groups: ["Hologram 3D Window", "Aurora & Northern Lights", "Luminous & Celestial", "Moonlit nights", "Cinematic & 35mm film", "Real light & watercolor", "Sky, weather & magic"],
   },
   {
     id: "styles",
@@ -89,6 +89,7 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   // Concise visual feature badges for the right-side preview card
   const tags: string[] = [];
   if (spec.heartStems) tags.push("Heart stems");
+  if (spec.hologram) tags.push("Hologram 3D Window");
   if (spec.robotFestive?.hat && spec.robotFestive?.cape) tags.push("Santa hat & cape");
   else if (spec.robotFestive?.hat) tags.push("Santa hat");
   if (spec.robotFestive?.display) tags.push("Christmas stockings");

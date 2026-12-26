@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, Stars } from "lucide-react";
+import { BookOpen, Camera, CameraOff, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, Smartphone, Stars } from "lucide-react";
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
+import type { HologramTrackerStatus } from "@/components/three/hologram";
 
 export default function GiftScene({
   gift,
@@ -66,6 +67,9 @@ export default function GiftScene({
   const [switching, setSwitching] = useState(false);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
+  // Hologram 3D Window (off-axis head/motion tracker state)
+  const [holo, setHolo] = useState<HologramTrackerStatus>({ mode: "pointer", active: false, nx: 0, ny: 0, nz: 0 });
+  const [holoBusy, setHoloBusy] = useState(false);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -81,6 +85,7 @@ export default function GiftScene({
     setReady(false);
     setSwitching(false);
     setPages(null);
+    setHolo({ mode: "pointer", active: false, nx: 0, ny: 0, nz: 0 });
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -92,6 +97,7 @@ export default function GiftScene({
             onShown: () => { if (!disposed) { setReady(true); setSwitching(false); } },
             onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
+            onHologram: next => { if (!disposed) setHolo(next); },
           });
           world.current.setInsetRight(inset.current);
         } catch {
@@ -138,6 +144,71 @@ export default function GiftScene({
         <div className="scene-typing-pill" role="status" aria-live="polite">
           <span className="scene-typing-dot" aria-hidden="true" />
           <span>Ready to grow your new scene…</span>
+        </div>
+      )}
+      {ready && !switching && !failed && spec.hologram && (
+        <div className={`holo-bar${holo.active ? " is-live" : ""}`} role="region" aria-label="Hologram 3D Window camera controls">
+          {!holo.active ? (
+            <>
+              <button
+                type="button"
+                className="holo-btn is-primary"
+                disabled={holoBusy}
+                onClick={async () => {
+                  setHoloBusy(true);
+                  try { await world.current?.startHologramCamera(); } finally { setHoloBusy(false); }
+                }}
+              >
+                <Camera size={14} strokeWidth={2} aria-hidden="true" />
+                <span>{holoBusy ? "Starting camera…" : "Track my head (3D Camera)"}</span>
+              </button>
+              <button
+                type="button"
+                className="holo-btn"
+                disabled={holoBusy}
+                title="Use phone tilt / gyroscope for 3D window parallax"
+                onClick={async () => {
+                  setHoloBusy(true);
+                  try { await world.current?.startHologramGyro(); } finally { setHoloBusy(false); }
+                }}
+              >
+                <Smartphone size={14} strokeWidth={2} aria-hidden="true" />
+                <span>Tilt 3D</span>
+              </button>
+              {holo.error && <span className="holo-note">{holo.error}</span>}
+            </>
+          ) : (
+            <>
+              <span className="holo-live-pill">
+                <span className="holo-live-dot" aria-hidden="true" />
+                <span>{holo.mode === "camera" ? "Camera 3D On" : "Tilt 3D On"}</span>
+                <span className="holo-radar" aria-hidden="true">
+                  <span
+                    className="holo-radar-eye"
+                    style={{ transform: `translate(${(holo.nx * 7).toFixed(1)}px, ${(-holo.ny * 4.5).toFixed(1)}px)` }}
+                  />
+                </span>
+              </span>
+              <button
+                type="button"
+                className="holo-btn"
+                title="Recenter neutral head position"
+                onClick={() => world.current?.recenterHologram()}
+              >
+                <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                <span>Recenter</span>
+              </button>
+              <button
+                type="button"
+                className="holo-btn is-stop"
+                title="Turn off head tracking and stop camera"
+                onClick={() => world.current?.stopHologramTracker()}
+              >
+                <CameraOff size={13} strokeWidth={2} aria-hidden="true" />
+                <span>Stop</span>
+              </button>
+            </>
+          )}
         </div>
       )}
       {ready && !switching && !failed && controls && (
