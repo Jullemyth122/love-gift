@@ -41,7 +41,7 @@ import { TOON_SHADE, toonFrame, toonSweep, toonUniforms } from "./toon";
 import { BOOK_INK, BOOK_PAPER, popupBook, type PopupBook } from "./popup";
 import { ROOM_BACKDROP } from "./toon-room";
 import { NATURE_BACKDROP } from "./nature-book";
-import { createBouquetPhysics, type BouquetPhysicsController, type BouquetPhysicsState } from "./bouquet-physics";
+import { createBouquetPhysics, playPetalFallSound, preloadFoleyBuffers, type BouquetPhysicsController, type BouquetPhysicsState } from "./bouquet-physics";
 import { burstCounts, burstSpray, easeOutBack as springOut, easeOutCubic, smoother, fitBox, giftBox, heartGeometry, LANDING, OPENING, type Footprint, type GiftBox, type Spray } from "./opening";
 
 /**
@@ -475,6 +475,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   const canvas = renderer.domElement;
   canvas.setAttribute("role", "img");
   host.appendChild(canvas);
+  if (motion) preloadFoleyBuffers();
 
   const scene = new THREE.Scene();
   // The light all round: captured from the scene's own sky, ground and sun whenever the scene changes (see show()).
@@ -2087,8 +2088,8 @@ export function createGiftWorld(host: HTMLElement, options: {
         camera,
         canvas,
         floor,
-        onBurst: (origin, count, scale) => {
-          const spray = burstSpray("petals", { colors: petalColors(latest), origin, floor, scale, spread: "around", count, seed: Math.floor(boxNow() * 1000) });
+        onBurst: (origin, count, scale, mode = "around") => {
+          const spray = burstSpray("petals", { colors: petalColors(latest), origin, floor, scale, spread: mode, count, seed: Math.floor(boxNow() * 1000) });
           scene.add(spray.object);
           sprays.push(spray);
         },
@@ -3364,7 +3365,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       const was = wobbles.find(w => w.o === hit.o);
       if (was) was.at = boxNow(); else wobbles.push({ o: hit.o, base: hit.o.rotation.z, at: boxNow() });
       hit.o.getWorldPosition(pokeA);
-      const spray = burstSpray("petals", { colors: latest ? petalColors(latest) : [], origin: pokeA.clone(), floor, scale: 0.4, spread: "around", count: 14, seed: Math.floor(boxNow() * 1000) });
+      playPetalFallSound();
+      const spray = burstSpray("petals", { colors: latest ? petalColors(latest) : [], origin: pokeA.clone(), floor, scale: 0.48, spread: "fall", count: 8, seed: Math.floor(boxNow() * 1000) });
       scene.add(spray.object); sprays.push(spray);
     }
     return true;

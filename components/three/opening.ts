@@ -265,11 +265,17 @@ const palettes: Record<Exclude<Burst, "petals">, string[]> = {
  * it blooms), tumbling down under gravity and air drag, landing on the floor at `floor`, and fading away.
  * `colors` are the flowers' own, for petals. Everything is drawn in one call per burst, nothing allocated per frame.
  */
-export function burstSpray(kind: Burst, o: { colors: string[]; tint?: string[]; origin: THREE.Vector3; floor: number; scale: number; spread: "up" | "around"; count: number; seed: number; held?: boolean }): Spray {
+export function burstSpray(kind: Burst, o: { colors: string[]; tint?: string[]; origin: THREE.Vector3; floor: number; scale: number; spread: "up" | "around" | "fall"; count: number; seed: number; held?: boolean }): Spray {
   // Thrown all around a gift as it blooms (no box to fountain out of), pieces drift out gently and hang in the air
   // longer, so they stay in view around the flowers instead of dropping straight out of the frame.
+  // "fall": petals softly detach from a tapped/waved flower and flutter gently downward to the floor (zero pop!).
   const around = o.spread === "around";
-  const p = around ? { ...physics[kind], gravity: physics[kind].gravity * 0.3, speed: physics[kind].speed * 0.95, life: physics[kind].life * 1.25 } : physics[kind];
+  const falling = o.spread === "fall";
+  const p = falling
+    ? { ...physics[kind], gravity: 1.18, drag: 2.15, flutter: 1.35, speed: 0.28, life: 4.2, spin: 2.2 }
+    : around
+      ? { ...physics[kind], gravity: physics[kind].gravity * 0.3, speed: physics[kind].speed * 0.95, life: physics[kind].life * 1.25 }
+      : physics[kind];
   const rnd = random(o.seed), count = Math.max(4, o.count);
   const pos = new Float32Array(count * 3), vel = new Float32Array(count * 3);
   const age = new Float32Array(count), life = new Float32Array(count), delay = new Float32Array(count), size = new Float32Array(count), phase = new Float32Array(count);
@@ -285,15 +291,27 @@ export function burstSpray(kind: Burst, o: { colors: string[]; tint?: string[]; 
       // A fountain out of the box's mouth: within ~55° of straight up, all the way round.
       const theta = Math.sqrt(rnd()) * 0.95, phi = rnd() * Math.PI * 2;
       dir.set(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi));
+    } else if (o.spread === "fall") {
+      // Detach gently outward & downward from the bloom rim — zero upward confetti pop!
+      const phi = rnd() * Math.PI * 2;
+      dir.set(Math.cos(phi) * (0.45 + rnd() * 0.55), -(0.35 + rnd() * 0.65), Math.sin(phi) * (0.45 + rnd() * 0.55)).normalize();
     } else {
       // All around the flowers, leaning upward, and never straight at the camera.
       const phi = rnd() * Math.PI * 2;
       dir.set(Math.cos(phi), 0.35 + rnd() * 0.9, Math.sin(phi) * 0.75 - 0.25).normalize();
     }
-    const speed = (2.1 + rnd() * 2.5) * p.speed * o.scale;
+    const speed = falling
+      ? (0.22 + rnd() * 0.38) * o.scale
+      : (2.1 + rnd() * 2.5) * p.speed * o.scale;
     vel.set([dir.x * speed, dir.y * speed, dir.z * speed], i * 3);
-    pos.set([o.origin.x + (rnd() - 0.5) * 0.25 * o.scale, o.origin.y + (rnd() - 0.5) * 0.1, o.origin.z + (rnd() - 0.5) * 0.25 * o.scale], i * 3);
-    delay[i] = rnd() * (kind === "bubbles" ? 0.5 : 0.18);
+    if (falling) {
+      const a = rnd() * Math.PI * 2, r = (0.12 + rnd() * 0.22) * o.scale;
+      pos.set([o.origin.x + Math.cos(a) * r, o.origin.y - 0.04 + (rnd() - 0.5) * 0.14 * o.scale, o.origin.z + Math.sin(a) * r], i * 3);
+      delay[i] = rnd() * 0.32;
+    } else {
+      pos.set([o.origin.x + (rnd() - 0.5) * 0.25 * o.scale, o.origin.y + (rnd() - 0.5) * 0.1, o.origin.z + (rnd() - 0.5) * 0.25 * o.scale], i * 3);
+      delay[i] = rnd() * (kind === "bubbles" ? 0.5 : 0.18);
+    }
     life[i] = p.life * (0.75 + rnd() * 0.5);
     size[i] = (0.7 + rnd() * 0.6) * o.scale;
     phase[i] = rnd() * 20;

@@ -91,7 +91,7 @@ function getAudio(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-function preloadFoleyBuffers() {
+export function preloadFoleyBuffers() {
   if (typeof window === "undefined" || foleyPreloadStarted || typeof fetch === "undefined") return;
   foleyPreloadStarted = true;
   const ctx = getAudio();
@@ -184,13 +184,18 @@ function playSoftLandSound(speed: number) {
   });
 }
 
-/** Delicate real petal & leaf brush rustle when tapping a flower (zero beeps or musical chimes!). */
-function playHopSound() {
+/** Delicate real petal & leaf brush rustle when tapping a flower to shed falling petals (exported for all scenes!). */
+export function playPetalFallSound() {
+  preloadFoleyBuffers();
   playFoleyClip("flowerRustle", {
-    volume: 0.28 + Math.random() * 0.06,
+    volume: 0.26 + Math.random() * 0.06,
     rate: 0.94 + Math.random() * 0.22,
-    lowpass: 3400 + Math.random() * 900,
+    lowpass: 3500 + Math.random() * 900,
   });
+}
+
+function playHopSound() {
+  playPetalFallSound();
 }
 
 /** Soft wrapping-paper gather & silk cinch when re-tying the bouquet. */
@@ -224,16 +229,16 @@ function playPluckSound(puttingBack = false) {
 }
 
 let lastSwooshAt = 0;
-/** Smooth airy wind swoosh triggered when waving a held single flower briskly through the air. */
+/** Cute, light real airy breeze swoosh triggered when waving a held single flower briskly through the air. */
 function playWindSwoosh(intensity: number) {
   const nowMs = performance.now();
-  if (nowMs - lastSwooshAt < 230) return;
+  if (nowMs - lastSwooshAt < 220) return;
   lastSwooshAt = nowMs;
   const k = Math.max(0, Math.min(1, intensity));
   playFoleyClip("windSwoosh", {
-    volume: 0.18 + k * 0.3,
-    rate: 0.86 + k * 0.32 + (Math.random() - 0.5) * 0.08,
-    lowpass: 850 + k * 900,
+    volume: 0.24 + k * 0.24,
+    rate: 0.94 + k * 0.24 + (Math.random() - 0.5) * 0.06,
+    lowpass: 2600 + k * 1500,
   });
 }
 
@@ -451,7 +456,7 @@ export function createBouquetPhysics(opts: {
   camera: THREE.PerspectiveCamera;
   canvas: HTMLCanvasElement;
   floor: number;
-  onBurst: (originWorld: THREE.Vector3, count: number, scale: number) => void;
+  onBurst: (originWorld: THREE.Vector3, count: number, scale: number, mode?: "around" | "fall") => void;
   onStateChange?: (state: BouquetPhysicsState) => void;
   onHeldChange?: (holding: boolean) => void;
 }): BouquetPhysicsController | null {
@@ -1506,11 +1511,11 @@ export function createBouquetPhysics(opts: {
         draggingHeld = false;
         const dragPx = Math.hypot(clientX - heldDragStartClient.x, clientY - heldDragStartClient.y);
         if (!cancelled && Math.max(dragPx, heldMaxDragPx) < 11 && heldStem) {
-          // Gentle tap on the held flower gives a soft petal flutter + cute spin!
-          heldTapSpin += 0.9;
-          playHopSound();
+          // Tapping the held flower gently shakes loose real falling petals with a soft botanical rustle!
+          heldTapSpin += 0.55;
+          playPetalFallSound();
           tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
-          onBurst(tmpV.clone(), 6, 0.34);
+          onBurst(tmpV.clone(), 7, 0.58, "fall");
         } else {
           // Glide gently back to the balanced center presentation pose so it's easy to keep playing with or return
           heldTargetOffsetCam.set(0, 0);
@@ -1582,7 +1587,7 @@ export function createBouquetPhysics(opts: {
       );
       playHopSound();
       tmpV.copy(hit.headLocal).applyMatrix4(hit.unit.matrixWorld);
-      onBurst(tmpV.clone(), 10, 0.36);
+      onBurst(tmpV.clone(), 7, 0.45, "fall");
       return true;
     },
 
@@ -1657,12 +1662,12 @@ export function createBouquetPhysics(opts: {
             if (speed > 2.35) {
               const intensity = Math.min(1, (speed - 2.35) / 6.5);
               playWindSwoosh(intensity);
-              // Trail 2-3 soft loose petals when waving swiftly through the air!
+              // Trail 3-4 gentle falling petals drifting down when waving swiftly through the air!
               const nowMs = performance.now();
               if (speed > 4.2 && nowMs - lastPetalShedAt > 360) {
                 lastPetalShedAt = nowMs;
                 tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
-                onBurst(tmpV.clone(), 4, 0.28);
+                onBurst(tmpV.clone(), 4, 0.48, "fall");
               }
             }
           }
