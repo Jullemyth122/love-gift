@@ -213,7 +213,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
               <span className="reveal-drag-hint">
                 <Rotate3D size={14} strokeWidth={1.6} aria-hidden="true" /> <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom · Double-tap to reset")}</span></span>
               </span>
-              <span className="reveal-drag-hint tap-hint"><span aria-hidden="true">♥</span> {t("Tap the flowers")}</span>
+              <span className="reveal-drag-hint tap-hint"><span aria-hidden="true">♥</span> {spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull or tap the ribbon bow · Tap the flowers") : t("Tap the flowers")}</span>
             </div>
           </div>
           <div ref={letter} className={`reveal-letter${expanded ? " is-docked-side" : ""}${expanded && noteMinimized ? " is-minimized" : ""}${waiting ? " is-waiting" : ""}`}>

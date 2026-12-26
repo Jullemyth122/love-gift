@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, Stars } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, Stars } from "lucide-react";
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
+import type { BouquetPhysicsState } from "@/components/three/bouquet-physics";
 
 export default function GiftScene({
   gift,
@@ -66,6 +67,8 @@ export default function GiftScene({
   const [switching, setSwitching] = useState(false);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
+  // Wrapped-bouquet Rapier3D physics state ("tied" | "pulling" | "untied" | "retying" | null).
+  const [bouquetState, setBouquetState] = useState<BouquetPhysicsState | null>(null);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -81,6 +84,7 @@ export default function GiftScene({
     setReady(false);
     setSwitching(false);
     setPages(null);
+    setBouquetState(null);
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -92,6 +96,7 @@ export default function GiftScene({
             onShown: () => { if (!disposed) { setReady(true); setSwitching(false); } },
             onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
+            onBouquetState: next => { if (!disposed) setBouquetState(next); },
           });
           world.current.setInsetRight(inset.current);
         } catch {
@@ -139,6 +144,17 @@ export default function GiftScene({
           <span className="scene-typing-dot" aria-hidden="true" />
           <span>Ready to grow your new scene…</span>
         </div>
+      )}
+      {ready && !switching && !failed && bouquetState === "untied" && (
+        <button
+          type="button"
+          className="scene-retie-btn"
+          onClick={() => world.current?.retieBouquet()}
+          aria-label="Re-tie bouquet"
+        >
+          <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
+          <span>Re-tie bouquet</span>
+        </button>
       )}
       {ready && !switching && !failed && controls && (
         <div className="scene-controls" role="toolbar" aria-label="Move the 3D view" style={insetRight ? { right: insetRight + 12 } : undefined}>

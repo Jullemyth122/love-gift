@@ -392,6 +392,7 @@ h1 em, h2 em { font-style: italic; font-weight: 400; color: var(--aegean); }
 .hero-stage.is-clean-view .drag-chip,
 .hero-stage.is-clean-view .rotate-hint,
 .hero-stage.is-clean-view .scene-controls,
+.hero-stage.is-clean-view .scene-retie-btn,
 .hero-stage.is-clean-view .stage-continue-btn,
 .hero-stage.is-clean-view .stage-replay-btn,
 .hero-stage.is-clean-view .stage-expand-btn:not(.stage-eye-btn) {
@@ -1035,6 +1036,7 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .reveal.is-clean-view .reveal-letter,
 .reveal.is-clean-view .reveal-scene-bar,
 .reveal.is-clean-view .scene-controls,
+.reveal.is-clean-view .scene-retie-btn,
 .reveal.is-clean-view .reveal-top-left,
 .reveal.is-clean-view .reveal-top-right > :not(.reveal-eye-btn) {
   display: none !important;
@@ -2480,6 +2482,35 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 /* A pop-up book's rooms: the page button shows which room faces the viewer (2/4). */
 .scene-controls .scene-page { height: auto; min-height: 34px; padding: 6px 0 5px; gap: 1px; border-radius: 17px; }
 .scene-controls .scene-page span { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+/* Floating frosted pill shown after a wrapped bouquet's ribbon is untied, to gather & re-tie it. */
+.scene-retie-btn {
+  position: absolute; top: 18px; left: 50%; z-index: 4; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 999px;
+  background: rgba(255, 255, 255, .74); border: 1px solid rgba(255, 255, 255, .92);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  color: var(--aegean); font-size: 13px; font-weight: 600; letter-spacing: .01em;
+  box-shadow: 0 12px 28px -14px rgba(19, 42, 82, .42); cursor: pointer;
+  transition: background .2s ease, transform .18s ease, box-shadow .2s ease;
+  animation: scene-retie-in .35s cubic-bezier(.22, 1, .36, 1) both;
+}
+.scene-retie-btn:hover { background: rgba(255, 255, 255, .94); transform: translateX(-50%) translateY(-1px); }
+.scene-retie-btn:active { transform: translateX(-50%) scale(.96); }
+.scene-retie-btn:focus-visible { outline: 2px solid var(--azure); outline-offset: 2px; }
+@keyframes scene-retie-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.94); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+[data-mood=night] .scene-retie-btn, [data-mood=longing] .scene-retie-btn,
+.mood-night .scene-retie-btn, .mood-longing .scene-retie-btn {
+  background: rgba(14, 22, 52, .72); border-color: rgba(255, 255, 255, .24); color: #f3f6ff;
+}
+[data-mood=night] .scene-retie-btn:hover, [data-mood=longing] .scene-retie-btn:hover,
+.mood-night .scene-retie-btn:hover, .mood-longing .scene-retie-btn:hover {
+  background: rgba(24, 36, 78, .88);
+}
+@media (max-width: 760px) {
+  .scene-retie-btn { top: 64px; padding: 7px 14px; font-size: 12px; }
+}
 [data-mood=night] .scene-controls, [data-mood=longing] .scene-controls,
 .mood-night .scene-controls, .mood-longing .scene-controls { background: rgba(12, 20, 48, .62); border-color: rgba(255, 255, 255, .2); }
 [data-mood=night] .scene-controls button, [data-mood=longing] .scene-controls button,

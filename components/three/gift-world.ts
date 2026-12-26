@@ -41,6 +41,7 @@ import { TOON_SHADE, toonFrame, toonSweep, toonUniforms } from "./toon";
 import { BOOK_INK, BOOK_PAPER, popupBook, type PopupBook } from "./popup";
 import { ROOM_BACKDROP } from "./toon-room";
 import { NATURE_BACKDROP } from "./nature-book";
+import { createBouquetPhysics, type BouquetPhysicsController, type BouquetPhysicsState } from "./bouquet-physics";
 import { burstCounts, burstSpray, easeOutBack as springOut, easeOutCubic, smoother, fitBox, giftBox, heartGeometry, LANDING, OPENING, type Footprint, type GiftBox, type Spray } from "./opening";
 
 /**
@@ -100,6 +101,10 @@ export type GiftWorld = {
   resetView(): void;
   /** Turns an open pop-up book of several rooms to its next room (as tapping it does). */
   turnPage(): void;
+  /** Unties a wrapped bouquet's ribbon bow so the wrapper flies away and flowers fall with Rapier3D physics. */
+  untieBouquet(): void;
+  /** Smoothly flies all fallen flowers, wrapping sheets, and ribbon bow back into a tied bouquet. */
+  retieBouquet(): void;
   /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
   renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
@@ -447,6 +452,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   onSwitching?: (switching: boolean) => void;
   /** A pop-up book of more than one room, once open: how many rooms and which faces the viewer (null: none showing). */
   onPages?: (pages: { count: number; at: number } | null) => void;
+  /** Interactive ribbon-untie physics state for wrapped bouquets (null when current scene is not a wrapped bouquet). */
+  onBouquetState?: (state: BouquetPhysicsState | null) => void;
 }): GiftWorld {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
@@ -555,6 +562,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   let placeSetSun: ((dir: THREE.Vector3, col: THREE.Color) => void) | undefined;
   let placeDispose: (() => void) | undefined;
   let auroraLayer: AuroraSkyLayer | null = null;
+  let bouquetPhysics: BouquetPhysicsController | null = null;
   const liveSunDir = new THREE.Vector3();
   let indoor = false;
   let placeGroundDrop = 0;
@@ -1679,6 +1687,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   };
 
   const show = (spec: FlowerSpec) => {
+    if (bouquetPhysics) { bouquetPhysics.dispose(); bouquetPhysics = null; }
     // Photos living inside the old arrangement go with it (they're grown again below, in the new one).
     if (collage && collageInside) { collage.dispose(); collage = null; }
     if (current) { holder.remove(current.group); disposeArrangement(current.group, kit); }
@@ -2066,6 +2075,48 @@ export function createGiftWorld(host: HTMLElement, options: {
       collage?.update(collageStart === null ? -1 : motion ? boxNow() - collageStart : 99, clock, camera);
     }
     frameGift();
+    const canUntieBouquet = motion && gift === "roses" && spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface;
+    if (canUntieBouquet && current) {
+      bouquetPhysics = createBouquetPhysics({
+        root: current.group,
+        pivot,
+        camera,
+        canvas,
+        floor,
+        onBurst: (origin, count, scale) => {
+          const spray = burstSpray("petals", { colors: petalColors(latest), origin, floor, scale, spread: "around", count, seed: Math.floor(boxNow() * 1000) });
+          scene.add(spray.object);
+          sprays.push(spray);
+        },
+        onStateChange: next => {
+          canvas.dataset.bouquetState = next;
+          // Glide the camera down smoothly to showcase the fallen flowers on the studio floor (well above the prompt dock!),
+          // and glide seamlessly back up when the bouquet re-ties!
+          if (next === "untied") {
+            Object.assign(viewTarget, {
+              above: 0.18,
+              distance: 7.4,
+              elevation: 3.15,
+              radius: 2.15,
+              top: 1.65,
+            });
+          } else if (next === "retying" || next === "tied") {
+            frameGift();
+          }
+          options.onBouquetState?.(next);
+        },
+      });
+      if (bouquetPhysics) {
+        canvas.dataset.bouquetState = "tied";
+        options.onBouquetState?.("tied");
+      } else {
+        delete canvas.dataset.bouquetState;
+        options.onBouquetState?.(null);
+      }
+    } else {
+      delete canvas.dataset.bouquetState;
+      options.onBouquetState?.(null);
+    }
     holdForShaders(true);
     canvas.setAttribute("aria-label", VIEW_LABEL);
   };
@@ -3129,6 +3180,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
     spin.yaw = spin.tilt = 0;
     if (fingers.size === 2) { pinchFrom = spread(); pinchZoom = zoomTarget; pinchMid = midpoint(); dragging = false; tap = null; return; }
+    if (e.button === 0 && fingers.size === 1 && bouquetPhysics && !unboxing && !booking && phase === "idle" && bouquetPhysics.pointerDown(e.clientX, e.clientY)) {
+      dragging = false; tap = null; canvas.style.cursor = "grabbing";
+      return;
+    }
     dragging = true; lastX = e.clientX; lastY = e.clientY; lastMoveAt = performance.now();
     // A drag orbits; a right-button or shift drag slides the view instead.
     dragMode = e.button === 2 || e.shiftKey ? "pan" : "orbit";
@@ -3136,6 +3191,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   };
   const move = (e: PointerEvent) => {
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (bouquetPhysics?.grabbing) {
+      bouquetPhysics.pointerMove(e.clientX, e.clientY);
+      if (!bouquetPhysics.grabbing) canvas.style.cursor = "";
+      return;
+    }
     const perPixel = (2 * camDistance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / Math.max(1, height);
     if (fingers.size === 2 && pinchFrom > 0) {
       // Two fingers: pinch to zoom, and the pair sliding together moves the view with them.
@@ -3169,6 +3229,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   const up = (e: PointerEvent) => {
     fingers.delete(e.pointerId);
     if (fingers.size < 2) pinchFrom = 0;
+    if (bouquetPhysics?.grabbing) {
+      bouquetPhysics.pointerUp(e.clientX, e.clientY, e.type === "pointercancel");
+      tap = null; dragging = false; canvas.style.cursor = "";
+      return;
+    }
     const now = performance.now();
     if (e.type === "pointerup" && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10 && now - tap.at < 500) {
       // A second tap close by, soon after the first, puts the view back where it started.
@@ -3179,6 +3244,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         // (A box or book still to open, or a bud waiting to open, takes the tap as before.)
         const boxWaits = (unboxing && unboxing.openedAt === null) || (booking && booking.openedAt === null) || (!unboxing && budAt > 0 && !!current?.bloom?.waiting());
         if (photo !== null) options.onPhoto?.(photo);
+        else if (!boxWaits && bouquetPhysics?.state === "untied" && bouquetPhysics.tapFallen(e.clientX, e.clientY)) { /* hopped fallen flower */ }
         else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
       }
       spin.yaw = spin.tilt = 0;
@@ -3296,6 +3362,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     return collage.pick(pointerRay);
   };
   const hover = (e: PointerEvent) => {
+    if (e.pointerType === "mouse" && !dragging && motion && bouquetPhysics && !unboxing && !booking && phase === "idle") {
+      const bpCursor = bouquetPhysics.hover(e.clientX, e.clientY);
+      if (bpCursor) {
+        canvas.style.cursor = bpCursor;
+        collage?.hover?.(null);
+        return;
+      }
+    }
     if (e.pointerType === "mouse" && !dragging && motion && (!collage || !options.onPhoto)) { canvas.style.cursor = tapTarget(e.clientX, e.clientY) ? "pointer" : ""; return; }
     if (e.pointerType !== "mouse" || dragging || !collage || !options.onPhoto) return;
     const photo = photoAt(e);
@@ -3493,10 +3567,12 @@ export function createGiftWorld(host: HTMLElement, options: {
     sky.mesh.rotation.y = scene.environmentRotation.y = viewTurn;
     if (auroraLayer) { auroraLayer.object.rotation.y = viewTurn; auroraLayer.update(t, viewTurn); }
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));
-    const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 : 0;
+    bouquetPhysics?.update(dt, t);
+    const groundMix = bouquetPhysics ? bouquetPhysics.groundedBlend : 0;
+    const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 * (1 - groundMix) : 0;
     pivot.position.y = lift;
-    contact.scale.setScalar(1 - lift * 0.9);
-    contactMaterial.opacity = 0.85 - lift * 2;
+    contact.scale.setScalar((1 - lift * 0.9) * (1 - groundMix * 0.45));
+    contactMaterial.opacity = (0.85 - lift * 2) * (1 - groundMix);
     current?.animate?.(t, camera);
     floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = viewTurn;
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
@@ -3618,11 +3694,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     },
     open: openBox,
     turnPage() { turnPage(); },
+    untieBouquet() { bouquetPhysics?.untie(); },
+    retieBouquet() { bouquetPhysics?.retie(); },
     look(yawDeg: number, tiltDeg: number) { look(THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(tiltDeg)); },
     zoomBy,
     resetView,
     replay() {
       if (!motion || gift !== "roses" || !current || phase === "out") return;
+      if (bouquetPhysics?.state === "untied") { bouquetPhysics.retie(); return; }
       clearSprays();
       if (brokenGlass) resetGlassShatter(1.8);
       if (latest.popup && book) { packBook(); phase = "idle"; return; }
@@ -3636,6 +3715,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     dispose() {
       worldDisposed = true;
       renderer.setAnimationLoop(null);
+      if (bouquetPhysics) { bouquetPhysics.dispose(); bouquetPhysics = null; }
       placeDispose?.(); placeDispose = undefined;
       if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
       airToken++; holdToken++; switchToken++; cancelPendingSwitch(); // (nothing waiting on a compile or switch comes in now)

@@ -1277,6 +1277,7 @@ export function studioWall(spec: FlowerSpec) {
  */
 export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture = false) {
   const bow = new THREE.Group();
+  bow.userData.ribbonBow = true;
   for (const side of [-1, 1]) {
     // Each loop is drawn in the picture plane with its width running into depth, its far end turned toward the viewer
     // and dipping a little, so it stays in front of the flaring paper.
@@ -1285,7 +1286,9 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
       new THREE.Vector3(side * 0.33, 0.08, 0), new THREE.Vector3(side * 0.31, -0.02, 0), new THREE.Vector3(side * 0.17, -0.035, 0),
     ], true);
     const loopMesh = new THREE.Mesh(ribbonGeometry(loop, couture ? 0.095 : 0.085, new THREE.Vector3(0, 0, 1)), satin);
-    loopMesh.rotation.set(0.15, -side * 0.4, -side * 0.18); bow.add(loopMesh);
+    loopMesh.rotation.set(0.15, -side * 0.4, -side * 0.18);
+    loopMesh.userData.bowLoop = side;
+    bow.add(loopMesh);
     if (couture) {
       // Full second tier of French couture loops fanned gently wider & lower behind the primary silk loops.
       const outerLoop = new THREE.CatmullRomCurve3([
@@ -1293,7 +1296,9 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
         new THREE.Vector3(side * 0.42, -0.01, -0.02), new THREE.Vector3(side * 0.36, -0.10, -0.015), new THREE.Vector3(side * 0.18, -0.08, -0.01),
       ], true);
       const outerMesh = new THREE.Mesh(ribbonGeometry(outerLoop, 0.102, new THREE.Vector3(0, 0, 1)), satin);
-      outerMesh.rotation.set(0.18, -side * 0.48, -side * 0.12); bow.add(outerMesh);
+      outerMesh.rotation.set(0.18, -side * 0.48, -side * 0.12);
+      outerMesh.userData.bowLoop = side;
+      bow.add(outerMesh);
     }
     const tail = new THREE.CatmullRomCurve3(long ? [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.06, -0.16, 0.045), new THREE.Vector3(side * 0.13, -0.42, 0.06),
@@ -1302,10 +1307,14 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
     ] : [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.05, -0.14, 0.04), new THREE.Vector3(side * 0.1, -0.29, 0.035), new THREE.Vector3(side * 0.16, -0.41, 0.05),
     ]);
-    bow.add(new THREE.Mesh(ribbonGeometry(tail, couture ? 0.095 : 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin));
+    const tailMesh = new THREE.Mesh(ribbonGeometry(tail, couture ? 0.095 : 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin);
+    tailMesh.userData.bowTail = side;
+    bow.add(tailMesh);
   }
   const knot = new THREE.Mesh(kit.geometry("knot", () => new THREE.SphereGeometry(0.065, 20, 14)), satin);
-  knot.scale.set(couture ? 0.98 : 0.85, couture ? 0.9 : 0.8, couture ? 0.72 : 0.6); bow.add(knot);
+  knot.scale.set(couture ? 0.98 : 0.85, couture ? 0.9 : 0.8, couture ? 0.72 : 0.6);
+  knot.userData.bowKnot = true;
+  bow.add(knot);
   bow.traverse(o => { o.castShadow = true; });
   return bow;
 }
@@ -1317,6 +1326,8 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
  */
 function twineTie(kit: Kit, material: THREE.Material, band: { bottom: number; top: number; height: number }) {
   const tie = new THREE.Group(), CORD = 0.011;
+  tie.userData.ribbonBow = true;
+  tie.userData.twineTie = true;
   const turns = 3, wind = new THREE.CurvePath<THREE.Vector3>();
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 96; i++) {
@@ -1617,14 +1628,30 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       head.rotateY(rnd() * Math.PI * 2);
       const headScaleVal = size * headScale[kind] * (0.94 + rnd() * 0.1);
       head.scale.setScalar(headScaleVal);
-      group.add(head); blooms.push(head);
+      blooms.push(head);
       flowers.push({ dir: direction.clone(), radius: (kind === "tulip" ? 0.26 : 0.3) * headScaleVal });
 
       const girth = 0.02 * stemWeight(kind, form), spread = new THREE.Vector3(direction.x, 0, direction.z), joint = neckOf(kit, head, girth, 0.22);
       const [below, , inside] = joint.points;
-      group.add(joint.receptacle);
       const foot = look ? look.stemSpread : 0.16; // (a cone's stems stay bunched, to come out of its tail together)
-      group.add(stem(kit, [inside, below, below.clone().lerp(tie, 0.5), tie.clone().addScaledVector(spread, 0.03), new THREE.Vector3(spread.x * foot, -2.15, spread.z * foot)], girth * 0.85, girth * 1.1));
+      const stemFoot = new THREE.Vector3(spread.x * foot, -2.15, spread.z * foot);
+      const stemMesh = stem(kit, [inside, below, below.clone().lerp(tie, 0.5), tie.clone().addScaledVector(spread, 0.03), stemFoot], girth * 0.85, girth * 1.1);
+      // Group each flower head, receptacle, and stalk around its center of mass so Rapier3D physics can drop & collide
+      // every single flower independently once the ribbon is untied (zero visual change while tied!).
+      const com = stemFoot.clone().lerp(head.position, 0.56);
+      const stemUnit = new THREE.Group();
+      stemUnit.position.copy(com);
+      head.position.sub(com);
+      joint.receptacle.position.sub(com);
+      stemMesh.position.sub(com);
+      stemUnit.add(head, joint.receptacle, stemMesh);
+      stemUnit.userData.bouquetStem = true;
+      stemUnit.userData.stemIndex = i;
+      stemUnit.userData.headLocal = head.position.clone();
+      stemUnit.userData.footLocal = stemFoot.clone().sub(com);
+      stemUnit.userData.bloomRadius = Math.max(0.11, (kind === "tulip" ? 0.22 : 0.27) * headScaleVal);
+      stemUnit.userData.radialDir = new THREE.Vector3(direction.x, 0, direction.z);
+      group.add(stemUnit);
     }
   }
 
@@ -1699,21 +1726,26 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
     mesh.quaternion.setFromRotationMatrix(leafBasis.makeBasis(xAxis, yAxis, zAxis));
     mesh.scale.setScalar(leafScale * (0.92 + rnd() * 0.16));
     mesh.castShadow = true;
+    mesh.userData.bouquetLeaf = true;
+    mesh.userData.leafAngle = az;
     group.add(mesh);
   }
 
   // What fills between the flowers. Baby's breath, as florists fill a round bouquet; or greenery only (asked for, or the
   // way tall single-kind bouquets are made: tulips, lilies, irises and spikes stand in their own leaves), or eucalyptus.
   const fill = spec.filler ?? (spec.flowers.every(f => f.kind === "tulip" || f.kind === "lily") ? "greenery" : undefined);
-  if (fill) group.add(foliage(kit, center, tie, [...innerPockets, ...collarPockets], spec.kinds[0], fill === "eucalyptus", flowers, DOME_R, rnd));
+  let fillerGroup: THREE.Group;
+  if (fill) fillerGroup = foliage(kit, center, tie, [...innerPockets, ...collarPockets], spec.kinds[0], fill === "eucalyptus", flowers, DOME_R, rnd);
   else {
     // Small-headed flowers (orchids, blossom branches, lilies, spikes) leave wide valleys between them: filled with baby's
     // breath like a rose bouquet, the filler outnumbers the flowers and the bouquet reads white. Those keep every other
     // inner cushion, and the collar that hides the stems.
     const smallHeads = spec.flowers.every(f => f.kind === "lily" || (f.form !== undefined && ["orchid", "phalaenopsis", "wisteria", "gypsophila", "twig", "blossom", "spike"].includes(f.form)));
     const filling = smallHeads ? innerPockets.filter((_, i) => i % 2 === 0) : innerPockets;
-    group.add(babysBreath(kit, center, tie, DOME_R, [...filling, ...collarPockets], flowers, rnd));
+    fillerGroup = babysBreath(kit, center, tie, DOME_R, [...filling, ...collarPockets], flowers, rnd);
   }
+  fillerGroup.userData.bouquetFiller = true;
+  group.add(fillerGroup);
 
   // Two layers of tissue gathered at the tie, angled to hug the outer baby's breath collar snugly without exposing bare stems.
   // A named wrapping color dresses the outer layer, with a lighter tint of it inside. Unnamed, the inner tissue is a
@@ -1776,6 +1808,8 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       });
       const mesh = new THREE.Mesh(sheet, mat);
       mesh.userData.wrapSheet = true;
+      mesh.userData.wrapAngle = angle;
+      mesh.userData.wrapInner = layer.inner;
       mesh.userData.wrapBack = Math.cos(angle) < 0.12;
       mesh.userData.wrapOrder = (layer.organza ? 0 : layer.inner ? 8 : 16) + i;
       mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
@@ -1786,7 +1820,7 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
   if (sleeveLook) {
     // Use solid baseOuter on the stem sleeve so gold sheet-rim stripes don't appear horizontally on the skirt
     const mesh = new THREE.Mesh(stemSleeve({ top: 0.112, ...sleeveLook, tile: sheetSize }), isPhotoLook && !spec.pattern ? baseOuter : outer);
-    mesh.userData.wrapSheet = true; mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
+    mesh.userData.wrapSheet = true; mesh.userData.wrapSleeve = true; mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
   }
   if (!look) for (const layer of layers) {
     // Laid down, its paper is real paper: every sheet of a layer lies on the same flared cone round the stems
@@ -1810,7 +1844,10 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       const mesh = new THREE.Mesh(sheet, layer.inner ? inner : outer);
       // (Marked, so the photo bouquet can find its paper and stand the photos just in front of it; `wrapOrder` is the
       // order it was laid in, innermost first.)
-      mesh.userData.wrapSheet = true; mesh.userData.wrapOrder = (layer.inner ? 0 : 7) + i;
+      mesh.userData.wrapSheet = true;
+      mesh.userData.wrapAngle = angle;
+      mesh.userData.wrapInner = layer.inner;
+      mesh.userData.wrapOrder = (layer.inner ? 0 : 7) + i;
       mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh); sheets.push(mesh);
     }
   }
@@ -1866,7 +1903,9 @@ function tieOff(group: THREE.Group, spec: FlowerSpec, kit: Kit, satin: THREE.Mat
     return -2.15;
   }
   const band = new THREE.Mesh(kit.geometry("ribbon:band", () => new THREE.CylinderGeometry(BAND.top, BAND.bottom, BAND.height, 64, 1, true)), satin);
-  band.position.y = TIE_Y + 0.01; group.add(band);
+  band.position.y = TIE_Y + 0.01;
+  band.userData.ribbonBand = true;
+  group.add(band);
   const long = spec.tie === "long";
   const bow = satinBow(kit, satin, long, couture);
   bow.position.set(0, TIE_Y + 0.01, BAND.top + 0.03); bow.scale.setScalar(couture ? 1.24 : 1.15);
