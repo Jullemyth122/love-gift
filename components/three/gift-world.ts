@@ -568,6 +568,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   let placeDispose: (() => void) | undefined;
   let auroraLayer: AuroraSkyLayer | null = null;
   let bouquetPhysics: BouquetPhysicsController | null = null;
+  let heldDofBlend = 0;
+  let heldDofFocus = 6;
   const liveSunDir = new THREE.Vector3();
   let indoor = false;
   let placeGroundDrop = 0;
@@ -1693,6 +1695,7 @@ export function createGiftWorld(host: HTMLElement, options: {
 
   const show = (spec: FlowerSpec) => {
     if (bouquetPhysics) { bouquetPhysics.dispose(); bouquetPhysics = null; }
+    heldDofBlend = 0;
     // Photos living inside the old arrangement go with it (they're grown again below, in the new one).
     if (collage && collageInside) { collage.dispose(); collage = null; }
     if (current) { holder.remove(current.group); disposeArrangement(current.group, kit); }
@@ -3017,15 +3020,21 @@ export function createGiftWorld(host: HTMLElement, options: {
         glassProgress = THREE.MathUtils.clamp(elapsed / GLASS_DUR, 0, 1);
       }
     }
-    const heldFocus = bouquetPhysics?.heldFlowerFocusDist ?? null;
+    const rawHeldFocus = bouquetPhysics?.heldFlowerFocusDist ?? null;
+    const focusBlend = heldDofBlend;
+    const baseDofRange = Math.max(baseRange, collageSpan);
+    const baseDofAperture = cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1;
+    const smoothFocus = rawHeldFocus !== null
+      ? THREE.MathUtils.lerp(camDistance, heldDofFocus, focusBlend)
+      : THREE.MathUtils.lerp(camDistance, heldDofFocus, focusBlend);
     finish.render(clock, {
       night, glow: current?.glow, ink: ink ?? (wash ? { strength: 0.3, color: inkColor.set("#6b5440"), fadeNear: 14, fadeFar: 30, paper: (scene.fog as THREE.Fog).color } : undefined),
       light: sky.uniforms.glow.value, wash,
       lens: {
-        focus: heldFocus !== null ? heldFocus : camDistance,
-        range: heldFocus !== null ? 1.85 : Math.max(baseRange, collageSpan),
+        focus: smoothFocus,
+        range: THREE.MathUtils.lerp(baseDofRange, 2.05, focusBlend),
         blur: !painted && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
-        aperture: heldFocus !== null ? 0.92 : cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
+        aperture: THREE.MathUtils.lerp(baseDofAperture, 0.88, focusBlend),
         bokehPop: cinemaLook ? 0.75 : auroraHeroDof ? 0.55 : 0,
         sun: sunAhead ? sunScreen : null,
         sunColor: sky.uniforms.glow.value,
@@ -3280,7 +3289,7 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   const FOLLOW_REACH = 0.6;
   const followMouse = (e: PointerEvent) => {
-    if (e.pointerType !== "mouse" || !motion || dragging || bouquetPhysics?.grabbing) return; // with reduced motion or ribbon pull, stay steady
+    if (e.pointerType !== "mouse" || !motion || dragging || bouquetPhysics?.grabbing || bouquetPhysics?.holdingFlower) return; // keep camera & backdrop steady while holding/plucking a flower!
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     // Measured from the middle of the visible part (left of a docked note), -1 to 1 each way.
@@ -3578,17 +3587,31 @@ export function createGiftWorld(host: HTMLElement, options: {
     const groundedWorld = Boolean(sea || current?.water || placeGroup.children.length > 0 || book || latest?.setting === "lanternhill");
     const swayNow = collage || groundedWorld ? 0 : Math.sin(t * 0.3) * 0.1 * idle;
     turnNow += (turnY - turnNow) * (1 - Math.exp(-dt * (dragging ? 14 : 6)));
+    // Keep the studio backdrop rock-steady while the user inspects or waves a held flower!
+    if (bouquetPhysics?.holdingFlower) {
+      aim.x = 0; aim.y = 0; following = false;
+    }
     // Looking around turns the scene, its sky and its light together, as if the viewer stepped around it; the sway is
     // the gift turning on its own, so the sky stays put for that. Never more than ±15° from facing the viewer.
     const viewTurn = turnTo(turnNow + steer.x * LOOK_TURN);
-    pivot.rotation.y = turnTo(viewTurn + swayNow);
+    pivot.rotation.y = turnTo(viewTurn + (bouquetPhysics?.holdingFlower ? 0 : swayNow));
     sky.mesh.rotation.y = scene.environmentRotation.y = viewTurn;
     if (auroraLayer) { auroraLayer.object.rotation.y = viewTurn; auroraLayer.update(t, viewTurn); }
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));
-    bouquetPhysics?.update(dt, t);
+    // Update pivot height & world matrices BEFORE bouquetPhysics places the held flower so there is ZERO 1-frame phase jitter!
     const groundMix = bouquetPhysics ? bouquetPhysics.groundedBlend : 0;
     const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 * (1 - groundMix) : 0;
     pivot.position.y = lift;
+    pivot.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    bouquetPhysics?.update(dt, t);
+    // Smoothly rack Depth-of-Field focus to the held flower (zero instant snap or focus flicker!)
+    const liveHeldFocus = bouquetPhysics?.heldFlowerFocusDist ?? null;
+    const dofEase = 1 - Math.exp(-dt * 8.5);
+    heldDofBlend += ((liveHeldFocus !== null ? 1 : 0) - heldDofBlend) * dofEase;
+    if (liveHeldFocus !== null) {
+      heldDofFocus = heldDofBlend < 0.02 ? liveHeldFocus : heldDofFocus + (liveHeldFocus - heldDofFocus) * (1 - Math.exp(-dt * 12));
+    }
     contact.scale.setScalar((1 - lift * 0.9) * (1 - groundMix * 0.45));
     contactMaterial.opacity = (0.85 - lift * 2) * (1 - groundMix);
     current?.animate?.(t, camera);

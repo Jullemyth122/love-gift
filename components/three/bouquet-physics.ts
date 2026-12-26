@@ -650,12 +650,19 @@ export function createBouquetPhysics(opts: {
   const heldFromWorldPos = new THREE.Vector3();
   const heldFromWorldQuat = new THREE.Quaternion();
   const heldAlignUpright = new THREE.Quaternion();
+  let heldTopY = 1.5;
+  let heldBotY = -1.5;
   const heldWorldPos = new THREE.Vector3();
   const heldWorldQuat = new THREE.Quaternion();
   const heldOffsetCam = new THREE.Vector2(0, 0); // local right/up offset on the front inspection plane
   const heldTargetOffsetCam = new THREE.Vector2(0, 0);
   const heldDragGrabDelta = new THREE.Vector2(0, 0);
   const heldVelCam = new THREE.Vector2(0, 0);
+  let heldBank = 0;
+  let heldBankVel = 0;
+  let heldPitch = 0.28;
+  let heldPitchVel = 0;
+  let heldIdleMix = 1;
   let heldTapSpin = 0;
   let heldScale = 1;
   let lastPetalShedAt = 0;
@@ -955,12 +962,19 @@ export function createBouquetPhysics(opts: {
     camBasisQ.setFromRotationMatrix(camera.matrixWorld);
 
     const aspect = camera.aspect || 1;
+    const isPortrait = aspect < 0.72;
     const isNarrow = aspect < 1.05;
-    // Frame the ENTIRE bloom + full stem gracefully between the top controls and the bottom prompt dock
-    // on portrait phones, square/narrow screens, and desktop alike (never poking below the dock!).
-    holdDist = aspect < 0.72 ? 6.25 : isNarrow ? 5.75 : 5.65;
-    holdScale = aspect < 0.72 ? 0.62 : isNarrow ? 0.66 : 0.68;
-    const verticalShift = aspect < 0.72 ? 0.08 : isNarrow ? 0.04 : -0.02;
+    holdDist = isPortrait ? 6.2 : isNarrow ? 5.9 : 5.75;
+    const halfH = holdDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+    // Exact mathematical safe vertical window: well BELOW top pill/header and well ABOVE the bottom prompt dock!
+    const safeTop = (isPortrait ? 0.60 : 0.68) * halfH;
+    const safeBot = (isPortrait ? -0.48 : -0.46) * halfH;
+    const safeHeight = safeTop - safeBot;
+    const safeCenterY = (safeTop + safeBot) * 0.5;
+    const flowerSpan = Math.max(1.2, heldTopY - heldBotY);
+    const flowerMidY = (heldTopY + heldBotY) * 0.5;
+    holdScale = THREE.MathUtils.clamp((safeHeight * 0.88) / flowerSpan, 0.42, 0.76);
+    const verticalShift = safeCenterY - flowerMidY * holdScale;
 
     heldPlaneOrigin.copy(camera.position)
       .addScaledVector(camFwd, holdDist)
@@ -1086,9 +1100,22 @@ export function createBouquetPhysics(opts: {
     heldWorldPos.copy(heldFromWorldPos);
     heldWorldQuat.copy(heldFromWorldQuat);
 
-    // Align this flower's exact stem axis straight upright so any flower from any side of the dome stands cleanly!
+    // Align this flower's exact stem axis straight upright AND turn its natural bloom-head face toward the viewer
+    // (+Z in camera space) so roses, peonies, lilies, and tulips plucked from ANY side of the dome never show their underside!
     const stemAxis = tmpV.copy(s.headLocal).sub(s.footLocal).normalize();
     heldAlignUpright.setFromUnitVectors(stemAxis, UP);
+    if (s.headObj) {
+      tmpV2.set(0, 1, 0).applyQuaternion(s.headObj.quaternion).applyQuaternion(heldAlignUpright);
+      const horizLen = Math.hypot(tmpV2.x, tmpV2.z);
+      if (horizLen > 0.04) {
+        const yawToFront = -Math.atan2(tmpV2.x, tmpV2.z);
+        tmpQ.setFromAxisAngle(UP, yawToFront);
+        heldAlignUpright.premultiply(tmpQ);
+      }
+    }
+    // Measure this exact stem's upright top-of-bloom and bottom-of-stem extents so framing fits 100% cleanly on every screen!
+    heldTopY = tmpV.copy(s.headLocal).applyQuaternion(heldAlignUpright).y + s.bloomRadius * 1.15;
+    heldBotY = tmpV.copy(s.footLocal).applyQuaternion(heldAlignUpright).y;
 
     heldStem = s;
     heldPhase = "plucking";
@@ -1097,6 +1124,11 @@ export function createBouquetPhysics(opts: {
     heldOffsetCam.set(0, 0);
     heldTargetOffsetCam.set(0, 0);
     heldVelCam.set(0, 0);
+    heldBank = 0;
+    heldBankVel = 0;
+    heldPitch = 0.28;
+    heldPitchVel = 0;
+    heldIdleMix = 1;
     heldTapSpin = 0;
     heldScale = 1;
     // Split this held flower's merged petals into individual real 3D petal meshes so users can pluck real petals one by one!
@@ -1745,8 +1777,15 @@ export function createBouquetPhysics(opts: {
       if (state !== "tied" || subState === "auto_pull") return false;
       // 1. If a single flower is held right in front of the viewer, grabbing it ALWAYS wins over the bow behind it!
       if (heldStem && isOverHeldFlower(clientX, clientY)) {
+        if (heldPhase === "plucking") {
+          updateCamFrame();
+          tmpV.copy(heldWorldPos).sub(heldPlaneOrigin);
+          heldOffsetCam.set(tmpV.dot(camRight), tmpV.dot(camUp));
+          heldTargetOffsetCam.copy(heldOffsetCam);
+          heldVelCam.set(0, 0);
+          heldPhase = "held";
+        }
         draggingHeld = true;
-        heldPhase = "held";
         heldDragStartClient = { x: clientX, y: clientY };
         heldMaxDragPx = 0;
         getAudio();
@@ -2006,20 +2045,41 @@ export function createBouquetPhysics(opts: {
         // 1b. Animate the currently held single flower floating & waving right in front of the viewer!
         if (heldStem && heldPhase !== "none") {
           updateCamFrame();
-          const safeDt = Math.max(0.001, dt);
-          const prevX = heldOffsetCam.x;
-          const prevY = heldOffsetCam.y;
-          const springK = draggingHeld ? 20 : 7.5;
-          const alpha = 1 - Math.exp(-safeDt * springK);
-          heldOffsetCam.x += (heldTargetOffsetCam.x - heldOffsetCam.x) * alpha;
-          heldOffsetCam.y += (heldTargetOffsetCam.y - heldOffsetCam.y) * alpha;
+          const safeDt = Math.min(0.05, Math.max(0.001, dt));
 
-          // Smooth velocity tracking for dynamic aerodynamic banking + real smooth wind-swoosh sound!
-          const instVx = (heldOffsetCam.x - prevX) / safeDt;
-          const instVy = (heldOffsetCam.y - prevY) / safeDt;
-          const velBlend = 1 - Math.exp(-safeDt * 14);
-          heldVelCam.x += (instVx - heldVelCam.x) * velBlend;
-          heldVelCam.y += (instVy - heldVelCam.y) * velBlend;
+          // Substepped 2nd-order critically damped physics spring for position & aerodynamic banking:
+          // guarantees silky C¹-continuous velocity and ZERO mouse-polling jitter or flicker at any FPS!
+          const posOmega = draggingHeld ? 16.5 : 7.8;
+          const rotOmega = 10.5;
+          const idleTarget = draggingHeld ? 0 : 1;
+          heldIdleMix += (idleTarget - heldIdleMix) * (1 - Math.exp(-safeDt * 6.5));
+          heldTapSpin *= Math.exp(-safeDt * 5.0);
+
+          const idleSway = Math.sin(elapsed * 1.25) * 0.045 * heldIdleMix;
+          const bob = Math.sin(elapsed * 1.95) * 0.026 * heldIdleMix;
+
+          for (let left = safeDt; left > 1e-5; ) {
+            const h = Math.min(left, 1 / 120);
+            // Position spring (heldOffsetCam follows heldTargetOffsetCam with zero overshoot/jitter)
+            const ax = posOmega * posOmega * (heldTargetOffsetCam.x - heldOffsetCam.x) - 2 * posOmega * heldVelCam.x;
+            const ay = posOmega * posOmega * (heldTargetOffsetCam.y - heldOffsetCam.y) - 2 * posOmega * heldVelCam.y;
+            heldVelCam.x += ax * h;
+            heldVelCam.y += ay * h;
+            heldOffsetCam.x += heldVelCam.x * h;
+            heldOffsetCam.y += heldVelCam.y * h;
+
+            // Smooth aerodynamic bank & pitch spring driven by the continuous spring velocity
+            const targetBank = THREE.MathUtils.clamp(-heldVelCam.x * 0.11 + idleSway, -0.44, 0.44);
+            const targetPitch = THREE.MathUtils.clamp(0.28 + heldVelCam.y * 0.065, -0.08, 0.56);
+            const ab = rotOmega * rotOmega * (targetBank - heldBank) - 2 * rotOmega * heldBankVel;
+            const ap = rotOmega * rotOmega * (targetPitch - heldPitch) - 2 * rotOmega * heldPitchVel;
+            heldBankVel += ab * h;
+            heldPitchVel += ap * h;
+            heldBank += heldBankVel * h;
+            heldPitch += heldPitchVel * h;
+
+            left -= h;
+          }
 
           if (draggingHeld) {
             const speed = Math.hypot(heldVelCam.x, heldVelCam.y);
@@ -2035,34 +2095,29 @@ export function createBouquetPhysics(opts: {
             }
           }
 
-          // Hero front-of-camera target world position & graceful upright orientation with dynamic wave banking!
-          const bob = draggingHeld ? 0 : Math.sin(elapsed * 2.1) * 0.032;
-          const idleSway = draggingHeld ? 0 : Math.sin(elapsed * 1.35) * 0.06;
+          // Hero front-of-camera target world position & graceful upright orientation
           tmpV2.copy(heldPlaneOrigin)
             .addScaledVector(camRight, heldOffsetCam.x)
             .addScaledVector(camUp, heldOffsetCam.y + bob);
 
-          heldTapSpin *= Math.exp(-safeDt * 4.5);
-          const bankZ = THREE.MathUtils.clamp(-heldVelCam.x * 0.14 + idleSway, -0.55, 0.55);
-          const pitchX = THREE.MathUtils.clamp(0.42 + heldVelCam.y * 0.09, -0.15, 0.78);
-          const yawY = Math.sin(elapsed * 0.75) * 0.18 + heldOffsetCam.x * 0.22 + heldTapSpin;
-          heldEuler.set(pitchX, yawY, bankZ, "YXZ");
+          const yawY = Math.sin(elapsed * 0.7) * 0.12 * heldIdleMix + heldOffsetCam.x * 0.18 + heldTapSpin;
+          heldEuler.set(heldPitch, yawY, heldBank, "YXZ");
           tmpQ2.copy(camBasisQ).multiply(tmpQ.setFromEuler(heldEuler)).multiply(heldAlignUpright);
 
           if (heldPhase === "plucking") {
             heldElapsed += safeDt;
             const u = Math.min(1, heldElapsed / PLUCK_DUR);
-            const e = easeOutCubic(u);
+            const e = easeInOutCubic(u);
             heldWorldPos.lerpVectors(heldFromWorldPos, tmpV2, e);
             // Lift cleanly UP out of the bouquet collar before gliding forward to your hand!
-            heldWorldPos.y += Math.sin(u * Math.PI) * 0.44;
+            heldWorldPos.y += Math.sin(u * Math.PI) * 0.42;
             heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, e);
             heldScale = THREE.MathUtils.lerp(1, holdScale, e);
             if (u >= 1) heldPhase = "held";
           } else {
             heldWorldPos.copy(tmpV2);
-            heldWorldQuat.slerp(tmpQ2, 1 - Math.exp(-safeDt * 16));
-            heldScale += (holdScale - heldScale) * (1 - Math.exp(-safeDt * 10));
+            heldWorldQuat.copy(tmpQ2);
+            heldScale += (holdScale - heldScale) * (1 - Math.exp(-safeDt * 12));
           }
 
           heldStem.parent.updateMatrixWorld(true);
@@ -2070,6 +2125,7 @@ export function createBouquetPhysics(opts: {
           tmpM.compose(heldWorldPos, heldWorldQuat, tmpScale.setScalar(heldScale));
           tmpM2.multiplyMatrices(invParentMat, tmpM);
           tmpM2.decompose(heldStem.unit.position, heldStem.unit.quaternion, heldStem.unit.scale);
+          heldStem.unit.updateMatrixWorld(true);
         }
 
         if (subState === "recoil") {
