@@ -18,6 +18,8 @@ export type BouquetPhysicsController = {
   readonly grabbing: boolean;
   /** True while a single plucked flower is presented in front of the viewer. */
   readonly holdingFlower: boolean;
+  /** True whenever any flower in the bouquet (held or returned) has plucked/missing petals. */
+  readonly hasPluckedPetals: boolean;
   /** World-space distance from the camera to the currently held flower (for smooth cinematic DoF focus rack). */
   readonly heldFlowerFocusDist: number | null;
   /** 0 when tied (floating bob active), smoothly transitions to 1 when untied (grounded on floor). */
@@ -34,8 +36,10 @@ export type BouquetPhysicsController = {
   tapTiedFlower(clientX: number, clientY: number): boolean;
   /** Hops a fallen flower on the studio floor with a playful Rapier3D impulse. */
   tapFallen(clientX: number, clientY: number): boolean;
-  /** Smoothly returns the currently held single flower back into its exact bouquet slot. */
+  /** Smoothly returns the currently held single flower back into its exact bouquet slot (preserving plucked petals!). */
   returnFlower(): void;
+  /** Restores all plucked/missing petals across the held flower and bouquet back to full bloom. */
+  restorePetals(): void;
   /** Triggers the smooth pull-through untie animation programmatically. */
   untie(): void;
   /** Smoothly flies all fallen flowers, wrapping sheets, and the ribbon bow back into a tied bouquet. */
@@ -459,8 +463,9 @@ export function createBouquetPhysics(opts: {
   onBurst: (originWorld: THREE.Vector3, count: number, scale: number, mode?: "around" | "fall") => void;
   onStateChange?: (state: BouquetPhysicsState) => void;
   onHeldChange?: (holding: boolean) => void;
+  onPluckedPetalsChange?: (hasPlucked: boolean) => void;
 }): BouquetPhysicsController | null {
-  const { root, pivot, camera, canvas, floor, onBurst, onStateChange, onHeldChange } = opts;
+  const { root, pivot, camera, canvas, floor, onBurst, onStateChange, onHeldChange, onPluckedPetalsChange } = opts;
 
   const stems: StemRec[] = [];
   const sheets: SheetRec[] = [];
@@ -630,12 +635,15 @@ export function createBouquetPhysics(opts: {
     origMesh: THREE.Mesh;
     container: THREE.Group;
     attached: THREE.Mesh[];
-    allGeos: THREE.BufferGeometry[];
+    totalCount: number;
   };
   let heldStem: StemRec | null = null;
   let heldPhase: "none" | "plucking" | "held" = "none";
   let heldElapsed = 0;
+  // Persistent per-stem petal rigs: returning a flower with cut/plucked petals keeps those exact petals missing in the bouquet!
+  const petalRigs = new Map<StemRec, SplitPetalRig>();
   let heldPetalRig: SplitPetalRig | null = null;
+  let lastNotifiedPlucked = false;
   const detachedPetals: DetachedPetal[] = [];
   const fallingPetalsGroup = new THREE.Group();
   pivot.add(fallingPetalsGroup);
@@ -846,20 +854,36 @@ export function createBouquetPhysics(opts: {
     if (!attached.length) return null;
     mesh.parent?.add(container);
     mesh.visible = false;
-    return { origMesh: mesh, container, attached, allGeos };
+    return { origMesh: mesh, container, attached, totalCount: attached.length };
   };
 
-  /** Restores the original intact merged petal mesh and cleans up split petal geometries. */
-  const restoreSplitPetals = () => {
-    if (!heldPetalRig) return;
-    heldPetalRig.origMesh.visible = true;
-    heldPetalRig.container.removeFromParent();
-    // Dispose geometries of still-attached petals (detached falling petals dispose themselves when they finish fading)
+  const hasAnyPluckedPetals = () => {
+    for (const rig of petalRigs.values()) {
+      if (rig.attached.length < rig.totalCount) return true;
+    }
+    return false;
+  };
+
+  const syncPluckedState = () => {
+    const next = hasAnyPluckedPetals();
+    if (next !== lastNotifiedPlucked) {
+      lastNotifiedPlucked = next;
+      onPluckedPetalsChange?.(next);
+    }
+  };
+
+  /** Restores ONE stem back to its original intact merged petal mesh and frees its split geometries. */
+  const restoreSingleRig = (stem: StemRec) => {
+    const rig = petalRigs.get(stem);
+    if (!rig) return;
+    rig.origMesh.visible = true;
+    rig.container.removeFromParent();
     const detachedMeshes = new Set(detachedPetals.map(d => d.mesh));
-    for (const pm of heldPetalRig.attached) {
+    for (const pm of rig.attached) {
       if (!detachedMeshes.has(pm)) pm.geometry.dispose();
     }
-    heldPetalRig = null;
+    petalRigs.delete(stem);
+    if (heldPetalRig === rig) heldPetalRig = null;
   };
 
   const clearDetachedPetals = () => {
@@ -868,6 +892,28 @@ export function createBouquetPhysics(opts: {
       d.mesh.geometry.dispose();
     }
     detachedPetals.length = 0;
+  };
+
+  /** Restores ALL plucked/cut petals across every flower in the bouquet (and on the held flower if any!). */
+  const restoreAllPetals = (silent = false) => {
+    clearDetachedPetals();
+    const stemsToRestore = Array.from(petalRigs.keys());
+    for (const s of stemsToRestore) {
+      restoreSingleRig(s);
+    }
+    petalRigs.clear();
+    heldPetalRig = null;
+    // If a flower is still held right in front of the viewer, re-split its newly restored petals so it stays pluckable!
+    if (heldStem && !disposed) {
+      const fresh = splitFlowerPetals(heldStem);
+      if (fresh) {
+        petalRigs.set(heldStem, fresh);
+        heldPetalRig = fresh;
+      }
+      heldTapSpin += 0.28;
+    }
+    syncPluckedState();
+    if (!silent) playPluckSound(false);
   };
 
   /** Detaches ONE exact real 3D petal mesh off the held flower so it gently flutters & falls down! */
@@ -946,6 +992,7 @@ export function createBouquetPhysics(opts: {
     // Subtle delicate stem bounce + real botanical petal-pluck rustle sound!
     heldTapSpin += (Math.random() > 0.5 ? 1 : -1) * 0.14;
     playPetalFallSound();
+    syncPluckedState();
     return true;
   };
 
@@ -1059,10 +1106,16 @@ export function createBouquetPhysics(opts: {
     return Math.hypot(px - pLow.x, py - pLow.y) < 56;
   };
 
-  /** Smoothly sends the currently held flower back into its exact bouquet slot (restoring any plucked petals!). */
+  /** Smoothly sends the currently held flower back into its exact bouquet slot (keeping any plucked/cut petals!). */
   const sendHeldBack = (silent = false) => {
     if (!heldStem) return;
-    restoreSplitPetals();
+    // If NO petals were plucked from this stem, collapse back to its single merged mesh;
+    // if petals WERE plucked, preserve the exact missing petals right in the bouquet!
+    const rig = petalRigs.get(heldStem);
+    if (rig && rig.attached.length >= rig.totalCount) {
+      restoreSingleRig(heldStem);
+    }
+    heldPetalRig = null;
     const returning = heldStem;
     returning.unit.updateMatrixWorld(true);
     const curPos = new THREE.Vector3();
@@ -1084,13 +1137,13 @@ export function createBouquetPhysics(opts: {
     heldVelCam.set(0, 0);
     heldScale = 1;
     notifyHeld(false);
+    syncPluckedState();
     if (!silent) playPluckSound(true);
   };
 
   /** Plucks a single flower smoothly out of the tied bouquet to float right in front of the viewer! */
   const pluckStem = (s: StemRec) => {
     if (heldStem && heldStem !== s) sendHeldBack(true);
-    restoreSplitPetals();
     // Cancel any in-flight return for this exact stem
     const retIdx = returningStems.findIndex(r => r.stem === s);
     if (retIdx >= 0) returningStems.splice(retIdx, 1);
@@ -1131,12 +1184,18 @@ export function createBouquetPhysics(opts: {
     heldIdleMix = 1;
     heldTapSpin = 0;
     heldScale = 1;
-    // Split this held flower's merged petals into individual real 3D petal meshes so users can pluck real petals one by one!
-    heldPetalRig = splitFlowerPetals(s);
+    // Reuse existing split petal rig if this flower already had petals plucked, otherwise split it cleanly!
+    let rig = petalRigs.get(s) ?? null;
+    if (!rig) {
+      rig = splitFlowerPetals(s);
+      if (rig) petalRigs.set(s, rig);
+    }
+    heldPetalRig = rig;
     getAudio();
     preloadFoleyBuffers();
     playPluckSound(false);
     notifyHeld(true);
+    syncPluckedState();
   };
 
   // Live ribbon target & current tip positions (in `bow` local coordinates — knot is at (0,0,0)!)
@@ -1615,7 +1674,11 @@ export function createBouquetPhysics(opts: {
   /** Final release once the ribbon loop has pulled all the way through the knot! */
   const releaseBouquet = () => {
     if (state === "untied" || state === "retying") return;
-    restoreSplitPetals();
+    if (heldStem) {
+      const rig = petalRigs.get(heldStem);
+      if (rig && rig.attached.length >= rig.totalCount) restoreSingleRig(heldStem);
+    }
+    heldPetalRig = null;
     clearDetachedPetals();
     // If a single flower was being held or returning, release it cleanly into Rapier3D physics with the rest!
     if (heldStem) {
@@ -1746,6 +1809,7 @@ export function createBouquetPhysics(opts: {
     get state() { return state; },
     get grabbing() { return (state === "pulling" && subState === "drag") || draggingHeld; },
     get holdingFlower() { return heldStem !== null; },
+    get hasPluckedPetals() { return hasAnyPluckedPetals(); },
     get heldFlowerFocusDist() {
       if (!heldStem || heldPhase === "none") return null;
       tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
@@ -1929,6 +1993,10 @@ export function createBouquetPhysics(opts: {
 
     returnFlower() {
       sendHeldBack(false);
+    },
+
+    restorePetals() {
+      restoreAllPetals(false);
     },
 
     tapFallen(clientX: number, clientY: number) {
@@ -2429,8 +2497,7 @@ export function createBouquetPhysics(opts: {
     dispose() {
       disposed = true;
       pendingRapierSpawn = false;
-      restoreSplitPetals();
-      clearDetachedPetals();
+      restoreAllPetals(true);
       fallingPetalsGroup.removeFromParent();
       freeRapierWorld();
       if (liveRibbon) {

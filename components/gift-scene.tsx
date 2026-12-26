@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, Stars } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, Stars, Undo2 } from "lucide-react";
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
@@ -70,6 +70,7 @@ export default function GiftScene({
   // Wrapped-bouquet Rapier3D physics state ("tied" | "pulling" | "untied" | "retying" | null).
   const [bouquetState, setBouquetState] = useState<BouquetPhysicsState | null>(null);
   const [holdingFlower, setHoldingFlower] = useState(false);
+  const [hasPluckedPetals, setHasPluckedPetals] = useState(false);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -87,6 +88,7 @@ export default function GiftScene({
     setPages(null);
     setBouquetState(null);
     setHoldingFlower(false);
+    setHasPluckedPetals(false);
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -100,6 +102,7 @@ export default function GiftScene({
             onPages: next => { if (!disposed) setPages(next); },
             onBouquetState: next => { if (!disposed) setBouquetState(next); },
             onHoldingFlower: next => { if (!disposed) setHoldingFlower(next); },
+            onPluckedPetals: next => { if (!disposed) setHasPluckedPetals(next); },
           });
           world.current.setInsetRight(inset.current);
         } catch {
@@ -148,27 +151,43 @@ export default function GiftScene({
           <span>Ready to grow your new scene…</span>
         </div>
       )}
-      {ready && !switching && !failed && bouquetState === "untied" && (
-        <button
-          type="button"
-          className="scene-retie-btn"
-          onClick={() => world.current?.retieBouquet()}
-          aria-label="Re-tie bouquet"
-        >
-          <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
-          <span>Re-tie bouquet</span>
-        </button>
-      )}
-      {ready && !switching && !failed && bouquetState === "tied" && holdingFlower && (
-        <button
-          type="button"
-          className="scene-retie-btn"
-          onClick={() => world.current?.returnBouquetFlower()}
-          aria-label="Return flower to bouquet"
-        >
-          <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
-          <span>Return flower</span>
-        </button>
+      {ready && !switching && !failed && (bouquetState === "untied" || (bouquetState === "tied" && holdingFlower) || hasPluckedPetals) && (
+        <div className="scene-bouquet-actions" role="toolbar" aria-label="Bouquet actions">
+          {bouquetState === "untied" && (
+            <button
+              type="button"
+              className="scene-retie-btn"
+              onClick={() => world.current?.retieBouquet()}
+              aria-label="Re-tie bouquet"
+              title="Re-tie bouquet"
+            >
+              <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
+              <span>Re-tie bouquet</span>
+            </button>
+          )}
+          {bouquetState === "tied" && holdingFlower && (
+            <button
+              type="button"
+              className="scene-icon-pill"
+              onClick={() => world.current?.returnBouquetFlower()}
+              aria-label="Return flower to bouquet"
+              title="Return flower"
+            >
+              <Undo2 size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
+          {hasPluckedPetals && (
+            <button
+              type="button"
+              className="scene-icon-pill"
+              onClick={() => world.current?.restoreBouquetPetals()}
+              aria-label="Return plucked petals"
+              title="Return petals"
+            >
+              <Flower2 size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
       {ready && !switching && !failed && controls && (
         <div className="scene-controls" role="toolbar" aria-label="Move the 3D view" style={insetRight ? { right: insetRight + 12 } : undefined}>

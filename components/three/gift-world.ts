@@ -105,8 +105,10 @@ export type GiftWorld = {
   untieBouquet(): void;
   /** Smoothly flies all fallen flowers, wrapping sheets, and ribbon bow back into a tied bouquet. */
   retieBouquet(): void;
-  /** Smoothly returns a held single flower back into its exact bouquet slot. */
+  /** Smoothly returns a held single flower back into its exact bouquet slot (keeping plucked petals). */
   returnBouquetFlower(): void;
+  /** Restores all plucked/cut petals across the held flower and bouquet back to full bloom. */
+  restoreBouquetPetals(): void;
   /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
   renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
@@ -458,6 +460,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   onBouquetState?: (state: BouquetPhysicsState | null) => void;
   /** True while the user has plucked and is holding a single flower in front of the bouquet. */
   onHoldingFlower?: (holding: boolean) => void;
+  /** True whenever any flower in the bouquet (held or returned) has plucked/missing petals. */
+  onPluckedPetals?: (hasPlucked: boolean) => void;
 }): GiftWorld {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
@@ -2117,23 +2121,33 @@ export function createGiftWorld(host: HTMLElement, options: {
           canvas.dataset.holdingFlower = holding ? "true" : "false";
           options.onHoldingFlower?.(holding);
         },
+        onPluckedPetalsChange: hasPlucked => {
+          canvas.dataset.hasPluckedPetals = hasPlucked ? "true" : "false";
+          options.onPluckedPetals?.(hasPlucked);
+        },
       });
       if (bouquetPhysics) {
         canvas.dataset.bouquetState = "tied";
         canvas.dataset.holdingFlower = "false";
+        canvas.dataset.hasPluckedPetals = "false";
         options.onBouquetState?.("tied");
         options.onHoldingFlower?.(false);
+        options.onPluckedPetals?.(false);
       } else {
         delete canvas.dataset.bouquetState;
         delete canvas.dataset.holdingFlower;
+        delete canvas.dataset.hasPluckedPetals;
         options.onBouquetState?.(null);
         options.onHoldingFlower?.(false);
+        options.onPluckedPetals?.(false);
       }
     } else {
       delete canvas.dataset.bouquetState;
       delete canvas.dataset.holdingFlower;
+      delete canvas.dataset.hasPluckedPetals;
       options.onBouquetState?.(null);
       options.onHoldingFlower?.(false);
+      options.onPluckedPetals?.(false);
     }
     holdForShaders(true);
     canvas.setAttribute("aria-label", VIEW_LABEL);
@@ -3738,6 +3752,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     untieBouquet() { bouquetPhysics?.untie(); },
     retieBouquet() { bouquetPhysics?.retie(); },
     returnBouquetFlower() { bouquetPhysics?.returnFlower(); },
+    restoreBouquetPetals() { bouquetPhysics?.restorePetals(); },
     look(yawDeg: number, tiltDeg: number) { look(THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(tiltDeg)); },
     zoomBy,
     resetView,
