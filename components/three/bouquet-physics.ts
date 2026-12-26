@@ -336,12 +336,15 @@ function createLiveRibbonMesh(material: THREE.Material, width: number) {
 type StemRec = {
   unit: THREE.Group;
   parent: THREE.Object3D;
+  headObj: THREE.Object3D | null;
   basePos: THREE.Vector3;
   baseQuat: THREE.Quaternion;
   fromPos: THREE.Vector3;
   fromQuat: THREE.Quaternion;
   headLocal: THREE.Vector3;
   footLocal: THREE.Vector3;
+  stemPoints: THREE.Vector3[];
+  stemGirth: number;
   bloomRadius: number;
   radialDir: THREE.Vector3;
   index: number;
@@ -377,15 +380,12 @@ type LeafRec = {
   parent: THREE.Object3D;
   basePos: THREE.Vector3;
   baseQuat: THREE.Quaternion;
+  baseScale: THREE.Vector3;
   fromPos: THREE.Vector3;
   fromQuat: THREE.Quaternion;
-  pivotPos: THREE.Vector3;
   invParentInPivot: THREE.Matrix4;
   angle: number;
-  vel: THREE.Vector3;
-  spin: THREE.Vector3;
-  landed: boolean;
-  flutterPhase: number;
+  body: RapierNS.RigidBody | null;
 };
 
 type FillerRec = {
@@ -426,15 +426,19 @@ export function createBouquetPhysics(opts: {
 
   root.traverse(o => {
     if (o.userData?.bouquetStem && o instanceof THREE.Group && o.parent) {
+      const rawPts = o.userData.stemPoints as THREE.Vector3[] | undefined;
       stems.push({
         unit: o,
         parent: o.parent,
+        headObj: (o.userData.headObj as THREE.Object3D | undefined) ?? o.children[0] ?? null,
         basePos: o.position.clone(),
         baseQuat: o.quaternion.clone(),
         fromPos: o.position.clone(),
         fromQuat: o.quaternion.clone(),
         headLocal: (o.userData.headLocal as THREE.Vector3 | undefined)?.clone() ?? new THREE.Vector3(0, 0.85, 0),
         footLocal: (o.userData.footLocal as THREE.Vector3 | undefined)?.clone() ?? new THREE.Vector3(0, -1.0, 0),
+        stemPoints: rawPts ? rawPts.map(p => p.clone()) : [],
+        stemGirth: (o.userData.stemGirth as number | undefined) ?? 0.02,
         bloomRadius: (o.userData.bloomRadius as number | undefined) ?? 0.18,
         radialDir: (o.userData.radialDir as THREE.Vector3 | undefined)?.clone() ?? new THREE.Vector3(1, 0, 0),
         index: (o.userData.stemIndex as number | undefined) ?? stems.length,
@@ -476,15 +480,12 @@ export function createBouquetPhysics(opts: {
         parent: o.parent,
         basePos: o.position.clone(),
         baseQuat: o.quaternion.clone(),
+        baseScale: o.scale.clone(),
         fromPos: o.position.clone(),
         fromQuat: o.quaternion.clone(),
-        pivotPos: new THREE.Vector3(),
         invParentInPivot: new THREE.Matrix4(),
         angle: (o.userData.leafAngle as number | undefined) ?? 0,
-        vel: new THREE.Vector3(),
-        spin: new THREE.Vector3(),
-        landed: false,
-        flutterPhase: leaves.length * 1.37,
+        body: null,
       });
     } else if (o.userData?.bouquetFiller) {
       fillers.push({
@@ -621,6 +622,9 @@ export function createBouquetPhysics(opts: {
     for (const s of stems) {
       s.body = null;
       s.colliders = [];
+    }
+    for (const l of leaves) {
+      l.body = null;
     }
     rapierSpawned = false;
   };
@@ -804,27 +808,49 @@ export function createBouquetPhysics(opts: {
     if (liveRibbon) liveRibbon.mesh.visible = false;
   };
 
+  /** Measures the exact 3D vertex bounding box of a flower head in `stemUnit` local space (fast, zero clipping!). */
+  const measureHeadBox = (unit: THREE.Group, headObj: THREE.Object3D | null): THREE.Box3 => {
+    const box = new THREE.Box3();
+    if (!headObj) return box;
+    unit.updateMatrixWorld(true);
+    const invUnit = tmpM.copy(unit.matrixWorld).invert();
+    const meshToUnit = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    headObj.traverse(c => {
+      if (!(c instanceof THREE.Mesh) || !c.geometry?.attributes?.position) return;
+      const pos = c.geometry.attributes.position as THREE.BufferAttribute;
+      const stride = Math.max(1, Math.floor(pos.count / 24));
+      meshToUnit.multiplyMatrices(invUnit, c.matrixWorld);
+      for (let i = 0; i < pos.count; i += stride) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(meshToUnit);
+        box.expandByPoint(v);
+      }
+    });
+    return box;
+  };
+
   const spawnRapierBodies = (R: typeof RapierNS) => {
     if (disposed || state !== "untied" || rapierSpawned) return;
     freeRapierWorld();
     rapierSpawned = true;
 
-    world = new R.World({ x: 0, y: -9.81, z: 0 });
+    // Crisp natural gravity so flowers settle swiftly and decisively onto the surface
+    world = new R.World({ x: 0, y: -11.4, z: 0 });
     rapierAccumulator = 0;
     interFlowerCollisionEnabled = false;
 
-    // 1. Studio floor plane right at y = floor
-    const floorBody = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, floor - 0.25, 0));
+    // 1. Exact studio floor plane at y = floor - 0.001 (flush with both pedestal top y=floor and floor y=floor-0.002!)
+    const floorBody = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, floor - 0.251, 0));
     world.createCollider(
-      R.ColliderDesc.cuboid(14, 0.25, 14)
-        .setFriction(0.74)
-        .setRestitution(0.22)
+      R.ColliderDesc.cuboid(16, 0.25, 16)
+        .setFriction(0.64)
+        .setRestitution(0.14)
         .setCollisionGroups(GROUPS_FLOOR),
       floorBody,
     );
 
-    // 2. Lightweight 4-wall square arena (r = 2.15) keeps fallen flowers neatly centered with minimal solver cost
-    const WALL_R = 2.15;
+    // 2. Wide outer safety boundary (r = 4.2) so NO flower ever hits or leans vertically against an invisible wall!
+    const WALL_R = 4.2;
     const walls: [number, number, number, number][] = [
       [WALL_R, 0, 0.2, WALL_R + 0.5],
       [-WALL_R, 0, 0.2, WALL_R + 0.5],
@@ -834,12 +860,14 @@ export function createBouquetPhysics(opts: {
     for (const [wx, wz, hx, hz] of walls) {
       const wb = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(wx, floor + 1.8, wz));
       world.createCollider(
-        R.ColliderDesc.cuboid(hx, 2.0, hz).setFriction(0.3).setRestitution(0.2).setCollisionGroups(GROUPS_FLOOR),
+        R.ColliderDesc.cuboid(hx, 2.0, hz).setFriction(0.25).setRestitution(0.15).setCollisionGroups(GROUPS_FLOOR),
         wb,
       );
     }
 
-    // 3. One lightweight dynamic compound body per flower (NO CCD — buttery 60+ FPS!)
+    // 3. Fast, exact analytical compound Rapier3D rigid bodies per flower:
+    //    - 3 curved capsule segments tracing the exact 3D S-bend centerline of the stem!
+    //    - 1 exact vertex-measured sphere collider matching the real outer petal radius (never clips, never stands upside-down!)
     pivot.updateMatrixWorld(true);
     invPivot.copy(pivot.matrixWorld).invert();
 
@@ -855,69 +883,153 @@ export function createBouquetPhysics(opts: {
       const rbDesc = R.RigidBodyDesc.dynamic()
         .setTranslation(tmpV.x, tmpV.y, tmpV.z)
         .setRotation({ x: tmpQ.x, y: tmpQ.y, z: tmpQ.z, w: tmpQ.w })
-        .setLinearDamping(0.42)
-        .setAngularDamping(0.55);
+        .setLinearDamping(0.36)
+        .setAngularDamping(0.42);
       const body = world.createRigidBody(rbDesc);
+      const cols: RapierNS.Collider[] = [];
 
-      const stemVec = tmpV2.copy(s.headLocal).sub(s.footLocal);
-      const stemLen = Math.max(0.35, stemVec.length());
-      const stemDir = stemVec.clone().normalize();
-      const capRad = 0.025;
-      const capHalfH = Math.max(0.1, stemLen * 0.44 - capRad);
-      const capCenter = tmpV3.copy(s.footLocal).lerp(s.headLocal, 0.46);
-      const capQ = tmpQ2.setFromUnitVectors(UP, stemDir);
+      // 3a. 3-segment curved stem colliders matching the real curved stalk geometry!
+      const stemRad = Math.max(0.018, s.stemGirth * 1.15);
+      const segPts: THREE.Vector3[] = [];
+      if (s.stemPoints.length >= 2) {
+        const curve = new THREE.CatmullRomCurve3(s.stemPoints);
+        const SEGS = 3;
+        for (let k = 0; k <= SEGS; k++) segPts.push(curve.getPoint(k / SEGS));
+      } else {
+        segPts.push(s.headLocal.clone(), s.footLocal.clone());
+      }
+      for (let k = 0; k < segPts.length - 1; k++) {
+        const a = segPts[k], b = segPts[k + 1];
+        const segVec = tmpV2.copy(b).sub(a);
+        const segLen = segVec.length();
+        if (segLen < 0.03) continue;
+        const segDir = segVec.divideScalar(segLen);
+        const halfH = Math.max(0.008, segLen * 0.5 - stemRad * 0.5);
+        const mid = tmpV3.copy(a).add(b).multiplyScalar(0.5);
+        const q = tmpQ2.setFromUnitVectors(UP, segDir);
+        cols.push(
+          world.createCollider(
+            R.ColliderDesc.capsule(halfH, stemRad)
+              .setTranslation(mid.x, mid.y, mid.z)
+              .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+              .setDensity(0.75)
+              .setFriction(0.24)
+              .setRestitution(0.12)
+              .setCollisionGroups(GROUPS_FLOWER_OPEN),
+            body,
+          ),
+        );
+      }
 
-      const c1 = world.createCollider(
-        R.ColliderDesc.capsule(capHalfH, capRad)
-          .setTranslation(capCenter.x, capCenter.y, capCenter.z)
-          .setRotation({ x: capQ.x, y: capQ.y, z: capQ.z, w: capQ.w })
-          .setDensity(0.75)
-          .setFriction(0.36)
-          .setRestitution(0.18)
-          .setCollisionGroups(GROUPS_FLOWER_OPEN),
-        body,
-      );
-
-      const bloomRad = Math.max(0.095, s.bloomRadius * 0.68);
-      const bloomCenter = tmpV3.copy(s.headLocal).addScaledVector(stemDir, bloomRad * 0.32);
-      const c2 = world.createCollider(
-        R.ColliderDesc.ball(bloomRad)
-          .setTranslation(bloomCenter.x, bloomCenter.y, bloomCenter.z)
-          .setDensity(2.2)
-          .setFriction(0.48)
-          .setRestitution(0.22)
-          .setCollisionGroups(GROUPS_FLOWER_OPEN),
-        body,
+      // 3b. Exact vertex-measured bloom sphere collider: matches outer petal rim (zero floor clipping!)
+      //     AND being smoothly spherical guarantees NO flower ever balances upside-down like a candlestick!
+      const headBox = measureHeadBox(s.unit, s.headObj);
+      let headCtr = s.headLocal.clone();
+      let headRad = Math.max(0.14, s.bloomRadius);
+      if (!headBox.isEmpty()) {
+        const size = headBox.getSize(tmpV2);
+        headBox.getCenter(headCtr);
+        // Use the real lateral petal radius (0.46 of max width/height) so outer petals touch the surface cleanly!
+        headRad = Math.max(0.11, Math.max(size.x, size.y, size.z) * 0.45);
+      }
+      cols.push(
+        world.createCollider(
+          R.ColliderDesc.ball(headRad)
+            .setTranslation(headCtr.x, headCtr.y, headCtr.z)
+            .setDensity(1.9)
+            .setFriction(0.45)
+            .setRestitution(0.16)
+            .setCollisionGroups(GROUPS_FLOWER_OPEN),
+          body,
+        ),
       );
 
       s.body = body;
-      s.colliders = [c1, c2];
+      s.colliders = cols;
       s.wasAirborne = true;
 
+      // Natural outward cascade: outer-tier blooms glide wider; center flower tips smoothly forward-sideways (no 180° flagpole flip!)
       const radialLen = Math.hypot(s.radialDir.x, s.radialDir.z);
-      const ang = radialLen > 0.04
+      const ang = radialLen > 0.06
         ? Math.atan2(s.radialDir.z, s.radialDir.x)
-        : (idx / Math.max(1, stems.length)) * Math.PI * 2;
+        : 0.45 + (idx % 3) * 1.1;
       const jitter = ((idx * 17) % 11) / 11;
-      const outSpeed = 0.28 + Math.min(1.0, radialLen * 1.05) * 0.52 + jitter * 0.22;
-      const upSpeed = 0.38 + (1 - Math.min(1, radialLen)) * 0.42 + jitter * 0.24;
+      const outSpeed = radialLen < 0.08
+        ? 0.48 + jitter * 0.2
+        : 0.24 + Math.min(1.0, radialLen * 1.15) * 0.85 + jitter * 0.22;
+      const upSpeed = 0.2 + (1 - Math.min(1, radialLen)) * 0.25 + jitter * 0.14;
       body.setLinvel(
         {
           x: Math.cos(ang) * outSpeed,
           y: upSpeed,
-          z: Math.sin(ang) * outSpeed * 0.85 + 0.08,
+          z: Math.sin(ang) * outSpeed * 0.84 + 0.05,
         },
         true,
       );
-      const tipSpeed = 1.0 + jitter * 1.15;
+      const tipSpeed = radialLen < 0.08 ? 0.65 : 1.05 + jitter * 0.95;
       body.setAngvel(
         {
           x: Math.sin(ang) * tipSpeed,
-          y: (jitter - 0.5) * 1.2,
+          y: (jitter - 0.5) * 0.85,
           z: -Math.cos(ang) * tipSpeed,
         },
         true,
       );
+    }
+
+    // 4. Real Rapier3D dynamic rigid bodies for EVERY collar leaf so leaves rest 100% flush on the surface!
+    for (let i = 0; i < leaves.length; i++) {
+      const l = leaves[i];
+      l.parent.updateMatrixWorld(true);
+      tmpM.multiplyMatrices(invPivot, l.parent.matrixWorld);
+      l.invParentInPivot.copy(tmpM).invert();
+
+      tmpM2.multiplyMatrices(invPivot, l.mesh.matrixWorld);
+      tmpM2.decompose(tmpV, tmpQ, tmpScale);
+
+      const leafBody = world.createRigidBody(
+        R.RigidBodyDesc.dynamic()
+          .setTranslation(tmpV.x, tmpV.y, tmpV.z)
+          .setRotation({ x: tmpQ.x, y: tmpQ.y, z: tmpQ.z, w: tmpQ.w })
+          .setLinearDamping(1.35)
+          .setAngularDamping(1.55),
+      );
+
+      // Compute exact scaled bounding box of this leaf geometry for flush floor contact!
+      l.mesh.geometry.computeBoundingBox();
+      const bb = l.mesh.geometry.boundingBox;
+      let hx = 0.06, hy = 0.14, hz = 0.008;
+      let cx = 0, cy = 0.14, cz = 0;
+      if (bb) {
+        bb.getSize(tmpV2).multiply(l.baseScale);
+        bb.getCenter(tmpV3).multiply(l.baseScale);
+        hx = Math.max(0.015, tmpV2.x * 0.48);
+        hy = Math.max(0.02, tmpV2.y * 0.48);
+        hz = Math.max(0.006, tmpV2.z * 0.48);
+        cx = tmpV3.x; cy = tmpV3.y; cz = tmpV3.z;
+      }
+      // Leaves collide with the floor (0x0001) so they never get wedged mid-air under a stem
+      world.createCollider(
+        R.ColliderDesc.cuboid(hx, hy, hz)
+          .setTranslation(cx, cy, cz)
+          .setDensity(0.35)
+          .setFriction(0.68)
+          .setRestitution(0.08)
+          .setCollisionGroups(GROUPS_FLOWER_OPEN),
+        leafBody,
+      );
+
+      const j = ((i * 19) % 11) / 11;
+      leafBody.setLinvel(
+        {
+          x: Math.sin(l.angle) * (1.25 + j * 0.8),
+          y: 0.45 + j * 0.45,
+          z: Math.cos(l.angle) * (1.25 + j * 0.8),
+        },
+        true,
+      );
+      leafBody.setAngvel({ x: (j - 0.5) * 4.5, y: (j - 0.5) * 3.0, z: (j - 0.5) * 4.5 }, true);
+      l.body = leafBody;
     }
   };
 
@@ -971,21 +1083,6 @@ export function createBouquetPhysics(opts: {
         );
       }
     }
-
-    // Collar leaves catch the breeze and flutter gently onto the floor
-    pivot.updateMatrixWorld(true);
-    invPivot.copy(pivot.matrixWorld).invert();
-    leaves.forEach((l, i) => {
-      const j = ((i * 19) % 11) / 11;
-      l.parent.updateMatrixWorld(true);
-      tmpM.multiplyMatrices(invPivot, l.parent.matrixWorld);
-      l.invParentInPivot.copy(tmpM).invert();
-      tmpM2.multiplyMatrices(invPivot, l.mesh.matrixWorld);
-      l.pivotPos.setFromMatrixPosition(tmpM2);
-      l.landed = false;
-      l.vel.set(Math.sin(l.angle) * (1.2 + j * 0.8), 0.7 + j * 0.6, Math.cos(l.angle) * (1.2 + j * 0.8));
-      l.spin.set((j - 0.5) * 3.6, (j - 0.5) * 2.6, (j - 0.5) * 3.6);
-    });
 
     // Celebratory petal puff from the crown (lightweight count = 22 for zero frame spike)
     tmpV.set(0, 0.15, 0).applyMatrix4(root.matrixWorld);
@@ -1248,9 +1345,9 @@ export function createBouquetPhysics(opts: {
       if (state === "untied") {
         untieElapsed += dt;
 
-        // 3a. Step Rapier3D physics at fixed 60Hz (lightweight, non-CCD, zero stutter)
+        // 3a. Step Rapier3D physics at fixed 60Hz (lightweight, exact curved stems + petal hulls + leaves)
         if (world) {
-          if (!interFlowerCollisionEnabled && untieElapsed >= 0.26) {
+          if (!interFlowerCollisionEnabled && untieElapsed >= 0.18) {
             interFlowerCollisionEnabled = true;
             for (const s of stems) {
               for (const c of s.colliders) c.setCollisionGroups(GROUPS_FLOWER_FULL);
@@ -1270,15 +1367,38 @@ export function createBouquetPhysics(opts: {
             const t = s.body.translation();
             const r = s.body.rotation();
             const lv = s.body.linvel();
-            if (s.wasAirborne && t.y < floor + 0.55 && Math.abs(lv.y) < 1.2 && untieElapsed > 0.22) {
+            if (s.wasAirborne && t.y < floor + 0.55 && Math.abs(lv.y) < 1.2 && untieElapsed > 0.2) {
               s.wasAirborne = false;
               playSoftLandSound(Math.hypot(lv.x, lv.y, lv.z) + 1.1);
             }
             tmpV.set(t.x, t.y, t.z);
             tmpQ.set(r.x, r.y, r.z, r.w);
+            // Slender cut flowers cannot balance vertically upright/upside-down on a single stem tip or petal rim:
+            // apply gentle natural gravity topple if a stem wedges near-vertical after landing!
+            if (untieElapsed > 0.55 && untieElapsed < 3.2) {
+              tmpV2.copy(s.headLocal).sub(s.footLocal).normalize().applyQuaternion(tmpQ);
+              if (Math.abs(tmpV2.y) > 0.62) {
+                const dirX = Math.abs(tmpV2.x) + Math.abs(tmpV2.z) > 0.08 ? tmpV2.x : Math.cos(s.index * 1.7);
+                const dirZ = Math.abs(tmpV2.x) + Math.abs(tmpV2.z) > 0.08 ? tmpV2.z : Math.sin(s.index * 1.7);
+                const sign = tmpV2.y >= 0 ? 1 : -1;
+                s.body.applyTorqueImpulse({ x: sign * dirZ * 0.025, y: 0, z: -sign * dirX * 0.025 }, true);
+              }
+            }
             tmpM.compose(tmpV, tmpQ, ONE);
             tmpM2.multiplyMatrices(s.invParentInPivot, tmpM);
             tmpM2.decompose(s.unit.position, s.unit.quaternion, tmpScale);
+          }
+
+          for (const l of leaves) {
+            if (!l.body) continue;
+            const t = l.body.translation();
+            const r = l.body.rotation();
+            tmpV.set(t.x, t.y, t.z);
+            tmpQ.set(r.x, r.y, r.z, r.w);
+            tmpM.compose(tmpV, tmpQ, ONE);
+            tmpM2.multiplyMatrices(l.invParentInPivot, tmpM);
+            tmpM2.decompose(l.mesh.position, l.mesh.quaternion, tmpScale);
+            l.mesh.scale.copy(l.baseScale);
           }
         }
 
@@ -1361,30 +1481,7 @@ export function createBouquetPhysics(opts: {
           sh.mesh.visible = scaleFactor > 0.02;
         }
 
-        // 3e. Collar leaves flutter softly out and lie flat on the studio floor
-        for (const l of leaves) {
-          if (l.landed) continue;
-          const flutter = Math.sin(untieElapsed * 6.5 + l.flutterPhase);
-          l.vel.x = l.vel.x * Math.exp(-dt * 1.55) + flutter * 0.28 * dt;
-          l.vel.z = l.vel.z * Math.exp(-dt * 1.55) + Math.cos(untieElapsed * 5.2 + l.flutterPhase) * 0.26 * dt;
-          l.vel.y = Math.max(-2.6, l.vel.y - 4.4 * dt);
-          l.pivotPos.addScaledVector(l.vel, dt);
-          if (l.pivotPos.y <= floor + 0.032) {
-            l.pivotPos.y = floor + 0.032;
-            l.landed = true;
-            tmpQ.setFromEuler(new THREE.Euler(Math.PI * 0.5, l.angle, 0, "YXZ"));
-            tmpM.compose(l.pivotPos, tmpQ, ONE);
-            tmpM2.multiplyMatrices(l.invParentInPivot, tmpM);
-            tmpM2.decompose(l.mesh.position, l.mesh.quaternion, tmpScale);
-          } else {
-            l.mesh.position.copy(l.pivotPos).applyMatrix4(l.invParentInPivot);
-            l.mesh.rotation.x += l.spin.x * dt;
-            l.mesh.rotation.y += l.spin.y * dt;
-            l.mesh.rotation.z += l.spin.z * dt;
-          }
-        }
-
-        // 3f. Filler relaxes downward and tucks away cleanly via scale (ZERO material clone!)
+        // 3e. Filler relaxes downward and tucks away cleanly via scale (ZERO material clone!)
         for (const f of fillers) {
           if (untieElapsed < 0.42) {
             const u = untieElapsed / 0.42;

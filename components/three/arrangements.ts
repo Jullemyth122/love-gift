@@ -1635,7 +1635,8 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       const [below, , inside] = joint.points;
       const foot = look ? look.stemSpread : 0.16; // (a cone's stems stay bunched, to come out of its tail together)
       const stemFoot = new THREE.Vector3(spread.x * foot, -2.15, spread.z * foot);
-      const stemMesh = stem(kit, [inside, below, below.clone().lerp(tie, 0.5), tie.clone().addScaledVector(spread, 0.03), stemFoot], girth * 0.85, girth * 1.1);
+      const stemCurvePts = [inside, below, below.clone().lerp(tie, 0.5), tie.clone().addScaledVector(spread, 0.03), stemFoot];
+      const stemMesh = stem(kit, stemCurvePts, girth * 0.85, girth * 1.1);
       // Group each flower head, receptacle, and stalk around its center of mass so Rapier3D physics can drop & collide
       // every single flower independently once the ribbon is untied (zero visual change while tied!).
       const com = stemFoot.clone().lerp(head.position, 0.56);
@@ -1647,8 +1648,11 @@ export function bouquet(spec: FlowerSpec, kit: Kit, backRise = 0): Arrangement {
       stemUnit.add(head, joint.receptacle, stemMesh);
       stemUnit.userData.bouquetStem = true;
       stemUnit.userData.stemIndex = i;
+      stemUnit.userData.headObj = head;
       stemUnit.userData.headLocal = head.position.clone();
       stemUnit.userData.footLocal = stemFoot.clone().sub(com);
+      stemUnit.userData.stemPoints = stemCurvePts.map(p => p.clone().sub(com));
+      stemUnit.userData.stemGirth = girth;
       stemUnit.userData.bloomRadius = Math.max(0.11, (kind === "tulip" ? 0.22 : 0.27) * headScaleVal);
       stemUnit.userData.radialDir = new THREE.Vector3(direction.x, 0, direction.z);
       group.add(stemUnit);
