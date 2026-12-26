@@ -1277,7 +1277,6 @@ export function studioWall(spec: FlowerSpec) {
  */
 export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture = false) {
   const bow = new THREE.Group();
-  bow.userData.ribbonBow = true;
   for (const side of [-1, 1]) {
     // Each loop is drawn in the picture plane with its width running into depth, its far end turned toward the viewer
     // and dipping a little, so it stays in front of the flaring paper.
@@ -1286,9 +1285,7 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
       new THREE.Vector3(side * 0.33, 0.08, 0), new THREE.Vector3(side * 0.31, -0.02, 0), new THREE.Vector3(side * 0.17, -0.035, 0),
     ], true);
     const loopMesh = new THREE.Mesh(ribbonGeometry(loop, couture ? 0.095 : 0.085, new THREE.Vector3(0, 0, 1)), satin);
-    loopMesh.rotation.set(0.15, -side * 0.4, -side * 0.18);
-    loopMesh.userData.bowLoop = side;
-    bow.add(loopMesh);
+    loopMesh.rotation.set(0.15, -side * 0.4, -side * 0.18); bow.add(loopMesh);
     if (couture) {
       // Full second tier of French couture loops fanned gently wider & lower behind the primary silk loops.
       const outerLoop = new THREE.CatmullRomCurve3([
@@ -1296,9 +1293,7 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
         new THREE.Vector3(side * 0.42, -0.01, -0.02), new THREE.Vector3(side * 0.36, -0.10, -0.015), new THREE.Vector3(side * 0.18, -0.08, -0.01),
       ], true);
       const outerMesh = new THREE.Mesh(ribbonGeometry(outerLoop, 0.102, new THREE.Vector3(0, 0, 1)), satin);
-      outerMesh.rotation.set(0.18, -side * 0.48, -side * 0.12);
-      outerMesh.userData.bowLoop = side;
-      bow.add(outerMesh);
+      outerMesh.rotation.set(0.18, -side * 0.48, -side * 0.12); bow.add(outerMesh);
     }
     const tail = new THREE.CatmullRomCurve3(long ? [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.06, -0.16, 0.045), new THREE.Vector3(side * 0.13, -0.42, 0.06),
@@ -1307,14 +1302,10 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
     ] : [
       new THREE.Vector3(0, -0.01, 0.015), new THREE.Vector3(side * 0.05, -0.14, 0.04), new THREE.Vector3(side * 0.1, -0.29, 0.035), new THREE.Vector3(side * 0.16, -0.41, 0.05),
     ]);
-    const tailMesh = new THREE.Mesh(ribbonGeometry(tail, couture ? 0.095 : 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin);
-    tailMesh.userData.bowTail = side;
-    bow.add(tailMesh);
+    bow.add(new THREE.Mesh(ribbonGeometry(tail, couture ? 0.095 : 0.085, new THREE.Vector3(1, side * 0.3, 0).normalize(), long ? 96 : 40, true), satin));
   }
   const knot = new THREE.Mesh(kit.geometry("knot", () => new THREE.SphereGeometry(0.065, 20, 14)), satin);
-  knot.scale.set(couture ? 0.98 : 0.85, couture ? 0.9 : 0.8, couture ? 0.72 : 0.6);
-  knot.userData.bowKnot = true;
-  bow.add(knot);
+  knot.scale.set(couture ? 0.98 : 0.85, couture ? 0.9 : 0.8, couture ? 0.72 : 0.6); bow.add(knot);
   bow.traverse(o => { o.castShadow = true; });
   return bow;
 }
@@ -1326,7 +1317,6 @@ export function satinBow(kit: Kit, satin: THREE.Material, long = false, couture 
  */
 function twineTie(kit: Kit, material: THREE.Material, band: { bottom: number; top: number; height: number }) {
   const tie = new THREE.Group(), CORD = 0.011;
-  tie.userData.ribbonBow = true;
   const turns = 3, wind = new THREE.CurvePath<THREE.Vector3>();
   const points: THREE.Vector3[] = [];
   for (let i = 0; i <= 96; i++) {
