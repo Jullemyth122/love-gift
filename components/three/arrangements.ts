@@ -177,15 +177,15 @@ function translucent<M extends THREE.MeshStandardMaterial>(
                  reflectedLight.directDiffuse *= mix( 1.0, 0.78, uLantern );
                  reflectedLight.indirectDiffuse += lanternRim * ( 0.08 + 0.22 * leafWarm + 0.36 * pow( rim, 1.8 ) ) * uLantern * 0.48;
                }`
-            : `reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * behind * ( 0.32 + 0.82 * facing ) * ( ${strength.toFixed(3)} + uFresnel * 0.42 );
+            : `reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * behind * ( 0.28 + 0.78 * facing ) * ( ${strength.toFixed(3)} + uFresnel * 0.42 );
                #if NUM_DIR_LIGHTS > 1
                  vec3 rimDir = directionalLights[ 1 ].direction;
                  float rimBehind = saturate( dot( -optN, rimDir ) );
-                 float rimFacing = pow( clamp( dot( -optV, rimDir ), 1e-4, 1.0 ), 2.2 );
-                 reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 1 ].color * ( rimBehind * 0.65 + 0.35 ) * ( 0.25 + 0.85 * rimFacing ) * ( ${(strength * 0.52).toFixed(3)} + uFresnel * 0.24 );
+                 float rimFacing = pow( clamp( dot( -optV, rimDir ), 1e-4, 1.0 ), 2.4 );
+                 reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 1 ].color * rimBehind * ( 0.28 + 0.82 * rimFacing ) * ( ${(strength * 0.34).toFixed(3)} + uFresnel * 0.22 );
                #endif
                vec3 irid = mix( vec3( 1.0, 0.97, 0.92 ), 0.55 + 0.45 * cos( vec3( 0.0, 2.1, 4.2 ) + rim * 4.5 ), uFresnel * 0.55 );
-               reflectedLight.indirectDiffuse += mix( diffuseColor.rgb, irid, 0.58 ) * rim * ( 0.16 + uFresnel * 0.78 );`
+               reflectedLight.indirectDiffuse += mix( diffuseColor.rgb, irid, 0.42 ) * rim * ( 0.10 + uFresnel * 0.78 );`
           }
         #else
           reflectedLight.indirectDiffuse += diffuseColor.rgb * rim * ( 0.08 + uFresnel * 0.55 );
@@ -490,43 +490,43 @@ export function createKit() {
     beak: keep(new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.55, emissive: new THREE.Color("#f7efe0"), emissiveIntensity: 0.16 })),
   };
   // Luxury frosted floristry paper hook: backlit thin-vellum translucency + crisp grazing Fresnel rim edge catch!
-  const vellum = <M extends THREE.MeshPhysicalMaterial>(mat: M, rimStrength = 0.26, sssStrength = 0.38): M => {
+  const vellum = <M extends THREE.MeshPhysicalMaterial>(mat: M, rimStrength = 0.14, sssStrength = 0.18): M => {
     mat.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
         {
           vec3 pN = normalize( geometryNormal );
           vec3 pV = normalize( geometryViewDir );
           float ndv = abs( dot( pN, pV ) );
-          float pRim = pow( clamp( 1.0 - ndv, 1e-4, 1.0 ), 2.6 );
+          float pRim = pow( clamp( 1.0 - ndv, 1e-4, 1.0 ), 2.9 );
           #if NUM_DIR_LIGHTS > 0
             vec3 kDir = directionalLights[ 0 ].direction;
             float kBack = saturate( dot( -pN, kDir ) );
-            float kView = pow( clamp( dot( -pV, kDir ), 1e-4, 1.0 ), 2.4 );
-            reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * ( kBack * 0.65 + 0.25 ) * ( 0.35 + 0.65 * kView ) * ${sssStrength.toFixed(3)};
+            float kView = pow( clamp( dot( -pV, kDir ), 1e-4, 1.0 ), 2.6 );
+            reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[ 0 ].color * kBack * ( 0.35 + 0.75 * kView ) * ${sssStrength.toFixed(3)};
           #endif
           #if NUM_DIR_LIGHTS > 1
             vec3 rDir = directionalLights[ 1 ].direction;
             float rBack = saturate( dot( -pN, rDir ) );
-            float rView = pow( clamp( dot( -pV, rDir ), 1e-4, 1.0 ), 2.0 );
-            reflectedLight.directDiffuse += mix( diffuseColor.rgb, vec3( 1.0 ), 0.28 ) * directionalLights[ 1 ].color * ( rBack * 0.55 + 0.45 ) * ( 0.3 + 0.7 * rView ) * ${(sssStrength * 0.62).toFixed(3)};
+            float rView = pow( clamp( dot( -pV, rDir ), 1e-4, 1.0 ), 2.4 );
+            reflectedLight.directDiffuse += mix( diffuseColor.rgb, vec3( 1.0 ), 0.18 ) * directionalLights[ 1 ].color * rBack * ( 0.32 + 0.78 * rView ) * ${(sssStrength * 0.65).toFixed(3)};
           #endif
-          reflectedLight.indirectDiffuse += mix( diffuseColor.rgb, vec3( 1.0 ), 0.55 ) * pRim * ${rimStrength.toFixed(3)};
+          reflectedLight.indirectDiffuse += mix( diffuseColor.rgb, vec3( 1.0 ), 0.45 ) * pRim * ${rimStrength.toFixed(3)};
         }`);
     };
-    mat.customProgramCacheKey = () => `vellum-paper-v1:${rimStrength}:${sssStrength}`;
+    mat.customProgramCacheKey = () => `vellum-paper-v2:${rimStrength}:${sssStrength}`;
     return mat;
   };
   const satin = keep(new THREE.MeshPhysicalMaterial({
-    color: "#1d3765", roughness: 0.26, anisotropy: 0.58, anisotropyRotation: 0,
+    color: "#1a3362", roughness: 0.24, anisotropy: 0.62, anisotropyRotation: 0,
     bumpMap: textures.paper, bumpScale: 0.14,
-    sheen: 1, sheenColor: new THREE.Color("#b4ccff"), sheenRoughness: 0.22,
-    clearcoat: 0.45, clearcoatRoughness: 0.22, side: THREE.DoubleSide,
+    sheen: 0.88, sheenColor: new THREE.Color("#7ca2e6"), sheenRoughness: 0.22,
+    clearcoat: 0.48, clearcoatRoughness: 0.20, side: THREE.DoubleSide,
   }));
   const paper = (color: string, opacity: number) => keep(vellum(new THREE.MeshPhysicalMaterial({
-    color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: 0.42,
-    roughness: 0.74, sheen: 0.65, sheenRoughness: 0.42, sheenColor: new THREE.Color("#ffffff"),
+    color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: 0.56,
+    roughness: 0.80, sheen: 0.46, sheenRoughness: 0.46, sheenColor: new THREE.Color("#ffffff"),
     side: THREE.DoubleSide, transparent: opacity < 1, opacity,
-  }), 0.26, 0.38));
+  }), 0.14, 0.18));
 
   return {
     owns: (material: THREE.Material) => owned.has(material),
@@ -535,10 +535,10 @@ export function createKit() {
     paperOf(color: string) {
       const dark = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
       return vellum(new THREE.MeshPhysicalMaterial({
-        color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: dark ? 0.34 : 0.44,
-        roughness: dark ? 0.78 : 0.74, sheen: dark ? 0.35 : 0.65, sheenRoughness: 0.42,
+        color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: dark ? 0.44 : 0.58,
+        roughness: dark ? 0.84 : 0.80, sheen: dark ? 0.28 : 0.46, sheenRoughness: 0.46,
         sheenColor: new THREE.Color("#ffffff"), side: THREE.DoubleSide,
-      }), dark ? 0.16 : 0.26, dark ? 0.18 : 0.38);
+      }), dark ? 0.10 : 0.14, dark ? 0.12 : 0.18);
     },
     /**
      * Printed wrapping paper (gingham, plaid, polka dots, stripes), made for one bouquet (freed with it, print and all).
@@ -548,9 +548,9 @@ export function createKit() {
       const map = printTexture(print, ink, ground, accent);
       map.repeat.set(tile[0], tile[1]);
       return vellum(new THREE.MeshPhysicalMaterial({
-        color: "#ffffff", map, bumpMap: textures.crinkle, bumpScale: 0.38,
-        roughness: 0.74, sheen: 0.58, sheenRoughness: 0.42, sheenColor: new THREE.Color("#ffffff"), side: THREE.DoubleSide,
-      }), 0.22, 0.32);
+        color: "#ffffff", map, bumpMap: textures.crinkle, bumpScale: 0.52,
+        roughness: 0.80, sheen: 0.42, sheenRoughness: 0.46, sheenColor: new THREE.Color("#ffffff"), side: THREE.DoubleSide,
+      }), 0.13, 0.16);
     },
     /**
      * A see-through florist's film in a color (white for none). frosted: milky, matte, the stems a soft shadow through it.
@@ -560,10 +560,10 @@ export function createKit() {
     filmOf(kind: "frosted" | "clear", color: string) {
       return kind === "frosted"
         ? vellum(new THREE.MeshPhysicalMaterial({
-          color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: 0.46,
-          roughness: 0.70, sheen: 0.78, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.42,
-          transparent: true, opacity: 0.68, side: THREE.DoubleSide, emissive: new THREE.Color(color), emissiveIntensity: 0.08,
-        }), 0.34, 0.48)
+          color, map: textures.paper, bumpMap: textures.crinkle, bumpScale: 0.56,
+          roughness: 0.74, sheen: 0.62, sheenColor: new THREE.Color("#ffffff"), sheenRoughness: 0.44,
+          transparent: true, opacity: 0.68, side: THREE.DoubleSide, emissive: new THREE.Color(color), emissiveIntensity: 0.05,
+        }), 0.22, 0.26)
         : new THREE.MeshPhysicalMaterial({
           color, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, bumpMap: textures.crinkle, bumpScale: 2.2,
           transparent: true, opacity: 0.26, depthWrite: false, envMapIntensity: 2.4, side: THREE.DoubleSide, iridescence: 0.28, iridescenceIOR: 1.3,
@@ -578,12 +578,12 @@ export function createKit() {
     /** A satin ribbon in any color, made for one bouquet; gold, silver and the like shine like metal. */
     satinOf(color: string, metallic: boolean) {
       return new THREE.MeshPhysicalMaterial({
-        color, roughness: metallic ? 0.22 : 0.26, metalness: metallic ? 0.78 : 0,
-        anisotropy: metallic ? 0.45 : 0.58, anisotropyRotation: 0,
+        color, roughness: metallic ? 0.20 : 0.24, metalness: metallic ? 0.78 : 0,
+        anisotropy: metallic ? 0.45 : 0.62, anisotropyRotation: 0,
         bumpMap: textures.paper, bumpScale: metallic ? 0.08 : 0.14,
-        sheen: metallic ? 0.35 : 0.92,
-        sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.40), sheenRoughness: 0.24,
-        clearcoat: 0.42, clearcoatRoughness: 0.22, side: THREE.DoubleSide,
+        sheen: metallic ? 0.35 : 0.86,
+        sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.24), sheenRoughness: 0.22,
+        clearcoat: 0.46, clearcoatRoughness: 0.20, side: THREE.DoubleSide,
       });
     },
     stem: stemSkin,
@@ -631,12 +631,12 @@ export function createKit() {
         const body = new THREE.Color(tone.body), pale = body.r * 0.3 + body.g * 0.59 + body.b * 0.11 > 0.85;
         // Thin petals let key + rim backlight pass through with subtle micro-vein bump, velvet sheen & a whisper of dewy clearcoat!
         const material = translucent(new THREE.MeshPhysicalMaterial({
-          color: "#ffffff", map, bumpMap: textures.relief, bumpScale: 0.88, vertexColors: true,
-          roughness: 0.54, sheen: 1, sheenRoughness: 0.38, sheenColor: new THREE.Color(tone.sheen),
-          clearcoat: 0.16, clearcoatRoughness: 0.36, side: THREE.DoubleSide,
-          // A faint glow of the petal's own color: the soft, lit-from-within look of real petals.
-          emissive: pale ? new THREE.Color("#fff4e0") : body.clone().lerp(new THREE.Color("#ffffff"), 0.22), emissiveIntensity: pale ? 0.24 : 0.06,
-        }), 0.64, "petal", optics);
+          color: "#ffffff", map, bumpMap: textures.relief, bumpScale: 0.95, vertexColors: true,
+          roughness: 0.52, sheen: 0.85, sheenRoughness: 0.36, sheenColor: new THREE.Color(tone.sheen),
+          clearcoat: 0.18, clearcoatRoughness: 0.34, side: THREE.DoubleSide,
+          // A faint glow of the petal's own color: the soft, lit-from-within look of real petals without washing out deep shadow folds.
+          emissive: pale ? new THREE.Color("#fff4e0") : body.clone().lerp(new THREE.Color("#ffffff"), 0.12), emissiveIntensity: pale ? 0.14 : 0.025,
+        }), 0.46, "petal", optics);
         material.userData.petal = true;
         petals.set(key, keep(material));
       }

@@ -326,6 +326,9 @@ const GradeShader = {
         col = mix(col, w, wash);
       }
       col = mix(col, col * col * (3.0 - 2.0 * col), curve);
+      // AgX Punchy vibrance: restores lush editorial petal & ribbon color richness while keeping AgX's silky highlight roll-off!
+      float gradeLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(gradeLuma), col, mix(1.22, 1.0, paper));
       col += lift * (1.0 - smoothstep(0.0, 0.45, dot(col, vec3(0.333)))) * 0.35 * (1.0 - paper);
       // Split toning: the bright parts lean toward the light's own color (gold at sunset, silver under the moon).
       col *= mix(vec3(1.0), highlight, smoothstep(0.45, 1.0, dot(col, vec3(0.333))) * 0.12 * (1.0 - paper));
@@ -574,10 +577,10 @@ const DepthAOShader = {
         vec2 off = vec2(cos(a), sin(a)) * texel * r;
         float ds = linDepth(clamp(vUv + off, vec2(0.001), vec2(0.999)));
         float diff = d0 - ds;
-        float rangeCheck = smoothstep(0.46, 0.03, abs(diff));
-        occ += smoothstep(0.008, 0.13, diff) * rangeCheck;
+        float rangeCheck = smoothstep(0.46, 0.025, abs(diff));
+        occ += smoothstep(0.006, 0.11, diff) * rangeCheck;
       }
-      float ao = 1.0 - clamp((occ / 12.0) * intensity, 0.0, 0.54);
+      float ao = 1.0 - clamp((occ / 12.0) * intensity, 0.0, 0.64);
       gl_FragColor = vec4(c.rgb * ao, c.a);
     }`,
 };
@@ -596,7 +599,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   if (options.ao) {
     ao = new ShaderPass(DepthAOShader);
     ao.uniforms.tDepth.value = scenePass.depthTexture;
-    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.58 : 0.44;
+    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.72 : 0.54;
     composer.addPass(ao);
   }
   // The lens (depth of field and volumetric sun rays), reading `scenePass.depthTexture`; lite skips heavy bokeh blur.
@@ -774,7 +777,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       // Toon fades into its paper at the edges instead of darkening.
       // (Clean mesh toon, in the toon room, has no paper at all.)
       const clean = look.ink?.clean ? toon : 0;
-      grade.uniforms.vignette.value = (look.night ? 0.42 : 0.3) * (1 - toon * 0.85 + clean * 0.45);
+      grade.uniforms.vignette.value = (look.night ? 0.42 : 0.34) * (1 - toon * 0.85 + clean * 0.45);
       grade.uniforms.paper.value = Math.max(toon - clean, wash * 0.85);
       grade.uniforms.paperLift.value = look.night ? 0.15 : 1;
       if (look.ink) grade.uniforms.paperTint.value.copy(look.ink.paper).convertLinearToSRGB();
@@ -785,7 +788,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       grade.uniforms.paperWarm.value.set(...(drawn ? [0.99, 1.0, 1.005] as const : [1.02, 1.0, 0.97] as const));
       // Toon is clean paint: no grain; photoreal uses subtle triangular anti-banding dither on smooth pastel skies (zero flicker).
       grade.uniforms.grain.value = 0.009 * (1 - toon) * (look.paint ? 0.3 : 1);
-      grade.uniforms.curve.value = 0.24 - toon * 0.06;
+      grade.uniforms.curve.value = 0.28 - toon * 0.06;
       ink.enabled = toon > 0;
       if (look.ink && toon > 0) {
         ink.uniforms.strength.value = toon;

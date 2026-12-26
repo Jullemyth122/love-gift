@@ -112,15 +112,15 @@ type Atmosphere = {
   exposure: number; env: number; air: Air; airColor: string; speed: number;
 };
 const atmospheres: Record<Mood, Atmosphere> = {
-  tender: { key: "#fff6ee", keyI: 2.55, rim: "#a6c6ff", rimI: 3.1, sky: "#f2f6ff", ground: "#b9c7dc", kicker: "#ffe0ea", exposure: 1.08, env: 0.68, air: "dust", airColor: "#789bd7", speed: 1 },
-  apology: { key: "#fff0e4", keyI: 2.1, rim: "#c4ceff", rimI: 2.2, sky: "#f4f1f6", ground: "#c9c6d6", kicker: "#ffd4c2", exposure: 1.04, env: 0.62, air: "dust", airColor: "#a9afd0", speed: 0.65 },
-  longing: { key: "#ffe4d4", keyI: 2.3, rim: "#b4c4ff", rimI: 2.9, sky: "#e3e4ff", ground: "#a7a3c8", kicker: "#ffc7a6", exposure: 1.06, env: 0.62, air: "motes", airColor: "#ffcf8f", speed: 0.8 },
+  tender: { key: "#fff6ee", keyI: 2.65, rim: "#a6c6ff", rimI: 2.55, sky: "#f2f6ff", ground: "#b9c7dc", kicker: "#ffe0ea", exposure: 0.94, env: 0.44, air: "dust", airColor: "#789bd7", speed: 1 },
+  apology: { key: "#fff0e4", keyI: 2.15, rim: "#c4ceff", rimI: 2.0, sky: "#f4f1f6", ground: "#c9c6d6", kicker: "#ffd4c2", exposure: 0.93, env: 0.44, air: "dust", airColor: "#a9afd0", speed: 0.65 },
+  longing: { key: "#ffe4d4", keyI: 2.35, rim: "#b4c4ff", rimI: 2.5, sky: "#e3e4ff", ground: "#a7a3c8", kicker: "#ffc7a6", exposure: 0.94, env: 0.44, air: "motes", airColor: "#ffcf8f", speed: 0.8 },
   // Rose-gold motes, not hearts: the big tumbling hearts only come when the prompt asks for them ("floating hearts"), so
   // an "I love you" occasion never puts hearts in a scene whose words don't have any.
-  passion: { key: "#ffe7e2", keyI: 2.75, rim: "#ffa2b8", rimI: 3.2, sky: "#fff0f3", ground: "#d9b3c2", kicker: "#ff9db2", exposure: 1.08, env: 0.68, air: "motes", airColor: "#f39ab0", speed: 1 },
-  joy: { key: "#fff8e8", keyI: 2.9, rim: "#afd8ff", rimI: 3.0, sky: "#fffaf0", ground: "#d6dcef", kicker: "#ffe6a6", exposure: 1.10, env: 0.72, air: "confetti", airColor: "#ffffff", speed: 1.4 },
-  gratitude: { key: "#ffe4ba", keyI: 2.75, rim: "#ffd898", rimI: 2.6, sky: "#fff6e6", ground: "#d8c7a8", kicker: "#ffd79e", exposure: 1.08, env: 0.68, air: "motes", airColor: "#e2ae48", speed: 0.9 },
-  serene: { key: "#eef7ff", keyI: 2.2, rim: "#aee8e8", rimI: 2.7, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 1.06, env: 0.70, air: "mist", airColor: "#ffffff", speed: 0.6 },
+  passion: { key: "#ffe7e2", keyI: 2.8, rim: "#ffa2b8", rimI: 2.75, sky: "#fff0f3", ground: "#d9b3c2", kicker: "#ff9db2", exposure: 0.95, env: 0.46, air: "motes", airColor: "#f39ab0", speed: 1 },
+  joy: { key: "#fff8e8", keyI: 2.9, rim: "#afd8ff", rimI: 2.6, sky: "#fffaf0", ground: "#d6dcef", kicker: "#ffe6a6", exposure: 0.96, env: 0.48, air: "confetti", airColor: "#ffffff", speed: 1.4 },
+  gratitude: { key: "#ffe4ba", keyI: 2.75, rim: "#ffd898", rimI: 2.4, sky: "#fff6e6", ground: "#d8c7a8", kicker: "#ffd79e", exposure: 0.95, env: 0.46, air: "motes", airColor: "#e2ae48", speed: 0.9 },
+  serene: { key: "#eef7ff", keyI: 2.25, rim: "#aee8e8", rimI: 2.4, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 0.94, env: 0.48, air: "mist", airColor: "#ffffff", speed: 0.6 },
 };
 // The time of day and the weather repaint the light on top of the feeling.
 const skies: Record<Exclude<Sky, "day">, Partial<Atmosphere>> = {
@@ -582,13 +582,13 @@ export function createGiftWorld(host: HTMLElement, options: {
   // Staging: grounded studio soft contact shadow (multi-layered feathered ambient occlusion directly beneath floating bouquets — ZERO harsh white cutout disc!).
   const pedestal = new THREE.Group();
   scene.add(pedestal);
-  const shadowDisc = softDisc("rgba(18,34,68,0.42)", "rgba(18,34,68,0)");
-  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const contactOuterMat = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const shadowDisc = softDisc("rgba(16,32,68,0.58)", "rgba(16,32,68,0)");
+  const contactMaterial = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, opacity: 0.86, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const contactOuterMat = new THREE.MeshBasicMaterial({ map: shadowDisc, transparent: true, opacity: 0.50, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const contact = new THREE.Group();
-  const contactCore = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.25), contactMaterial);
+  const contactCore = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.10), contactMaterial);
   contactCore.rotation.x = -Math.PI / 2; contactCore.position.y = floor + 0.009;
-  const contactHalo = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 2.55), contactOuterMat);
+  const contactHalo = new THREE.Mesh(new THREE.PlaneGeometry(3.35, 2.45), contactOuterMat);
   contactHalo.rotation.x = -Math.PI / 2; contactHalo.position.y = floor + 0.006;
   contact.add(contactHalo, contactCore);
   scene.add(contact);
