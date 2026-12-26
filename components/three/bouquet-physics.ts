@@ -1,11 +1,12 @@
-// Real Rapier3D physics + airy flying wrapping paper + pull-to-untie ribbon bow for all wrapped bouquets.
-// Zero visual alterations while tied — the moment the user pulls or taps the ribbon bow:
-//   1. The satin bow & waist band untie and flutter away on a gentle breeze.
-//   2. Every tissue & outer wrapping paper sheet unfurls, catches the breeze, and flies away smoothly.
-//   3. Every individual flower (bloom + stem) drops under real Rapier3D rigid-body physics, colliding with
-//      neighboring flowers and the studio floor to scatter into an adorable natural pile.
-//   4. Tapping any fallen flower hops & tumbles it with real Rapier3D impulses and a puff of petals.
-//   5. Clicking "Re-tie bouquet" magnetically swoops every flower, wrapper sheet, and the bow back together!
+// Real Rapier3D physics + tactile pull-to-untie satin ribbon + flying wrapping paper for all wrapped bouquets.
+// Performance-first architecture (ZERO material clones, ZERO transparent shader recompiles on untie!):
+//   1. The bow knot stays anchored on the bouquet waist while a pre-allocated live 3D silk ribbon strip
+//      stretches directly from the knot to your exact 3D mouse cursor.
+//   2. Pulling outward visibly shrinks the grabbed loop through the knot into the lengthening silk tail.
+//      Releasing halfway recoils elastically back into a tied bow; pulling all the way (or tapping) unties it!
+//   3. Once untied, the silk ribbon whips free, the wrapping paper catches an upward breeze and flies away,
+//      and every flower drops onto the studio floor under fast Rapier3D rigid-body physics.
+//   4. Tapping any fallen flower hops it with real Rapier3D impulses; "Re-tie bouquet" glides everything back.
 import * as THREE from "three";
 import type * as RapierNS from "@dimforge/rapier3d-compat";
 
@@ -13,27 +14,27 @@ export type BouquetPhysicsState = "tied" | "pulling" | "untied" | "retying";
 
 export type BouquetPhysicsController = {
   readonly state: BouquetPhysicsState;
-  /** True while the user is actively dragging the ribbon bow (pauses camera orbit). */
+  /** True while the user is actively pulling the ribbon (pauses camera orbit). */
   readonly grabbing: boolean;
   /** 0 when tied (floating bob active), smoothly transitions to 1 when untied (grounded on floor). */
   readonly groundedBlend: number;
   /** Checks whether client pointer coordinates are over the ribbon bow (tied) or a fallen flower (untied). */
   hover(clientX: number, clientY: number): "grab" | "pointer" | null;
-  /** Attempts to start a bow-pull interaction. Returns true if the event was claimed by the ribbon bow. */
+  /** Attempts to grab a ribbon tail/loop. Returns true if the event was claimed by the ribbon. */
   pointerDown(clientX: number, clientY: number): boolean;
-  /** Updates bow-pull tension while dragging. Returns true if actively grabbing the bow. */
+  /** Pulls the live 3D silk ribbon straight to the pointer position. Returns true while grabbing. */
   pointerMove(clientX: number, clientY: number): boolean;
-  /** Finishes a bow-pull or bow-tap. Returns true if the bow handled the pointer release. */
+  /** Releases the ribbon: recoils if pulled partway, or unties if tapped / pulled past threshold. */
   pointerUp(clientX: number, clientY: number, cancelled?: boolean): boolean;
-  /** Handles a quick tap on a fallen flower while untied (hops & collides with neighbors). */
+  /** Hops a fallen flower on the studio floor with a playful Rapier3D impulse. */
   tapFallen(clientX: number, clientY: number): boolean;
-  /** Programmatically triggers untie (e.g. keyboard or tests). */
+  /** Triggers the smooth pull-through untie animation programmatically. */
   untie(): void;
   /** Smoothly flies all fallen flowers, wrapping sheets, and the ribbon bow back into a tied bouquet. */
   retie(): void;
-  /** Advances Rapier3D physics, flying wrappers, untying ribbon, and re-tie spring animations. */
+  /** Advances ribbon untie kinematics, Rapier3D physics, flying wrappers, and re-tie animation. */
   update(dt: number, elapsed: number): void;
-  /** Frees Rapier3D WASM memory and restores original materials cleanly. */
+  /** Frees Rapier3D WASM memory and pre-allocated live ribbon geometry cleanly. */
   dispose(): void;
 };
 
@@ -55,7 +56,7 @@ export function preloadRapier(): Promise<typeof RapierNS> | null {
   return rapierPromise;
 }
 
-/* ---------- Cute Procedural Web Audio Foley (Zero External Assets) ---------- */
+/* ---------- Lightweight Procedural Web Audio Foley ---------- */
 let sharedAudioCtx: AudioContext | null = null;
 
 function getAudio(): AudioContext | null {
@@ -78,14 +79,14 @@ function playTugSound(tension: number) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = "triangle";
-  osc.frequency.setValueAtTime(340 + tension * 220, now);
-  osc.frequency.exponentialRampToValueAtTime(520 + tension * 260, now + 0.045);
-  gain.gain.setValueAtTime(0.001, now);
-  gain.gain.linearRampToValueAtTime(0.035, now + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+  osc.frequency.setValueAtTime(320 + tension * 220, now);
+  osc.frequency.exponentialRampToValueAtTime(490 + tension * 240, now + 0.04);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.028, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
   osc.connect(gain).connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.06);
+  osc.stop(now + 0.055);
 }
 
 function playUntieSound() {
@@ -93,45 +94,45 @@ function playUntieSound() {
   if (!ctx) return;
   const now = ctx.currentTime;
 
-  // 1. Airy silk + paper rustle whoosh (bandpass-filtered noise)
-  const dur = 0.58;
+  // Airy silk-slip + paper rustle whoosh
+  const dur = 0.48;
   const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
   const data = buf.getChannelData(0);
   let last = 0;
   for (let i = 0; i < data.length; i++) {
     const white = Math.random() * 2 - 1;
     last = (last + 0.08 * white) / 1.08;
-    data[i] = last * 2.4;
+    data[i] = last * 2.2;
   }
   const noise = ctx.createBufferSource();
   noise.buffer = buf;
   const filter = ctx.createBiquadFilter();
   filter.type = "bandpass";
-  filter.frequency.setValueAtTime(700, now);
-  filter.frequency.exponentialRampToValueAtTime(2200, now + 0.22);
-  filter.frequency.exponentialRampToValueAtTime(950, now + dur);
+  filter.frequency.setValueAtTime(750, now);
+  filter.frequency.exponentialRampToValueAtTime(2100, now + 0.18);
+  filter.frequency.exponentialRampToValueAtTime(900, now + dur);
   filter.Q.value = 1.4;
   const nGain = ctx.createGain();
-  nGain.gain.setValueAtTime(0.001, now);
-  nGain.gain.linearRampToValueAtTime(0.09, now + 0.07);
+  nGain.gain.setValueAtTime(0.0001, now);
+  nGain.gain.linearRampToValueAtTime(0.075, now + 0.06);
   nGain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
   noise.connect(filter).connect(nGain).connect(ctx.destination);
   noise.start(now);
 
-  // 2. Soft pastel music-box sparkle arpeggio (C6 - E6 - G6 - B6 - D7)
-  const notes = [1046.5, 1318.5, 1568.0, 1975.5, 2349.3];
+  // Soft pastel chime sparkle
+  const notes = [1046.5, 1318.5, 1568.0, 1975.5];
   notes.forEach((freq, idx) => {
-    const t0 = now + idx * 0.048;
+    const t0 = now + idx * 0.045;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = "sine";
     osc.frequency.setValueAtTime(freq, t0);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.032 - idx * 0.003, t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+    g.gain.linearRampToValueAtTime(0.028 - idx * 0.003, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
     osc.connect(g).connect(ctx.destination);
     osc.start(t0);
-    osc.stop(t0 + 0.38);
+    osc.stop(t0 + 0.34);
   });
 }
 
@@ -140,21 +141,21 @@ function playSoftLandSound(speed: number) {
   const ctx = getAudio();
   if (!ctx) return;
   const nowMs = performance.now();
-  if (nowMs - lastThudAt < 55) return;
+  if (nowMs - lastThudAt < 65) return;
   lastThudAt = nowMs;
   const now = ctx.currentTime;
-  const vol = Math.min(0.045, Math.max(0.008, speed * 0.009));
+  const vol = Math.min(0.038, Math.max(0.007, speed * 0.008));
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
   osc.type = "sine";
-  osc.frequency.setValueAtTime(165 + Math.random() * 65, now);
-  osc.frequency.exponentialRampToValueAtTime(68, now + 0.075);
+  osc.frequency.setValueAtTime(160 + Math.random() * 60, now);
+  osc.frequency.exponentialRampToValueAtTime(68, now + 0.07);
   g.gain.setValueAtTime(0.0001, now);
   g.gain.linearRampToValueAtTime(vol, now + 0.006);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
   osc.connect(g).connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.09);
+  osc.stop(now + 0.085);
 }
 
 const HOP_SCALE = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
@@ -170,11 +171,11 @@ function playHopSound() {
   osc.frequency.setValueAtTime(freq * 0.92, now);
   osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.09);
   g.gain.setValueAtTime(0.0001, now);
-  g.gain.linearRampToValueAtTime(0.042, now + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+  g.gain.linearRampToValueAtTime(0.038, now + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
   osc.connect(g).connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.26);
+  osc.stop(now + 0.24);
 }
 
 function playRetieSound() {
@@ -183,21 +184,21 @@ function playRetieSound() {
   const now = ctx.currentTime;
   const notes = [659.25, 783.99, 1046.5, 1318.5];
   notes.forEach((freq, idx) => {
-    const t0 = now + idx * 0.065;
+    const t0 = now + idx * 0.06;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = "sine";
     osc.frequency.setValueAtTime(freq, t0);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.028, t0 + 0.018);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
+    g.gain.linearRampToValueAtTime(0.025, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
     osc.connect(g).connect(ctx.destination);
     osc.start(t0);
-    osc.stop(t0 + 0.36);
+    osc.stop(t0 + 0.32);
   });
 }
 
-/* ---------- Math & Easing Helpers ---------- */
+/* ---------- Math & Easing ---------- */
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 
@@ -206,11 +207,130 @@ function easeOutCubic(t: number) {
   return 1 - (1 - u) * (1 - u) * (1 - u);
 }
 
+function easeInOutCubic(t: number) {
+  const u = Math.max(0, Math.min(1, t));
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+}
+
 function easeOutBack(t: number) {
   const u = Math.max(0, Math.min(1, t));
   const c1 = 1.45;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+}
+
+/* ---------- Pre-allocated Live 3D Silk Ribbon Strip (ZERO per-frame allocation, ZERO shader compile!) ---------- */
+const RIBBON_SEGS = 24;
+
+function createLiveRibbonMesh(material: THREE.Material, width: number) {
+  const vertCount = (RIBBON_SEGS + 1) * 2;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= RIBBON_SEGS; i++) {
+    const v = i / RIBBON_SEGS;
+    uvs[i * 4 + 0] = 0; uvs[i * 4 + 1] = v;
+    uvs[i * 4 + 2] = 1; uvs[i * 4 + 3] = v;
+    normals[i * 6 + 2] = 1;
+    normals[i * 6 + 5] = 1;
+    if (i < RIBBON_SEGS) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  const p3 = new THREE.Vector3();
+  const cur = new THREE.Vector3();
+  const prev = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const sideVec = new THREE.Vector3();
+  const normVec = new THREE.Vector3();
+  const fwd = new THREE.Vector3(0, 0, 1);
+
+  /** Updates the 3D silk ribbon strip in-place from `start` to `end` (zero allocations!). */
+  const setCurve = (
+    start: THREE.Vector3,
+    ctrl1: THREE.Vector3,
+    ctrl2: THREE.Vector3,
+    end: THREE.Vector3,
+    waveAmp = 0,
+    wavePhase = 0,
+  ) => {
+    p0.copy(start); p1.copy(ctrl1); p2.copy(ctrl2); p3.copy(end);
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    const normAttr = geo.attributes.normal as THREE.BufferAttribute;
+
+    for (let i = 0; i <= RIBBON_SEGS; i++) {
+      const t = i / RIBBON_SEGS;
+      const omt = 1 - t;
+      const omt2 = omt * omt;
+      const t2 = t * t;
+      // Cubic Bezier evaluation
+      cur.set(
+        omt2 * omt * p0.x + 3 * omt2 * t * p1.x + 3 * omt * t2 * p2.x + t2 * t * p3.x,
+        omt2 * omt * p0.y + 3 * omt2 * t * p1.y + 3 * omt * t2 * p2.y + t2 * t * p3.y,
+        omt2 * omt * p0.z + 3 * omt2 * t * p1.z + 3 * omt * t2 * p2.z + t2 * t * p3.z,
+      );
+      if (waveAmp > 0.0001) {
+        const env = Math.sin(t * Math.PI);
+        const w = Math.sin(t * 9.0 - wavePhase) * waveAmp * env;
+        cur.y += w * 0.8;
+        cur.z += Math.cos(t * 7.0 - wavePhase) * waveAmp * env * 0.55;
+      }
+
+      // Cubic Bezier derivative for smooth ribbon tangent
+      tangent.set(
+        3 * omt2 * (p1.x - p0.x) + 6 * omt * t * (p2.x - p1.x) + 3 * t2 * (p3.x - p2.x),
+        3 * omt2 * (p1.y - p0.y) + 6 * omt * t * (p2.y - p1.y) + 3 * t2 * (p3.y - p2.y),
+        3 * omt2 * (p1.z - p0.z) + 6 * omt * t * (p2.z - p1.z) + 3 * t2 * (p3.z - p2.z),
+      );
+      if (tangent.lengthSq() < 1e-6) {
+        tangent.copy(cur).sub(prev);
+        if (tangent.lengthSq() < 1e-6) tangent.set(1, -0.5, 0);
+      }
+      tangent.normalize();
+      prev.copy(cur);
+
+      // Compute ribbon width vector perpendicular to tangent and facing forward (+z) with subtle graceful silk twist
+      const twist = Math.sin(t * Math.PI * 1.15) * 0.35;
+      fwd.set(Math.sin(twist) * 0.35, Math.sin(twist) * 0.25, Math.cos(twist)).normalize();
+      sideVec.crossVectors(tangent, fwd);
+      if (sideVec.lengthSq() < 1e-4) sideVec.set(0, 1, 0);
+      sideVec.normalize();
+      normVec.crossVectors(sideVec, tangent).normalize();
+
+      // Pinch slightly right at the knot (t ~ 0) and flare cleanly into full satin ribbon width
+      const pinch = 0.42 + 0.58 * Math.min(1, t * 4.5);
+      // Swallowtail notch feel at tip (t -> 1 tapers gracefully)
+      const tip = t > 0.92 ? 1 - (t - 0.92) * 2.2 : 1;
+      const halfW = width * 0.5 * pinch * Math.max(0.35, tip);
+
+      const idx0 = i * 2;
+      posAttr.setXYZ(idx0, cur.x - sideVec.x * halfW, cur.y - sideVec.y * halfW, cur.z - sideVec.z * halfW);
+      posAttr.setXYZ(idx0 + 1, cur.x + sideVec.x * halfW, cur.y + sideVec.y * halfW, cur.z + sideVec.z * halfW);
+      normAttr.setXYZ(idx0, normVec.x, normVec.y, normVec.z);
+      normAttr.setXYZ(idx0 + 1, normVec.x, normVec.y, normVec.z);
+    }
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+  };
+
+  return { mesh, geo, setCurve };
 }
 
 type StemRec = {
@@ -233,15 +353,12 @@ type StemRec = {
 
 type SheetRec = {
   mesh: THREE.Mesh;
-  origMat: THREE.Material | THREE.Material[];
-  clonedMats: THREE.Material[];
   basePos: THREE.Vector3;
   baseQuat: THREE.Quaternion;
   baseScale: THREE.Vector3;
   fromPos: THREE.Vector3;
   fromQuat: THREE.Quaternion;
   fromScale: THREE.Vector3;
-  fromOpacity: number;
   centroid: THREE.Vector3;
   angle: number;
   inner: boolean;
@@ -278,7 +395,6 @@ type FillerRec = {
   baseScale: THREE.Vector3;
   fromPos: THREE.Vector3;
   fromScale: THREE.Vector3;
-  meshes: { mesh: THREE.Mesh; origMat: THREE.Material | THREE.Material[]; clones: THREE.Material[] }[];
 };
 
 type BowPartRec = {
@@ -288,12 +404,6 @@ type BowPartRec = {
   baseScale: THREE.Vector3;
   kind: "loop" | "tail" | "knot";
   side: number;
-};
-
-type ClonedEntry = {
-  mesh: THREE.Mesh;
-  origMat: THREE.Material | THREE.Material[];
-  clones: THREE.Material[];
 };
 
 export function createBouquetPhysics(opts: {
@@ -307,7 +417,6 @@ export function createBouquetPhysics(opts: {
 }): BouquetPhysicsController | null {
   const { root, pivot, camera, canvas, floor, onBurst, onStateChange } = opts;
 
-  // Discover tagged bouquet parts (stems, wrap sheets, leaves, filler, ribbon bow & band)
   const stems: StemRec[] = [];
   const sheets: SheetRec[] = [];
   const leaves: LeafRec[] = [];
@@ -343,15 +452,12 @@ export function createBouquetPhysics(opts: {
         : Math.atan2(centroid.x, centroid.z);
       sheets.push({
         mesh: o,
-        origMat: o.material,
-        clonedMats: [],
         basePos: o.position.clone(),
         baseQuat: o.quaternion.clone(),
         baseScale: o.scale.clone(),
         fromPos: o.position.clone(),
         fromQuat: o.quaternion.clone(),
         fromScale: o.scale.clone(),
-        fromOpacity: 0,
         centroid,
         angle,
         inner: Boolean(o.userData.wrapInner),
@@ -381,12 +487,6 @@ export function createBouquetPhysics(opts: {
         flutterPhase: leaves.length * 1.37,
       });
     } else if (o.userData?.bouquetFiller) {
-      const meshes: FillerRec["meshes"] = [];
-      o.traverse(child => {
-        if (child instanceof THREE.Mesh) {
-          meshes.push({ mesh: child, origMat: child.material, clones: [] });
-        }
-      });
       fillers.push({
         obj: o,
         basePos: o.position.clone(),
@@ -394,7 +494,6 @@ export function createBouquetPhysics(opts: {
         baseScale: o.scale.clone(),
         fromPos: o.position.clone(),
         fromScale: o.scale.clone(),
-        meshes,
       });
     } else if (o.userData?.ribbonBow && !bowGroup) {
       bowGroup = o;
@@ -403,13 +502,13 @@ export function createBouquetPhysics(opts: {
     }
   });
 
-  // Require stems + ribbon bow + wrap sheets so this only activates on genuine wrapped bouquets.
   if (!stems.length || !bowGroup || !sheets.length) return null;
 
-  // Pre-warm Rapier3D WASM silently in the background so untying is instant!
+  // Pre-warm Rapier3D WASM silently right away so untying has zero WASM init hitch!
   preloadRapier()?.catch(() => {});
 
   const bow = bowGroup as THREE.Object3D;
+  const isTwine = Boolean(bow.userData?.twineTie);
   const bowBasePos = bow.position.clone();
   const bowBaseQuat = bow.quaternion.clone();
   const bowBaseScale = bow.scale.clone();
@@ -417,10 +516,11 @@ export function createBouquetPhysics(opts: {
   const bowFromQuat = bowBaseQuat.clone();
   const bowFromScale = bowBaseScale.clone();
   const bowParts: BowPartRec[] = [];
-  const bowMeshes: ClonedEntry[] = [];
+  let ribbonMat: THREE.Material | null = null;
+
   bow.traverse(child => {
-    if (child instanceof THREE.Mesh) {
-      bowMeshes.push({ mesh: child, origMat: child.material, clones: [] });
+    if (!ribbonMat && child instanceof THREE.Mesh && !Array.isArray(child.material)) {
+      ribbonMat = child.material;
     }
     if (typeof child.userData?.bowLoop === "number") {
       bowParts.push({ obj: child, basePos: child.position.clone(), baseRot: child.rotation.clone(), baseScale: child.scale.clone(), kind: "loop", side: child.userData.bowLoop });
@@ -431,36 +531,67 @@ export function createBouquetPhysics(opts: {
     }
   });
 
+  // Pre-allocate the live 3D silk ribbon strip using the EXACT existing satin/twine material (zero shader compiles!)
+  const liveRibbon = ribbonMat ? createLiveRibbonMesh(ribbonMat, isTwine ? 0.024 : 0.088) : null;
+  if (liveRibbon) {
+    bow.add(liveRibbon.mesh);
+  }
+
   const bandBasePos = bandMesh ? (bandMesh as THREE.Mesh).position.clone() : new THREE.Vector3();
   const bandBaseScale = bandMesh ? (bandMesh as THREE.Mesh).scale.clone() : new THREE.Vector3(1, 1, 1);
-  const bandClone: ClonedEntry | null = bandMesh ? { mesh: bandMesh, origMat: (bandMesh as THREE.Mesh).material, clones: [] } : null;
 
-  // State
+  // Interaction & animation state
   let state: BouquetPhysicsState = "tied";
+  let subState: "idle" | "drag" | "recoil" | "auto_pull" | "released" = "idle";
   let groundedBlend = 0;
-  let hoveredBow = false;
-  let pullStart = { x: 0, y: 0 };
-  let pullOffset = { x: 0, y: 0 };
-  let pullTension = 0;
+  let hoveredSide: -1 | 0 | 1 = 0;
+  let grabSide: -1 | 1 = 1;
+  let downClient = { x: 0, y: 0 };
+  let maxDragPx = 0;
+  let pullProgress = 0; // 0 = tied bow, 1 = loop slipped completely through knot -> untied!
   let playedTug = false;
+  let recoilStartProgress = 0;
+  let recoilElapsed = 0;
+  let autoPullElapsed = 0;
+  const AUTO_PULL_DUR = 0.34;
   let untieElapsed = 0;
   let retieElapsed = 0;
-  const RETIE_DUR = 0.92;
-  let bowVel = new THREE.Vector3();
-  let bowRotVel = new THREE.Vector3();
-  let bowEuler = new THREE.Euler();
+  const RETIE_DUR = 0.88;
   let disposed = false;
+
+  // Live ribbon target & current tip positions (in `bow` local coordinates — knot is at (0,0,0)!)
+  const pullTargetLocal = new THREE.Vector3(0.16, -0.38, 0.05);
+  const pullCurrentLocal = new THREE.Vector3(0.16, -0.38, 0.05);
+  const recoilFromLocal = new THREE.Vector3();
+  // Flying loose ribbon end after untying
+  const freeKnotPos = new THREE.Vector3();
+  const freeTipPos = new THREE.Vector3();
+  const freeKnotVel = new THREE.Vector3();
+  const freeTipVel = new THREE.Vector3();
+  const bowVel = new THREE.Vector3();
+  const bowRotVel = new THREE.Vector3();
+  const bowEuler = new THREE.Euler();
 
   // Rapier3D physics world state
   let world: RapierNS.World | null = null;
   let rapierAccumulator = 0;
   let interFlowerCollisionEnabled = false;
-  let pendingUntie = false;
+  let pendingRapierSpawn = false;
+  let rapierSpawned = false;
 
-  // Scratch objects (zero GC allocations per frame)
+  // Reusable scratch math objects (ZERO per-frame GC allocations!)
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const dragPlane = new THREE.Plane();
+  const camDir = new THREE.Vector3();
+  const knotWorld = new THREE.Vector3();
+  const hitWorld = new THREE.Vector3();
+  const hitLocal = new THREE.Vector3();
   const tmpV = new THREE.Vector3();
   const tmpV2 = new THREE.Vector3();
   const tmpV3 = new THREE.Vector3();
+  const tmpC1 = new THREE.Vector3();
+  const tmpC2 = new THREE.Vector3();
   const tmpQ = new THREE.Quaternion();
   const tmpQ2 = new THREE.Quaternion();
   const tmpM = new THREE.Matrix4();
@@ -469,9 +600,9 @@ export function createBouquetPhysics(opts: {
   const tmpScale = new THREE.Vector3();
 
   // Collision group bitmasks:
-  // Floor & walls: membership 0x0001, filter 0xFFFF
-  // Flowers phase 1 (0..0.16s, graceful bloom opening): membership 0x0002, filter 0x0001 (floor only — zero overlap explosion!)
-  // Flowers phase 2 (>0.16s, full tumbling & stacking): membership 0x0002, filter 0x0003 (floor + all other flowers!)
+  // Floor & arena walls: membership 0x0001, filter 0xFFFF
+  // Flowers opening (0..0.26s): membership 0x0002, filter 0x0001 (floor only — zero overlap explosion)
+  // Flowers full (>0.26s): membership 0x0002, filter 0x0003 (floor + all other flowers)
   const GROUPS_FLOOR = (0x0001 << 16) | 0xffff;
   const GROUPS_FLOWER_OPEN = (0x0002 << 16) | 0x0001;
   const GROUPS_FLOWER_FULL = (0x0002 << 16) | 0x0003;
@@ -480,53 +611,6 @@ export function createBouquetPhysics(opts: {
     if (state === next) return;
     state = next;
     onStateChange?.(next);
-  };
-
-  /** Clones a mesh's material(s) so opacity can animate smoothly without mutating shared Kit materials. */
-  const cloneForFade = (entry: ClonedEntry) => {
-    if (entry.clones.length) return;
-    const list = Array.isArray(entry.origMat) ? entry.origMat : [entry.origMat];
-    entry.clones = list.map(m => {
-      const c = m.clone();
-      c.transparent = true;
-      return c;
-    });
-    entry.mesh.material = Array.isArray(entry.origMat) ? entry.clones : entry.clones[0];
-  };
-
-  const setEntryOpacity = (entry: ClonedEntry, opacity: number) => {
-    const clamped = Math.max(0, Math.min(1, opacity));
-    for (const m of entry.clones) {
-      m.opacity = clamped;
-      m.depthWrite = clamped > 0.96;
-    }
-    entry.mesh.visible = clamped > 0.015;
-  };
-
-  const restoreEntry = (entry: ClonedEntry) => {
-    if (entry.clones.length) {
-      entry.mesh.material = entry.origMat;
-      for (const c of entry.clones) c.dispose();
-      entry.clones = [];
-    }
-    entry.mesh.visible = true;
-  };
-
-  const restoreAllMaterials = () => {
-    for (const s of sheets) {
-      if (s.clonedMats.length) {
-        s.mesh.material = s.origMat;
-        for (const c of s.clonedMats) c.dispose();
-        s.clonedMats = [];
-      }
-      s.mesh.visible = true;
-    }
-    for (const b of bowMeshes) restoreEntry(b);
-    if (bandClone) restoreEntry(bandClone);
-    for (const f of fillers) {
-      for (const m of f.meshes) restoreEntry(m);
-      f.obj.visible = true;
-    }
   };
 
   const freeRapierWorld = () => {
@@ -538,6 +622,7 @@ export function createBouquetPhysics(opts: {
       s.body = null;
       s.colliders = [];
     }
+    rapierSpawned = false;
   };
 
   const projectPoint = (worldPos: THREE.Vector3, rect: DOMRect) => {
@@ -549,37 +634,62 @@ export function createBouquetPhysics(opts: {
     };
   };
 
-  const isOverBow = (clientX: number, clientY: number): boolean => {
-    if (state !== "tied" && state !== "pulling") return false;
-    if (!bow.visible) return false;
+  /** Projects client pointer (x, y) onto the camera-facing plane through the bow knot, returning `bow`-local coords! */
+  const pointerToBowLocal = (clientX: number, clientY: number, out: THREE.Vector3): boolean => {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return false;
-    camera.updateMatrixWorld();
-    bow.updateMatrixWorld(true);
-    bow.getWorldPosition(tmpV);
-    const center = projectPoint(tmpV, rect);
-    if (center.z < -1 || center.z > 1) return false;
-    // Measure bow visual half-radius on screen (snug around the ribbon bow so flowers above still tap cleanly!)
-    tmpV3.copy(tmpV).x += 0.34;
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    bow.getWorldPosition(knotWorld);
+    camera.getWorldDirection(camDir).negate();
+    dragPlane.setFromNormalAndCoplanarPoint(camDir, knotWorld);
+    raycaster.setFromCamera(ndc, camera);
+    if (!raycaster.ray.intersectPlane(dragPlane, hitWorld)) return false;
+    out.copy(hitWorld);
+    bow.worldToLocal(out);
+    // Keep ribbon gently in front of the wrapping paper (never clipping behind the cone!)
+    if (out.z < 0.03) out.z = 0.03;
+    // Soft physical length cap so the silk ribbon stays taut & connected to the knot
+    const maxLen = 1.65;
+    const len = out.length();
+    if (len > maxLen) out.multiplyScalar(maxLen / len);
+    return true;
+  };
+
+  /** Checks whether client coordinates are over the ribbon bow (and which side: -1 left, +1 right). */
+  const hitBowSide = (clientX: number, clientY: number): -1 | 0 | 1 => {
+    if (state !== "tied" || subState === "auto_pull") return 0;
+    if (!bow.visible) return 0;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return 0;
+    bow.getWorldPosition(knotWorld);
+    const center = projectPoint(knotWorld, rect);
+    if (center.z < -1 || center.z > 1) return 0;
+    // Include bow loops & tails area (slightly taller downward where the tails hang!)
+    tmpV3.copy(knotWorld).x += 0.34;
     const edge = projectPoint(tmpV3, rect);
-    const r = Math.max(36, Math.min(64, Math.hypot(edge.x - center.x, edge.y - center.y) * 1.12));
+    const rx = Math.max(44, Math.min(76, Math.hypot(edge.x - center.x, edge.y - center.y) * 1.25));
+    const ry = rx * 1.15;
     const px = clientX - rect.left;
     const py = clientY - rect.top;
-    return Math.hypot(px - center.x, py - center.y) <= r;
+    const dx = px - center.x;
+    const dy = py - (center.y + ry * 0.14);
+    if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) > 1) return 0;
+    return dx < 0 ? -1 : 1;
   };
 
   const pickFallenStem = (clientX: number, clientY: number): StemRec | null => {
     if (state !== "untied" || !world) return null;
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return false ? null : null;
-    camera.updateMatrixWorld();
+    if (!rect.width || !rect.height) return null;
     const px = clientX - rect.left;
     const py = clientY - rect.top;
     let best: StemRec | null = null;
     let bestDist = Infinity;
     for (const s of stems) {
       if (!s.body) continue;
-      // Check bloom head AND stem center so tapping anywhere on a fallen flower hops it!
       tmpV.copy(s.headLocal).applyMatrix4(s.unit.matrixWorld);
       const headPt = projectPoint(tmpV, rect);
       const dHead = Math.hypot(px - headPt.x, py - headPt.y);
@@ -595,54 +705,150 @@ export function createBouquetPhysics(opts: {
     return best;
   };
 
+  /** Applies exact real-bow untying deformation for `progress` (0 = tied, 1 = pulled loop all the way through!). */
+  const poseUntyingBow = (progress: number, tipLocal: THREE.Vector3, side: -1 | 1, elapsed: number) => {
+    const p = Math.max(0, Math.min(1, progress));
+    // 1. Knot stays ANCHORED right on the bouquet waist (tiny cinch squeeze as silk slides through!)
+    bow.position.copy(bowBasePos);
+    bow.quaternion.copy(bowBaseQuat);
+    bow.scale.copy(bowBaseScale);
+
+    for (const part of bowParts) {
+      if (part.kind === "loop" && part.side === side) {
+        // The pulled loop SHRINKS right into the center knot as the silk slips through it!
+        const remain = Math.max(0.02, 1 - easeInOutCubic(p));
+        part.obj.visible = remain > 0.04;
+        part.obj.scale.set(
+          part.baseScale.x * remain,
+          part.baseScale.y * (0.35 + 0.65 * remain),
+          part.baseScale.z * (0.5 + 0.5 * remain),
+        );
+        // Pull the shrinking loop slightly toward the knot center
+        part.obj.position.set(
+          part.basePos.x * remain,
+          part.basePos.y * remain,
+          part.basePos.z,
+        );
+        part.obj.rotation.set(
+          part.baseRot.x,
+          part.baseRot.y,
+          part.baseRot.z - side * p * 0.25,
+        );
+      } else if (part.kind === "tail" && part.side === side) {
+        // Hide the static tail on the grabbed side — replaced seamlessly by the live 3D silk ribbon!
+        part.obj.visible = false;
+      } else if (part.kind === "loop" && part.side === -side) {
+        // Opposite loop cinches gently inward toward the knot as slack pulls through
+        part.obj.visible = true;
+        part.obj.scale.set(
+          part.baseScale.x * (1 - p * 0.14),
+          part.baseScale.y * (1 + p * 0.08),
+          part.baseScale.z,
+        );
+        part.obj.rotation.set(
+          part.baseRot.x,
+          part.baseRot.y,
+          part.baseRot.z - side * p * 0.22,
+        );
+      } else if (part.kind === "tail" && part.side === -side) {
+        part.obj.visible = true;
+        part.obj.rotation.set(
+          part.baseRot.x,
+          part.baseRot.y,
+          part.baseRot.z + side * p * 0.18 + Math.sin(elapsed * 8) * 0.02 * p,
+        );
+      } else if (part.kind === "knot") {
+        part.obj.visible = true;
+        const cinch = 1 - p * 0.22;
+        part.obj.scale.set(
+          part.baseScale.x * (1 + p * 0.06),
+          part.baseScale.y * cinch,
+          part.baseScale.z * cinch,
+        );
+      }
+    }
+
+    // 2. Update the live 3D satin ribbon strip directly from the knot (0, 0, 0.015) straight to `tipLocal` (your mouse!)
+    if (liveRibbon) {
+      liveRibbon.mesh.visible = true;
+      tmpV.set(0, -0.005, 0.015);
+      // Natural silk exit tangent out of the knot toward the pulled direction, with gentle catenary sag when slack
+      const dist = tipLocal.length();
+      const taut = Math.min(1, dist / 1.05);
+      const sag = (1 - taut * 0.85) * 0.14;
+      tmpC1.set(
+        tipLocal.x * 0.28 + side * 0.05 * (1 - taut),
+        tipLocal.y * 0.22 - sag * 0.9,
+        0.045 + tipLocal.z * 0.22,
+      );
+      tmpC2.set(
+        tipLocal.x * 0.68,
+        tipLocal.y * 0.68 - sag * 0.55,
+        0.03 + tipLocal.z * 0.72,
+      );
+      liveRibbon.setCurve(tmpV, tmpC1, tmpC2, tipLocal, 0.006 * (1 - taut * 0.6), elapsed * 7);
+    }
+  };
+
+  const resetBowParts = () => {
+    bow.position.copy(bowBasePos);
+    bow.quaternion.copy(bowBaseQuat);
+    bow.scale.copy(bowBaseScale);
+    bow.visible = true;
+    for (const p of bowParts) {
+      p.obj.visible = true;
+      p.obj.position.copy(p.basePos);
+      p.obj.rotation.copy(p.baseRot);
+      p.obj.scale.copy(p.baseScale);
+    }
+    if (liveRibbon) liveRibbon.mesh.visible = false;
+  };
+
   const spawnRapierBodies = (R: typeof RapierNS) => {
-    if (disposed || state !== "untied") return;
+    if (disposed || state !== "untied" || rapierSpawned) return;
     freeRapierWorld();
+    rapierSpawned = true;
 
     world = new R.World({ x: 0, y: -9.81, z: 0 });
     rapierAccumulator = 0;
     interFlowerCollisionEnabled = false;
 
-    // 1. Studio floor plane right at y = floor (top face at y = floor)
+    // 1. Studio floor plane right at y = floor
     const floorBody = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, floor - 0.25, 0));
-    const floorCol = R.ColliderDesc.cuboid(14, 0.25, 14)
-      .setFriction(0.76)
-      .setRestitution(0.24)
-      .setCollisionGroups(GROUPS_FLOOR);
-    world.createCollider(floorCol, floorBody);
+    world.createCollider(
+      R.ColliderDesc.cuboid(14, 0.25, 14)
+        .setFriction(0.74)
+        .setRestitution(0.22)
+        .setCollisionGroups(GROUPS_FLOOR),
+      floorBody,
+    );
 
-    // 2. Soft invisible outer arena ring (r = 2.15) so fallen flowers form a cozy, photogenic centerpiece pile!
-    const WALL_N = 10;
+    // 2. Lightweight 4-wall square arena (r = 2.15) keeps fallen flowers neatly centered with minimal solver cost
     const WALL_R = 2.15;
-    for (let i = 0; i < WALL_N; i++) {
-      const a = (i / WALL_N) * Math.PI * 2;
-      const wx = Math.cos(a) * WALL_R;
-      const wz = Math.sin(a) * WALL_R;
-      const q = tmpQ.setFromAxisAngle(UP, -a);
-      const wb = world.createRigidBody(
-        R.RigidBodyDesc.fixed()
-          .setTranslation(wx, floor + 2.0, wz)
-          .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
+    const walls: [number, number, number, number][] = [
+      [WALL_R, 0, 0.2, WALL_R + 0.5],
+      [-WALL_R, 0, 0.2, WALL_R + 0.5],
+      [0, WALL_R, WALL_R + 0.5, 0.2],
+      [0, -WALL_R, WALL_R + 0.5, 0.2],
+    ];
+    for (const [wx, wz, hx, hz] of walls) {
+      const wb = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(wx, floor + 1.8, wz));
+      world.createCollider(
+        R.ColliderDesc.cuboid(hx, 2.0, hz).setFriction(0.3).setRestitution(0.2).setCollisionGroups(GROUPS_FLOOR),
+        wb,
       );
-      const wc = R.ColliderDesc.cuboid(0.2, 2.2, 1.3)
-        .setFriction(0.35)
-        .setRestitution(0.25)
-        .setCollisionGroups(GROUPS_FLOOR);
-      world.createCollider(wc, wb);
     }
 
-    // 3. Spawn one compound dynamic rigid body per flower (stem capsule + bloom sphere!)
+    // 3. One lightweight dynamic compound body per flower (NO CCD — buttery 60+ FPS!)
     pivot.updateMatrixWorld(true);
     invPivot.copy(pivot.matrixWorld).invert();
 
     for (let idx = 0; idx < stems.length; idx++) {
       const s = stems[idx];
       s.parent.updateMatrixWorld(true);
-      // Store inverse of parent's transform in pivot space (constant once untied!)
       tmpM.multiplyMatrices(invPivot, s.parent.matrixWorld);
       s.invParentInPivot.copy(tmpM).invert();
 
-      // Current transform of this flower in pivot space
       tmpM2.multiplyMatrices(invPivot, s.unit.matrixWorld);
       tmpM2.decompose(tmpV, tmpQ, tmpScale);
 
@@ -650,11 +856,9 @@ export function createBouquetPhysics(opts: {
         .setTranslation(tmpV.x, tmpV.y, tmpV.z)
         .setRotation({ x: tmpQ.x, y: tmpQ.y, z: tmpQ.z, w: tmpQ.w })
         .setLinearDamping(0.42)
-        .setAngularDamping(0.55)
-        .setCcdEnabled(true);
+        .setAngularDamping(0.55);
       const body = world.createRigidBody(rbDesc);
 
-      // Compute exact stem capsule along footLocal -> neck
       const stemVec = tmpV2.copy(s.headLocal).sub(s.footLocal);
       const stemLen = Math.max(0.35, stemVec.length());
       const stemDir = stemVec.clone().normalize();
@@ -663,38 +867,40 @@ export function createBouquetPhysics(opts: {
       const capCenter = tmpV3.copy(s.footLocal).lerp(s.headLocal, 0.46);
       const capQ = tmpQ2.setFromUnitVectors(UP, stemDir);
 
-      const stemCol = R.ColliderDesc.capsule(capHalfH, capRad)
-        .setTranslation(capCenter.x, capCenter.y, capCenter.z)
-        .setRotation({ x: capQ.x, y: capQ.y, z: capQ.z, w: capQ.w })
-        .setDensity(0.75)
-        .setFriction(0.36)
-        .setRestitution(0.18)
-        .setCollisionGroups(GROUPS_FLOWER_OPEN);
+      const c1 = world.createCollider(
+        R.ColliderDesc.capsule(capHalfH, capRad)
+          .setTranslation(capCenter.x, capCenter.y, capCenter.z)
+          .setRotation({ x: capQ.x, y: capQ.y, z: capQ.z, w: capQ.w })
+          .setDensity(0.75)
+          .setFriction(0.36)
+          .setRestitution(0.18)
+          .setCollisionGroups(GROUPS_FLOWER_OPEN),
+        body,
+      );
 
-      // Bloom cushion sphere at the flower head (weighted slightly heavier so every bloom lays down gently!)
       const bloomRad = Math.max(0.095, s.bloomRadius * 0.68);
       const bloomCenter = tmpV3.copy(s.headLocal).addScaledVector(stemDir, bloomRad * 0.32);
-      const bloomCol = R.ColliderDesc.ball(bloomRad)
-        .setTranslation(bloomCenter.x, bloomCenter.y, bloomCenter.z)
-        .setDensity(2.2)
-        .setFriction(0.48)
-        .setRestitution(0.22)
-        .setCollisionGroups(GROUPS_FLOWER_OPEN);
+      const c2 = world.createCollider(
+        R.ColliderDesc.ball(bloomRad)
+          .setTranslation(bloomCenter.x, bloomCenter.y, bloomCenter.z)
+          .setDensity(2.2)
+          .setFriction(0.48)
+          .setRestitution(0.22)
+          .setCollisionGroups(GROUPS_FLOWER_OPEN),
+        body,
+      );
 
-      const c1 = world.createCollider(stemCol, body);
-      const c2 = world.createCollider(bloomCol, body);
       s.body = body;
       s.colliders = [c1, c2];
       s.wasAirborne = true;
 
-      // Graceful outward umbrella bloom-open velocity so flowers cascade into a lush, cozy pile on the studio floor!
       const radialLen = Math.hypot(s.radialDir.x, s.radialDir.z);
       const ang = radialLen > 0.04
         ? Math.atan2(s.radialDir.z, s.radialDir.x)
         : (idx / Math.max(1, stems.length)) * Math.PI * 2;
       const jitter = ((idx * 17) % 11) / 11;
       const outSpeed = 0.28 + Math.min(1.0, radialLen * 1.05) * 0.52 + jitter * 0.22;
-      const upSpeed = 0.38 + (1 - Math.min(1, radialLen)) * 0.42 + jitter * 0.26;
+      const upSpeed = 0.38 + (1 - Math.min(1, radialLen)) * 0.42 + jitter * 0.24;
       body.setLinvel(
         {
           x: Math.cos(ang) * outSpeed,
@@ -703,7 +909,6 @@ export function createBouquetPhysics(opts: {
         },
         true,
       );
-      // Gentle outward tip torque so each flower cascades smoothly head-outward into a natural florist flat-lay!
       const tipSpeed = 1.0 + jitter * 1.15;
       body.setAngvel(
         {
@@ -716,65 +921,58 @@ export function createBouquetPhysics(opts: {
     }
   };
 
-  const triggerUntie = () => {
+  /** Final release once the ribbon loop has pulled all the way through the knot! */
+  const releaseBouquet = () => {
     if (state === "untied" || state === "retying") return;
+    subState = "released";
     setState("untied");
     untieElapsed = 0;
-    pullTension = 0;
-    hoveredBow = false;
+    hoveredSide = 0;
     playedTug = false;
     playUntieSound();
 
-    // Clone materials for smooth fade-out on wrap sheets, ribbon bow, waist band, and filler
+    // Launch the untied live silk ribbon outward along the exact direction the user pulled it!
+    freeKnotPos.set(0, -0.01, 0.02);
+    freeTipPos.copy(pullCurrentLocal);
+    const pullDir = tmpV.copy(pullCurrentLocal);
+    if (pullDir.lengthSq() < 0.01) pullDir.set(grabSide, -0.25, 0.2);
+    pullDir.normalize();
+    freeKnotVel.set(pullDir.x * 2.1 + grabSide * 0.5, 1.35 + pullDir.y * 0.6, 0.9);
+    freeTipVel.set(pullDir.x * 2.8 + grabSide * 0.7, 1.65 + pullDir.y * 0.8, 0.75);
+
+    // Remaining opposite loop & knot slip loose and glide away with the ribbon
+    bowVel.set(grabSide * 1.15, 0.95, 0.85);
+    bowRotVel.set(1.8, grabSide * 2.8, -grabSide * 2.4);
+    bowEuler.set(0, 0, 0);
+
+    // Wrapping paper sheets billow open & fly upward/outward on a dreamy breeze (ZERO material cloning!)
     for (let i = 0; i < sheets.length; i++) {
       const s = sheets[i];
-      if (!s.clonedMats.length) {
-        const list = Array.isArray(s.origMat) ? s.origMat : [s.origMat];
-        s.clonedMats = list.map(m => {
-          const c = m.clone();
-          c.transparent = true;
-          return c;
-        });
-        s.mesh.material = Array.isArray(s.origMat) ? s.clonedMats : s.clonedMats[0];
-      }
       s.disp.set(0, 0, 0);
       s.rotEuler.set(0, 0, 0);
       const jitter = ((i * 23) % 13) / 13;
       const outX = Math.sin(s.angle);
       const outZ = Math.cos(s.angle);
-      // Outer wrap sheets peel & fly slightly earlier; inner tissue follows in a dreamy floating wave!
-      s.delay = s.sleeve ? 0.08 : s.inner ? 0.05 + jitter * 0.08 : jitter * 0.05;
+      s.delay = s.sleeve ? 0.08 : s.inner ? 0.05 + jitter * 0.07 : jitter * 0.04;
       if (s.sleeve) {
-        s.vel.set(0.95, 1.35, -0.55);
-        s.rotVel.set(1.1, 1.8, -0.9);
+        s.vel.set(grabSide * 1.1, 1.45, -0.5);
+        s.rotVel.set(1.1, 1.7, -0.9);
       } else {
-        // Outward bloom-open + dreamy upward-right breeze so sheets visibly billow & fly up across the sky!
-        const radSpeed = s.inner ? 1.55 + jitter * 0.75 : 2.1 + jitter * 0.95;
+        const radSpeed = s.inner ? 1.65 + jitter * 0.7 : 2.15 + jitter * 0.85;
         s.vel.set(
-          outX * radSpeed + 0.85 + jitter * 0.65,
-          1.45 + jitter * 1.15 + (s.inner ? 0.35 : 0),
-          outZ * radSpeed * 0.72 - 0.25,
+          outX * radSpeed + grabSide * 0.75 + (jitter - 0.5) * 0.5,
+          1.55 + jitter * 1.15 + (s.inner ? 0.3 : 0),
+          outZ * radSpeed * 0.7 - 0.25,
         );
         s.rotVel.set(
-          (outZ * 1.45) + (jitter - 0.5) * 1.1,
-          (jitter - 0.5) * 2.2,
-          (-outX * 1.55) + (jitter - 0.5) * 1.0,
+          outZ * 1.45 + (jitter - 0.5) * 1.0,
+          (jitter - 0.5) * 2.0,
+          -outX * 1.5 + (jitter - 0.5) * 0.9,
         );
       }
     }
 
-    for (const b of bowMeshes) cloneForFade(b);
-    if (bandClone) cloneForFade(bandClone);
-    for (const f of fillers) {
-      for (const m of f.meshes) cloneForFade(m);
-    }
-
-    // Ribbon bow springs forward-right in a joyous untie flutter
-    bowVel.set(1.35 + pullOffset.x * 0.012, 1.25 - pullOffset.y * 0.008, 1.15);
-    bowRotVel.set(2.4, 3.6, -2.9);
-    bowEuler.set(0, 0, 0);
-
-    // Collar leaves catch a brief puff of air and flutter softly down onto the studio floor in pivot space
+    // Collar leaves catch the breeze and flutter gently onto the floor
     pivot.updateMatrixWorld(true);
     invPivot.copy(pivot.matrixWorld).invert();
     leaves.forEach((l, i) => {
@@ -785,39 +983,49 @@ export function createBouquetPhysics(opts: {
       tmpM2.multiplyMatrices(invPivot, l.mesh.matrixWorld);
       l.pivotPos.setFromMatrixPosition(tmpM2);
       l.landed = false;
-      l.vel.set(Math.sin(l.angle) * (1.25 + j * 0.85), 0.72 + j * 0.65, Math.cos(l.angle) * (1.25 + j * 0.85));
-      l.spin.set((j - 0.5) * 3.8, (j - 0.5) * 2.8, (j - 0.5) * 3.8);
+      l.vel.set(Math.sin(l.angle) * (1.2 + j * 0.8), 0.7 + j * 0.6, Math.cos(l.angle) * (1.2 + j * 0.8));
+      l.spin.set((j - 0.5) * 3.6, (j - 0.5) * 2.6, (j - 0.5) * 3.6);
     });
 
-    // Celebratory petal burst from the crown of the bouquet!
-    root.updateMatrixWorld(true);
+    // Celebratory petal puff from the crown (lightweight count = 22 for zero frame spike)
     tmpV.set(0, 0.15, 0).applyMatrix4(root.matrixWorld);
-    onBurst(tmpV.clone(), 34, 0.78);
+    onBurst(tmpV.clone(), 22, 0.72);
 
-    // Spawn Rapier3D physics immediately if preloaded, else the instant WASM finishes initializing
+    // Spawn Rapier3D bodies right away (or as soon as WASM finishes)
     if (rapierReady) {
-      pendingUntie = false;
+      pendingRapierSpawn = false;
       spawnRapierBodies(rapierReady);
     } else {
-      pendingUntie = true;
+      pendingRapierSpawn = true;
       preloadRapier()?.then(R => {
-        if (pendingUntie && state === "untied" && !disposed) {
-          pendingUntie = false;
+        if (pendingRapierSpawn && state === "untied" && !disposed) {
+          pendingRapierSpawn = false;
           spawnRapierBodies(R);
         }
       }).catch(() => {});
     }
   };
 
+  /** Starts a crisp 0.34s visible pull-through-the-knot animation (for 1-click/tap or programmatic untie). */
+  const startAutoPull = () => {
+    if (state === "untied" || state === "retying" || subState === "auto_pull") return;
+    subState = "auto_pull";
+    setState("pulling");
+    autoPullElapsed = 0;
+    pullProgress = 0;
+    pullCurrentLocal.set(grabSide * 0.16, -0.34, 0.05);
+    playTugSound(0.45);
+  };
+
   const triggerRetie = () => {
     if (state !== "untied") return;
-    pendingUntie = false;
+    pendingRapierSpawn = false;
     freeRapierWorld();
+    subState = "idle";
     setState("retying");
     retieElapsed = 0;
     playRetieSound();
 
-    // Snapshot every stem's current settled local transform for smooth magnetic flight back
     for (const s of stems) {
       s.fromPos.copy(s.unit.position);
       s.fromQuat.copy(s.unit.quaternion);
@@ -830,42 +1038,34 @@ export function createBouquetPhysics(opts: {
       sh.fromPos.copy(sh.mesh.position);
       sh.fromQuat.copy(sh.mesh.quaternion);
       sh.fromScale.copy(sh.mesh.scale);
-      sh.fromOpacity = sh.clonedMats[0]?.opacity ?? 0;
       sh.mesh.visible = true;
     }
     for (const f of fillers) {
       f.fromPos.copy(f.obj.position);
       f.fromScale.copy(f.obj.scale);
       f.obj.visible = true;
-      for (const m of f.meshes) m.mesh.visible = true;
     }
-    bowFromPos.copy(bow.position);
-    bowFromQuat.copy(bow.quaternion);
-    bowFromScale.copy(bow.scale);
-    for (const b of bowMeshes) b.mesh.visible = true;
-    if (bandClone) bandClone.mesh.visible = true;
-  };
-
-  const resetBowParts = () => {
-    for (const p of bowParts) {
-      p.obj.position.copy(p.basePos);
-      p.obj.rotation.copy(p.baseRot);
-      p.obj.scale.copy(p.baseScale);
-    }
+    if (bandMesh) (bandMesh as THREE.Mesh).visible = true;
+    resetBowParts();
+    bowFromPos.set(bowBasePos.x + grabSide * 0.35, bowBasePos.y + 0.25, bowBasePos.z + 0.45);
+    bowFromQuat.copy(bowBaseQuat);
+    bowFromScale.setScalar(0.01);
+    bow.position.copy(bowFromPos);
+    bow.scale.copy(bowFromScale);
   };
 
   return {
     get state() { return state; },
-    get grabbing() { return state === "pulling"; },
+    get grabbing() { return state === "pulling" && subState === "drag"; },
     get groundedBlend() { return groundedBlend; },
 
     hover(clientX: number, clientY: number) {
-      if (state === "tied") {
-        const hit = isOverBow(clientX, clientY);
-        hoveredBow = hit;
-        return hit ? "grab" : null;
+      if (state === "tied" && subState === "idle") {
+        const side = hitBowSide(clientX, clientY);
+        hoveredSide = side;
+        return side !== 0 ? "grab" : null;
       }
-      hoveredBow = false;
+      hoveredSide = 0;
       if (state === "untied") {
         return pickFallenStem(clientX, clientY) ? "pointer" : null;
       }
@@ -873,49 +1073,84 @@ export function createBouquetPhysics(opts: {
     },
 
     pointerDown(clientX: number, clientY: number) {
-      if (state !== "tied") return false;
-      if (!isOverBow(clientX, clientY)) return false;
+      if (state !== "tied" || subState === "auto_pull") return false;
+      const side = hitBowSide(clientX, clientY);
+      if (side === 0) return false;
+      grabSide = side;
+      subState = "drag";
       setState("pulling");
-      pullStart = { x: clientX, y: clientY };
-      pullOffset = { x: 0, y: 0 };
-      pullTension = 0;
+      downClient = { x: clientX, y: clientY };
+      maxDragPx = 0;
+      pullProgress = 0;
       playedTug = false;
-      getAudio(); // unlock audio on user gesture
+      getAudio();
+
+      // Anchor the live ribbon start smoothly right where the bow tail sits, then pull toward mouse!
+      pullCurrentLocal.set(grabSide * 0.16, -0.34, 0.05);
+      if (pointerToBowLocal(clientX, clientY, hitLocal)) {
+        pullTargetLocal.copy(hitLocal);
+      } else {
+        pullTargetLocal.copy(pullCurrentLocal);
+      }
       return true;
     },
 
     pointerMove(clientX: number, clientY: number) {
-      if (state !== "pulling") return false;
-      pullOffset.x = clientX - pullStart.x;
-      pullOffset.y = clientY - pullStart.y;
-      const dist = Math.hypot(pullOffset.x, pullOffset.y);
-      pullTension = Math.min(1, dist / 64);
-      if (pullTension > 0.32 && !playedTug) {
-        playedTug = true;
-        playTugSound(pullTension);
+      if (state !== "pulling" || subState !== "drag") return false;
+      const dragPx = Math.hypot(clientX - downClient.x, clientY - downClient.y);
+      if (dragPx > maxDragPx) maxDragPx = dragPx;
+
+      if (pointerToBowLocal(clientX, clientY, hitLocal)) {
+        // If user grabbed right near the knot center, let their pull direction pick which loop unravels!
+        if (pullProgress < 0.15 && Math.abs(hitLocal.x) > 0.14) {
+          grabSide = hitLocal.x < 0 ? -1 : 1;
+        }
+        pullTargetLocal.copy(hitLocal);
+        // Progress tracks real physical distance pulled away from the knot!
+        const distFromKnot = hitLocal.length();
+        pullProgress = Math.max(0, Math.min(1, (distFromKnot - 0.24) / 0.86));
+      } else {
+        pullProgress = Math.max(0, Math.min(1, dragPx / 120));
       }
-      // Pulling far enough snaps the ribbon bow untied right in your hand!
-      if (dist >= 64) {
-        triggerUntie();
+
+      if (pullProgress > 0.28 && !playedTug) {
+        playedTug = true;
+        playTugSound(pullProgress);
+      }
+
+      // The instant the loop slips all the way through the knot (pullProgress >= 1), it unties right in your hand!
+      if (pullProgress >= 0.98) {
+        pullCurrentLocal.copy(pullTargetLocal);
+        releaseBouquet();
       }
       return true;
     },
 
     pointerUp(clientX: number, clientY: number, cancelled = false) {
-      if (state !== "pulling") return false;
+      if (state !== "pulling" || subState !== "drag") return false;
       if (cancelled) {
-        pullTension = 0;
-        bow.position.copy(bowBasePos);
-        bow.quaternion.copy(bowBaseQuat);
-        bow.scale.copy(bowBaseScale);
-        resetBowParts();
+        recoilStartProgress = pullProgress;
+        recoilFromLocal.copy(pullCurrentLocal);
+        recoilElapsed = 0;
+        subState = "recoil";
         setState("tied");
         return true;
       }
-      const dist = Math.hypot(clientX - pullStart.x, clientY - pullStart.y);
-      // Both an effortless tap on the bow AND a pull release untie the ribbon cleanly!
-      if (dist >= 16 || dist < 16) {
-        triggerUntie();
+      const dragPx = Math.hypot(clientX - downClient.x, clientY - downClient.y);
+      if (Math.max(dragPx, maxDragPx) < 14) {
+        // Quick click/tap on the ribbon bow plays the full smooth pull-through-the-knot untie!
+        startAutoPull();
+      } else if (pullProgress >= 0.62) {
+        // Pulled most of the way through -> finish slipping the ribbon free!
+        pullCurrentLocal.copy(pullTargetLocal);
+        releaseBouquet();
+      } else {
+        // Playful partial tug -> elastic recoil neatly back into a tied bow!
+        recoilStartProgress = pullProgress;
+        recoilFromLocal.copy(pullCurrentLocal);
+        recoilElapsed = 0;
+        subState = "recoil";
+        setState("tied");
       }
       return true;
     },
@@ -924,26 +1159,25 @@ export function createBouquetPhysics(opts: {
       if (state !== "untied" || !world) return false;
       const hit = pickFallenStem(clientX, clientY);
       if (!hit || !hit.body) return false;
-      // Apply a playful upward + sideways hop impulse & spin so the flower bounces and knocks neighbors!
-      const rx = (Math.random() - 0.5) * 1.1;
-      const rz = (Math.random() - 0.5) * 1.1;
-      hit.body.applyImpulse({ x: rx, y: 2.35 + Math.random() * 0.65, z: rz }, true);
+      const rx = (Math.random() - 0.5) * 1.05;
+      const rz = (Math.random() - 0.5) * 1.05;
+      hit.body.applyImpulse({ x: rx, y: 2.3 + Math.random() * 0.6, z: rz }, true);
       hit.body.applyTorqueImpulse(
         {
-          x: (Math.random() - 0.5) * 0.45,
-          y: (Math.random() - 0.5) * 0.35,
-          z: (Math.random() - 0.5) * 0.45,
+          x: (Math.random() - 0.5) * 0.4,
+          y: (Math.random() - 0.5) * 0.3,
+          z: (Math.random() - 0.5) * 0.4,
         },
         true,
       );
       playHopSound();
       tmpV.copy(hit.headLocal).applyMatrix4(hit.unit.matrixWorld);
-      onBurst(tmpV.clone(), 12, 0.38);
+      onBurst(tmpV.clone(), 10, 0.36);
       return true;
     },
 
     untie() {
-      triggerUntie();
+      startAutoPull();
     },
 
     retie() {
@@ -953,69 +1187,77 @@ export function createBouquetPhysics(opts: {
     update(dt: number, elapsed: number) {
       if (disposed) return;
 
-      // Smoothly transition floating bob blend (0 = tied floating, 1 = untied resting on floor)
       const targetGround = state === "untied" ? 1 : 0;
       groundedBlend += (targetGround - groundedBlend) * (1 - Math.exp(-dt * 7));
 
+      // 1. Tied idle & playful elastic recoil after a partial tug
       if (state === "tied") {
-        // Subtle cute hover flutter on the ribbon bow loops (ZERO visual change when not hovering!)
-        const targetAmp = hoveredBow ? 1 : 0;
+        if (subState === "recoil") {
+          recoilElapsed += dt;
+          const u = Math.min(1, recoilElapsed / 0.24);
+          const p = recoilStartProgress * (1 - easeOutCubic(u));
+          tmpV2.set(grabSide * 0.16, -0.34, 0.05);
+          pullCurrentLocal.lerpVectors(recoilFromLocal, tmpV2, easeOutCubic(u));
+          poseUntyingBow(p, pullCurrentLocal, grabSide, elapsed);
+          if (u >= 1) {
+            subState = "idle";
+            resetBowParts();
+          }
+          return;
+        }
+
+        // Cute gentle hover flutter ONLY on the hovered side's loop & tail!
         for (const p of bowParts) {
+          const active = hoveredSide !== 0 && p.side === hoveredSide ? 1 : 0;
           if (p.kind === "loop") {
-            const wiggle = targetAmp * Math.sin(elapsed * 9.5 + p.side * 0.8) * 0.085;
-            const targetZ = p.baseRot.z + wiggle;
-            const targetS = 1 + targetAmp * 0.055;
-            p.obj.rotation.z += (targetZ - p.obj.rotation.z) * (1 - Math.exp(-dt * 14));
-            p.obj.scale.x += (p.baseScale.x * targetS - p.obj.scale.x) * (1 - Math.exp(-dt * 14));
-            p.obj.scale.y += (p.baseScale.y * targetS - p.obj.scale.y) * (1 - Math.exp(-dt * 14));
+            const wiggle = active * Math.sin(elapsed * 9.5 + p.side) * 0.08;
+            p.obj.rotation.z += (p.baseRot.z + wiggle - p.obj.rotation.z) * (1 - Math.exp(-dt * 14));
           } else if (p.kind === "tail") {
-            const sway = targetAmp * Math.sin(elapsed * 7.5 + p.side) * 0.06;
+            const sway = active * Math.sin(elapsed * 8.5 + p.side) * 0.11;
             p.obj.rotation.z += (p.baseRot.z + sway - p.obj.rotation.z) * (1 - Math.exp(-dt * 14));
           }
         }
-        bow.position.lerp(bowBasePos, 1 - Math.exp(-dt * 14));
-        bow.scale.lerp(bowBaseScale, 1 - Math.exp(-dt * 14));
         return;
       }
 
+      // 2. Actively pulling the silk ribbon (live mouse drag OR smooth 1-tap auto-pull!)
       if (state === "pulling") {
-        // Elastic pull deformation toward the user's pointer before snapping untied!
-        const dx = Math.max(-0.18, Math.min(0.18, pullOffset.x * 0.0024));
-        const dy = Math.max(-0.14, Math.min(0.14, -pullOffset.y * 0.0022));
-        bow.position.set(
-          bowBasePos.x + dx,
-          bowBasePos.y + dy,
-          bowBasePos.z + pullTension * 0.12,
-        );
-        for (const p of bowParts) {
-          if (p.kind === "loop") {
-            p.obj.scale.set(
-              p.baseScale.x * (1 + pullTension * 0.34),
-              p.baseScale.y * (1 - pullTension * 0.14),
-              p.baseScale.z,
-            );
-            p.obj.rotation.z = p.baseRot.z - p.side * pullTension * 0.22;
-          } else if (p.kind === "tail") {
-            p.obj.rotation.z = p.baseRot.z + p.side * pullTension * 0.28;
+        if (subState === "drag") {
+          // Crisp follow right to the mouse cursor's 3D world position (zero lag, zero floaty detach!)
+          pullCurrentLocal.lerp(pullTargetLocal, 1 - Math.exp(-dt * 32));
+          poseUntyingBow(pullProgress, pullCurrentLocal, grabSide, elapsed);
+        } else if (subState === "auto_pull") {
+          autoPullElapsed += dt;
+          const u = Math.min(1, autoPullElapsed / AUTO_PULL_DUR);
+          const e = easeInOutCubic(u);
+          pullProgress = e;
+          pullCurrentLocal.set(
+            grabSide * (0.16 + e * 1.05),
+            -0.34 + e * 0.22 - Math.sin(u * Math.PI) * 0.08,
+            0.05 + e * 0.18,
+          );
+          poseUntyingBow(pullProgress, pullCurrentLocal, grabSide, elapsed);
+          if (u >= 1) {
+            releaseBouquet();
           }
         }
         return;
       }
 
+      // 3. Untied: Rapier3D falling flowers + whipping silk ribbon + flying wrapping paper (ZERO shader compiles!)
       if (state === "untied") {
         untieElapsed += dt;
 
-        // 1. Step Rapier3D physics at a fixed 60 Hz timestep for rock-solid determinism!
+        // 3a. Step Rapier3D physics at fixed 60Hz (lightweight, non-CCD, zero stutter)
         if (world) {
-          // Turn on flower-to-flower collisions after 0.28s once stems have cleared the tight tie-waist!
-          if (!interFlowerCollisionEnabled && untieElapsed >= 0.28) {
+          if (!interFlowerCollisionEnabled && untieElapsed >= 0.26) {
             interFlowerCollisionEnabled = true;
             for (const s of stems) {
               for (const c of s.colliders) c.setCollisionGroups(GROUPS_FLOWER_FULL);
             }
           }
 
-          rapierAccumulator = Math.min(0.08, rapierAccumulator + dt);
+          rapierAccumulator = Math.min(0.05, rapierAccumulator + dt);
           const STEP = 1 / 60;
           while (rapierAccumulator >= STEP) {
             world.timestep = STEP;
@@ -1023,16 +1265,14 @@ export function createBouquetPhysics(opts: {
             rapierAccumulator -= STEP;
           }
 
-          // Sync each Rapier3D dynamic body back into its stemUnit's local space!
           for (const s of stems) {
             if (!s.body) continue;
             const t = s.body.translation();
             const r = s.body.rotation();
             const lv = s.body.linvel();
-            // Soft landing foley when a stem touches down on the floor
             if (s.wasAirborne && t.y < floor + 0.55 && Math.abs(lv.y) < 1.2 && untieElapsed > 0.22) {
               s.wasAirborne = false;
-              playSoftLandSound(Math.hypot(lv.x, lv.y, lv.z) + 1.2);
+              playSoftLandSound(Math.hypot(lv.x, lv.y, lv.z) + 1.1);
             }
             tmpV.set(t.x, t.y, t.z);
             tmpQ.set(r.x, r.y, r.z, r.w);
@@ -1042,96 +1282,96 @@ export function createBouquetPhysics(opts: {
           }
         }
 
-        // 2. Animate waist ribbon band loosening & fading out quickly
-        if (bandMesh && bandClone) {
-          const u = Math.min(1, untieElapsed / 0.24);
-          const e = easeOutCubic(u);
-          (bandMesh as THREE.Mesh).scale.set(
-            bandBaseScale.x * (1 + e * 0.5),
-            bandBaseScale.y * (1 - e * 0.3),
-            bandBaseScale.z * (1 + e * 0.5),
-          );
-          (bandMesh as THREE.Mesh).position.y = bandBasePos.y - e * 0.14;
-          setEntryOpacity(bandClone, 1 - u * u);
+        // 3b. Waist ribbon band uncurls & shrinks away cleanly (ZERO material clone!)
+        if (bandMesh) {
+          const bm = bandMesh as THREE.Mesh;
+          if (untieElapsed < 0.24) {
+            const u = untieElapsed / 0.24;
+            const open = 1 + easeOutCubic(u) * 0.48;
+            const shrink = Math.max(0.001, 1 - u * u);
+            bm.scale.set(bandBaseScale.x * open, bandBaseScale.y * shrink, bandBaseScale.z * open);
+            bm.position.y = bandBasePos.y - u * 0.12;
+          } else {
+            bm.visible = false;
+          }
         }
 
-        // 3. Animate ribbon bow unraveling & fluttering away on the breeze
-        if (untieElapsed < 1.65) {
-          const drag = Math.exp(-dt * 1.45);
-          bowVel.x = bowVel.x * drag + 0.55 * dt;
-          bowVel.y = bowVel.y * drag + (0.65 + Math.sin(untieElapsed * 5.2) * 0.45) * dt;
-          bowVel.z = bowVel.z * drag;
+        // 3c. Untied live silk ribbon & opposite loose loop whip & flutter away on the breeze!
+        if (untieElapsed < 1.35) {
+          const drag = Math.exp(-dt * 1.6);
+          freeKnotVel.x = freeKnotVel.x * drag + grabSide * 0.7 * dt;
+          freeKnotVel.y = freeKnotVel.y * drag + (0.85 + Math.sin(untieElapsed * 7) * 0.45) * dt;
+          freeTipVel.x = freeTipVel.x * drag + grabSide * 0.9 * dt;
+          freeTipVel.y = freeTipVel.y * drag + (1.1 + Math.cos(untieElapsed * 6.5) * 0.55) * dt;
+          freeKnotPos.addScaledVector(freeKnotVel, dt);
+          freeTipPos.addScaledVector(freeTipVel, dt);
+
+          // Shrink smoothly once well clear in the sky (ZERO transparent shader compile!)
+          const vanish = untieElapsed < 0.85 ? 1 : Math.max(0.001, 1 - (untieElapsed - 0.85) / 0.48);
+          if (liveRibbon) {
+            liveRibbon.mesh.visible = vanish > 0.02;
+            tmpC1.lerpVectors(freeKnotPos, freeTipPos, 0.34);
+            tmpC1.y += Math.sin(untieElapsed * 10) * 0.12;
+            tmpC2.lerpVectors(freeKnotPos, freeTipPos, 0.68);
+            tmpC2.y -= Math.cos(untieElapsed * 9) * 0.12;
+            liveRibbon.setCurve(freeKnotPos, tmpC1, tmpC2, freeTipPos, 0.065, elapsed * 12);
+          }
+
+          // Opposite loose loop & knot flutter off gently and tuck away
           bow.position.addScaledVector(bowVel, dt);
+          bowVel.multiplyScalar(drag);
+          bowVel.y += 0.55 * dt;
           bowEuler.x += bowRotVel.x * dt;
           bowEuler.y += bowRotVel.y * dt;
           bowEuler.z += bowRotVel.z * dt;
           bow.quaternion.copy(bowBaseQuat).multiply(tmpQ.setFromEuler(bowEuler));
-          // Loops relax wide open as the bow comes untied
-          const openAmt = Math.min(1, untieElapsed / 0.35);
-          for (const p of bowParts) {
-            if (p.kind === "loop") {
-              p.obj.rotation.z = p.baseRot.z - p.side * openAmt * 0.55;
-              p.obj.scale.x = p.baseScale.x * (1 + openAmt * 0.35);
-            } else if (p.kind === "tail") {
-              p.obj.rotation.z = p.baseRot.z + p.side * (0.45 * openAmt + Math.sin(untieElapsed * 9 + p.side) * 0.25);
-            }
-          }
-          const bowFade = untieElapsed < 0.72 ? 1 : 1 - Math.min(1, (untieElapsed - 0.72) / 0.75);
-          for (const b of bowMeshes) setEntryOpacity(b, bowFade);
+          bow.scale.copy(bowBaseScale).multiplyScalar(vanish);
         } else {
-          for (const b of bowMeshes) setEntryOpacity(b, 0);
+          bow.visible = false;
+          if (liveRibbon) liveRibbon.mesh.visible = false;
         }
 
-        // 4. Animate EVERY wrapping paper sheet billowing outward & flying gracefully away in the breeze!
+        // 3d. Wrapping paper sheets billow open & fly upward/outward on the breeze (ZERO material clones!)
         for (const sh of sheets) {
           const localT = untieElapsed - sh.delay;
           if (localT <= 0) continue;
-          if (localT > 2.55) {
+          if (localT > 2.2) {
             sh.mesh.visible = false;
             continue;
           }
-          // Gentle aerodynamic breeze + paper flutter
-          const drag = Math.exp(-dt * 1.05);
+          const drag = Math.exp(-dt * 1.0);
           const flutter = Math.sin(localT * sh.flutterFreq + sh.flutterPhase);
           const crossFlutter = Math.cos(localT * (sh.flutterFreq * 0.78) + sh.flutterPhase);
-          sh.vel.x = sh.vel.x * drag + (1.15 + flutter * 0.55) * dt;
-          sh.vel.y = sh.vel.y * drag + (1.45 + crossFlutter * 0.65) * dt;
+          sh.vel.x = sh.vel.x * drag + (grabSide * 1.15 + flutter * 0.55) * dt;
+          sh.vel.y = sh.vel.y * drag + (1.65 + crossFlutter * 0.65) * dt;
           sh.vel.z = sh.vel.z * drag + (-0.35 + flutter * 0.35) * dt;
           sh.disp.addScaledVector(sh.vel, dt);
 
-          sh.rotEuler.x += (sh.rotVel.x + flutter * 0.85) * dt;
-          sh.rotEuler.y += (sh.rotVel.y + crossFlutter * 0.65) * dt;
-          sh.rotEuler.z += (sh.rotVel.z + flutter * 0.7) * dt;
+          sh.rotEuler.x += (sh.rotVel.x + flutter * 0.8) * dt;
+          sh.rotEuler.y += (sh.rotVel.y + crossFlutter * 0.6) * dt;
+          sh.rotEuler.z += (sh.rotVel.z + flutter * 0.65) * dt;
           tmpQ.setFromEuler(sh.rotEuler);
 
-          // Rotate cleanly around the sheet's own centroid (zero geometry mutation!)
-          tmpV.copy(sh.centroid).applyQuaternion(tmpQ);
+          // Scale gently down only once high & well clear of the viewport (zero alpha shader compile!)
+          const scaleFactor = localT < 1.35 ? 1 : Math.max(0.001, 1 - (localT - 1.35) / 0.8);
+          tmpV.copy(sh.centroid).multiplyScalar(scaleFactor).applyQuaternion(tmpQ);
           sh.mesh.position.copy(sh.basePos).add(sh.centroid).add(sh.disp).sub(tmpV);
           sh.mesh.quaternion.copy(sh.baseQuat).multiply(tmpQ);
-
-          // Fade smoothly only after flying high & clear of the falling flowers!
-          const fadeStart = 1.15;
-          const fadeDur = 1.25;
-          const alpha = localT < fadeStart ? 1 : Math.max(0, 1 - (localT - fadeStart) / fadeDur);
-          for (const c of sh.clonedMats) {
-            c.opacity = alpha;
-            c.depthWrite = alpha > 0.96;
-          }
-          sh.mesh.visible = alpha > 0.015;
+          sh.mesh.scale.copy(sh.baseScale).multiplyScalar(scaleFactor);
+          sh.mesh.visible = scaleFactor > 0.02;
         }
 
-        // 5. Collar leaves flutter softly out and settle flush onto the studio floor (y = floor + 0.025 in pivot space)
+        // 3e. Collar leaves flutter softly out and lie flat on the studio floor
         for (const l of leaves) {
           if (l.landed) continue;
           const flutter = Math.sin(untieElapsed * 6.5 + l.flutterPhase);
-          l.vel.x = l.vel.x * Math.exp(-dt * 1.55) + flutter * 0.3 * dt;
-          l.vel.z = l.vel.z * Math.exp(-dt * 1.55) + Math.cos(untieElapsed * 5.2 + l.flutterPhase) * 0.28 * dt;
+          l.vel.x = l.vel.x * Math.exp(-dt * 1.55) + flutter * 0.28 * dt;
+          l.vel.z = l.vel.z * Math.exp(-dt * 1.55) + Math.cos(untieElapsed * 5.2 + l.flutterPhase) * 0.26 * dt;
           l.vel.y = Math.max(-2.6, l.vel.y - 4.4 * dt);
           l.pivotPos.addScaledVector(l.vel, dt);
           if (l.pivotPos.y <= floor + 0.032) {
             l.pivotPos.y = floor + 0.032;
             l.landed = true;
-            // Align leaf cleanly flat along the horizontal studio floor (YXZ: yaw around Y first, then lay flat +90°!)
             tmpQ.setFromEuler(new THREE.Euler(Math.PI * 0.5, l.angle, 0, "YXZ"));
             tmpM.compose(l.pivotPos, tmpQ, ONE);
             tmpM2.multiplyMatrices(l.invParentInPivot, tmpM);
@@ -1144,98 +1384,80 @@ export function createBouquetPhysics(opts: {
           }
         }
 
-        // 6. Baby's breath / inner filler relaxes gently downward and dissolves softly into the petal burst
+        // 3f. Filler relaxes downward and tucks away cleanly via scale (ZERO material clone!)
         for (const f of fillers) {
-          const u = Math.min(1, untieElapsed / 0.62);
-          const e = easeOutCubic(u);
-          f.obj.position.y = f.basePos.y - e * 0.55;
-          f.obj.scale.setScalar(1 + e * 0.16);
-          const alpha = Math.max(0, 1 - u * u);
-          for (const m of f.meshes) setEntryOpacity(m, alpha);
-          if (alpha <= 0.015) f.obj.visible = false;
+          if (untieElapsed < 0.42) {
+            const u = untieElapsed / 0.42;
+            const e = easeOutCubic(u);
+            f.obj.position.y = f.basePos.y - e * 0.48;
+            f.obj.scale.copy(f.baseScale).multiplyScalar(Math.max(0.001, 1 - u * u));
+          } else {
+            f.obj.visible = false;
+          }
         }
         return;
       }
 
+      // 4. Re-tying: smooth magnetic flight back into the exact tied bouquet!
       if (state === "retying") {
         retieElapsed += dt;
         const u = Math.min(1, retieElapsed / RETIE_DUR);
         const e = easeOutCubic(u);
         const spring = u < 1 ? easeOutBack(Math.min(1, u * 1.04)) : 1;
 
-        // 1. Every fallen flower magnetically swoops back into its exact tied bouquet pose!
         for (const s of stems) {
-          const stagger = Math.min(0.18, (s.index % 6) * 0.025);
+          const stagger = Math.min(0.16, (s.index % 6) * 0.022);
           const su = Math.max(0, Math.min(1, (retieElapsed - stagger) / (RETIE_DUR - stagger)));
           const se = easeOutCubic(su);
           s.unit.position.lerpVectors(s.fromPos, s.basePos, se);
-          // Graceful upward arc as each flower gathers back into the crown
-          s.unit.position.y += Math.sin(su * Math.PI) * 0.28;
+          s.unit.position.y += Math.sin(su * Math.PI) * 0.26;
           s.unit.quaternion.slerpQuaternions(s.fromQuat, s.baseQuat, se);
         }
 
-        // 2. Collar leaves glide back into the collar
         for (const l of leaves) {
           l.mesh.position.lerpVectors(l.fromPos, l.basePos, e);
           l.mesh.quaternion.slerpQuaternions(l.fromQuat, l.baseQuat, e);
         }
 
-        // 3. Filler reappears softly inside the crown
-        const fillU = Math.max(0, Math.min(1, (u - 0.18) / 0.65));
+        const fillU = Math.max(0, Math.min(1, (u - 0.22) / 0.65));
         for (const f of fillers) {
+          f.obj.visible = fillU > 0.02;
           f.obj.position.lerpVectors(f.fromPos, f.basePos, easeOutCubic(fillU));
-          f.obj.scale.lerpVectors(f.fromScale, f.baseScale, easeOutCubic(fillU));
-          for (const m of f.meshes) setEntryOpacity(m, fillU);
+          f.obj.scale.copy(f.baseScale).multiplyScalar(Math.max(0.001, easeOutCubic(fillU)));
         }
 
-        // 4. Wrapping sheets glide gracefully back around the stems and wrap snugly!
         const wrapU = Math.max(0, Math.min(1, (u - 0.14) / 0.74));
         const wrapE = easeOutCubic(wrapU);
         for (const sh of sheets) {
-          // Bring them in from a tidy nearby halo rather than far off-screen so the wrap-back looks crisp & lush
-          const nearX = sh.basePos.x + Math.sin(sh.angle) * 1.45;
-          const nearY = sh.basePos.y + 0.95;
-          const nearZ = sh.basePos.z + Math.cos(sh.angle) * 1.25;
-          tmpV.set(nearX, nearY, nearZ);
+          tmpV.set(
+            sh.basePos.x + Math.sin(sh.angle) * 1.4,
+            sh.basePos.y + 0.9,
+            sh.basePos.z + Math.cos(sh.angle) * 1.2,
+          );
           sh.mesh.position.lerpVectors(tmpV, sh.basePos, wrapE);
           sh.mesh.quaternion.slerpQuaternions(sh.fromQuat, sh.baseQuat, wrapE);
-          sh.mesh.scale.lerpVectors(sh.fromScale, sh.baseScale, wrapE);
-          const alpha = Math.min(1, Math.max(sh.fromOpacity, wrapU * 1.35));
-          for (const c of sh.clonedMats) {
-            c.opacity = alpha;
-            c.depthWrite = alpha > 0.96;
-          }
+          sh.mesh.scale.copy(sh.baseScale).multiplyScalar(0.25 + 0.75 * wrapE);
           sh.mesh.visible = true;
         }
 
-        // 5. Ribbon band & satin bow cinch neatly back onto the waist with a crisp spring pop!
-        const bowU = Math.max(0, Math.min(1, (u - 0.42) / 0.58));
+        const bowU = Math.max(0, Math.min(1, (u - 0.44) / 0.56));
         const bowE = easeOutCubic(bowU);
-        if (bandMesh && bandClone) {
-          (bandMesh as THREE.Mesh).position.lerpVectors(
-            tmpV.set(bandBasePos.x, bandBasePos.y - 0.15, bandBasePos.z),
-            bandBasePos,
-            bowE,
+        if (bandMesh) {
+          const bm = bandMesh as THREE.Mesh;
+          bm.visible = bowU > 0.05;
+          bm.position.set(bandBasePos.x, THREE.MathUtils.lerp(bandBasePos.y - 0.12, bandBasePos.y, bowE), bandBasePos.z);
+          bm.scale.set(
+            THREE.MathUtils.lerp(bandBaseScale.x * 1.32, bandBaseScale.x, bowE),
+            THREE.MathUtils.lerp(bandBaseScale.y * 0.2, bandBaseScale.y, bowE),
+            THREE.MathUtils.lerp(bandBaseScale.z * 1.32, bandBaseScale.z, bowE),
           );
-          (bandMesh as THREE.Mesh).scale.set(
-            THREE.MathUtils.lerp(bandBaseScale.x * 1.3, bandBaseScale.x, bowE),
-            THREE.MathUtils.lerp(bandBaseScale.y * 0.8, bandBaseScale.y, bowE),
-            THREE.MathUtils.lerp(bandBaseScale.z * 1.3, bandBaseScale.z, bowE),
-          );
-          setEntryOpacity(bandClone, bowU);
         }
-        tmpV.set(bowBasePos.x + 0.45, bowBasePos.y + 0.35, bowBasePos.z + 0.6);
-        bow.position.lerpVectors(tmpV, bowBasePos, bowE);
+        bow.visible = bowU > 0.05;
+        bow.position.lerpVectors(bowFromPos, bowBasePos, bowE);
         bow.quaternion.slerpQuaternions(bowFromQuat, bowBaseQuat, bowE);
-        bow.scale.copy(bowBaseScale).multiplyScalar(0.75 + 0.25 * Math.min(1.06, spring));
-        for (const p of bowParts) {
-          p.obj.rotation.z = THREE.MathUtils.lerp(p.obj.rotation.z, p.baseRot.z, bowE);
-          p.obj.scale.lerp(p.baseScale, bowE);
-        }
-        for (const b of bowMeshes) setEntryOpacity(b, bowU);
+        bow.scale.copy(bowBaseScale).multiplyScalar(Math.max(0.001, Math.min(1.06, spring * bowE)));
 
         if (u >= 1) {
-          // Restore exact original transforms & shared materials (zero drift!)
           for (const s of stems) {
             s.unit.position.copy(s.basePos);
             s.unit.quaternion.copy(s.baseQuat);
@@ -1248,21 +1470,21 @@ export function createBouquetPhysics(opts: {
             sh.mesh.position.copy(sh.basePos);
             sh.mesh.quaternion.copy(sh.baseQuat);
             sh.mesh.scale.copy(sh.baseScale);
+            sh.mesh.visible = true;
           }
           for (const f of fillers) {
             f.obj.position.copy(f.basePos);
             f.obj.quaternion.copy(f.baseQuat);
             f.obj.scale.copy(f.baseScale);
+            f.obj.visible = true;
           }
           if (bandMesh) {
             (bandMesh as THREE.Mesh).position.copy(bandBasePos);
             (bandMesh as THREE.Mesh).scale.copy(bandBaseScale);
+            (bandMesh as THREE.Mesh).visible = true;
           }
-          bow.position.copy(bowBasePos);
-          bow.quaternion.copy(bowBaseQuat);
-          bow.scale.copy(bowBaseScale);
           resetBowParts();
-          restoreAllMaterials();
+          subState = "idle";
           setState("tied");
         }
       }
@@ -1270,9 +1492,12 @@ export function createBouquetPhysics(opts: {
 
     dispose() {
       disposed = true;
-      pendingUntie = false;
+      pendingRapierSpawn = false;
       freeRapierWorld();
-      restoreAllMaterials();
+      if (liveRibbon) {
+        liveRibbon.mesh.removeFromParent();
+        liveRibbon.geo.dispose();
+      }
     },
   };
 }

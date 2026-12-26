@@ -3263,7 +3263,7 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   const FOLLOW_REACH = 0.6;
   const followMouse = (e: PointerEvent) => {
-    if (e.pointerType !== "mouse" || !motion || dragging) return; // with reduced motion, nothing moves on its own
+    if (e.pointerType !== "mouse" || !motion || dragging || bouquetPhysics?.grabbing) return; // with reduced motion or ribbon pull, stay steady
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     // Measured from the middle of the visible part (left of a docked note), -1 to 1 each way.
