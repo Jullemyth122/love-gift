@@ -555,6 +555,18 @@ export function createBouquetPhysics(opts: {
 
   if (!stems.length || !bowGroup || !sheets.length) return null;
 
+  // Measure the front wrapping-paper lip height in root space so plucked/returned stems rise cleanly OVER the wrapper
+  // and tuck straight down into the open bouquet mouth (NEVER slicing through the front tissue paper!).
+  let wrapFrontLipY = 0.78;
+  for (const sh of sheets) {
+    if (sh.sleeve) continue;
+    const bb = sh.mesh.geometry.boundingBox;
+    if (!bb) continue;
+    if (sh.centroid.z >= -0.15) {
+      wrapFrontLipY = Math.max(wrapFrontLipY, sh.basePos.y + bb.max.y);
+    }
+  }
+
   // Pre-warm Rapier3D WASM & real studio paper/silk foley buffers silently in the background!
   preloadRapier()?.catch(() => {});
   preloadFoleyBuffers();
@@ -648,8 +660,42 @@ export function createBouquetPhysics(opts: {
   const fallingPetalsGroup = new THREE.Group();
   pivot.add(fallingPetalsGroup);
 
-  const PLUCK_DUR = 0.56;
-  const RETURN_DUR = 0.54;
+  const PLUCK_DUR = 0.78;
+  const RETURN_DUR = 0.82;
+  const arcP1 = new THREE.Vector3();
+  const arcP2 = new THREE.Vector3();
+  const arcAxis = new THREE.Vector3();
+
+  /** Evaluates a smooth cubic Bezier trajectory that lifts the stem cleanly ABOVE the bouquet's front wrapper lip
+   *  and slides straight along the flower's own stem axis into/out of the open bouquet mouth (ZERO wrapper clipping!). */
+  const evalCubicBezier = (
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    p3: THREE.Vector3,
+    t: number,
+    out: THREE.Vector3,
+  ) => {
+    const omt = 1 - t;
+    const omt2 = omt * omt;
+    const t2 = t * t;
+    out.set(
+      omt2 * omt * p0.x + 3 * omt2 * t * p1.x + 3 * omt * t2 * p2.x + t2 * t * p3.x,
+      omt2 * omt * p0.y + 3 * omt2 * t * p1.y + 3 * omt * t2 * p2.y + t2 * t * p3.y,
+      omt2 * omt * p0.z + 3 * omt2 * t * p1.z + 3 * omt * t2 * p2.z + t2 * t * p3.z,
+    );
+  };
+
+  /** Computes exact clearance distance along a flower's resting bouquet stem axis so its bottom tip (at held scale)
+   *  clears cleanly ABOVE the front wrapper lip while keeping the entire bloom visible inside the viewport! */
+  const clearanceAlongSlot = (stem: StemRec, slotPosWorld: THREE.Vector3, slotQuatWorld: THREE.Quaternion, activeScale: number, axisOut: THREE.Vector3) => {
+    axisOut.copy(stem.headLocal).sub(stem.footLocal).normalize().applyQuaternion(slotQuatWorld);
+    const scaledFootDrop = Math.abs(tmpV3.copy(stem.footLocal).applyQuaternion(slotQuatWorld).y) * activeScale;
+    const rimWorldY = pivot.position.y + wrapFrontLipY;
+    const targetComY = rimWorldY + scaledFootDrop + 0.18;
+    const neededRise = targetComY - slotPosWorld.y;
+    return Math.max(1.45, Math.min(2.25, neededRise / Math.max(0.55, axisOut.y)));
+  };
   let holdDist = 5.2;
   let holdScale = 0.78;
   let draggingHeld = false;
@@ -2078,7 +2124,8 @@ export function createBouquetPhysics(opts: {
 
       // 1. Tied idle, held single-flower motion, returning flowers, & playful elastic bow recoil
       if (state === "tied") {
-        // 1a. Smoothly animate any returning flower(s) sliding back down into their exact bouquet slot!
+        // 1a. Smoothly animate any returning flower(s): rise clear ABOVE the front wrapper lip, align above the
+        //     bouquet mouth, and glide straight DOWN along its stem axis into its exact slot (ZERO wrapper clipping!).
         if (returningStems.length) {
           for (let i = returningStems.length - 1; i >= 0; i--) {
             const r = returningStems[i];
@@ -2091,11 +2138,20 @@ export function createBouquetPhysics(opts: {
             tmpV2.copy(r.stem.basePos).applyMatrix4(r.stem.parent.matrixWorld);
             r.stem.parent.getWorldQuaternion(tmpQ2).multiply(r.stem.baseQuat);
 
-            tmpV.lerpVectors(r.fromWorldPos, tmpV2, e);
-            // Graceful upward arc so the stem glides neatly DOWN into the wrapping paper collar
-            tmpV.y += Math.sin(u * Math.PI) * 0.42;
-            tmpQ.slerpQuaternions(r.fromWorldQuat, tmpQ2, e);
-            const scl = THREE.MathUtils.lerp(r.fromScale, 1, e);
+            const clearDist = clearanceAlongSlot(r.stem, tmpV2, tmpQ2, r.fromScale, arcAxis);
+            // P2 sits directly along the stem's resting bouquet axis cleanly above the open bouquet collar
+            arcP2.copy(tmpV2).addScaledVector(arcAxis, clearDist * 1.12);
+            // P1 lifts cleanly UP in front of the wrapper (never cutting inward before clearing the rim!)
+            arcP1.copy(r.fromWorldPos);
+            arcP1.y = Math.max(r.fromWorldPos.y + 1.05, arcP2.y + 0.12);
+            evalCubicBezier(r.fromWorldPos, arcP1, arcP2, tmpV2, e, tmpV);
+
+            // Finish aligning the stem angle BEFORE descending straight into the bouquet mouth!
+            const rotE = easeInOutCubic(Math.min(1, u / 0.62));
+            tmpQ.slerpQuaternions(r.fromWorldQuat, tmpQ2, rotE);
+            // Keep compact held scale while gliding over the wrapper lip, then expand to 1.0 cleanly inside the bouquet mouth!
+            const sclE = easeInOutCubic(Math.max(0, (u - 0.52) / 0.48));
+            const scl = THREE.MathUtils.lerp(r.fromScale, 1, sclE);
 
             if (u >= 1) {
               r.stem.unit.position.copy(r.stem.basePos);
@@ -2176,11 +2232,20 @@ export function createBouquetPhysics(opts: {
             heldElapsed += safeDt;
             const u = Math.min(1, heldElapsed / PLUCK_DUR);
             const e = easeInOutCubic(u);
-            heldWorldPos.lerpVectors(heldFromWorldPos, tmpV2, e);
-            // Lift cleanly UP out of the bouquet collar before gliding forward to your hand!
-            heldWorldPos.y += Math.sin(u * Math.PI) * 0.42;
-            heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, e);
-            heldScale = THREE.MathUtils.lerp(1, holdScale, e);
+            // Pull straight UP along the stem's resting bouquet axis out the open top, clear over the front wrapper lip
+            // while staying 100% visible in frame, and glide forward down into your hand (ZERO wrapper clipping!).
+            const clearDist = clearanceAlongSlot(heldStem, heldFromWorldPos, heldFromWorldQuat, holdScale, arcAxis);
+            arcP1.copy(heldFromWorldPos).addScaledVector(arcAxis, clearDist * 1.12);
+            arcP2.copy(tmpV2);
+            arcP2.y = Math.max(tmpV2.y + 1.05, arcP1.y + 0.12);
+            evalCubicBezier(heldFromWorldPos, arcP1, arcP2, tmpV2, e, heldWorldPos);
+
+            // Keep stem aligned with the bouquet mouth as it lifts out, then turn gracefully to face the viewer!
+            const rotE = easeInOutCubic(Math.max(0, (u - 0.24) / 0.76));
+            heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, rotE);
+            // Scale cleanly to compact held size before crossing the front lip so the stem foot clears smoothly!
+            const sclE = easeInOutCubic(Math.min(1, u / 0.48));
+            heldScale = THREE.MathUtils.lerp(1, holdScale, sclE);
             if (u >= 1) heldPhase = "held";
           } else {
             heldWorldPos.copy(tmpV2);
