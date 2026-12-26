@@ -193,6 +193,22 @@ export function createInteractiveSuite(opts: InteractiveSuiteOptions): Interacti
   const trackT = <T extends THREE.Texture>(t: T) => { ownedTexs.push(t); return t; };
 
   const bounds = measureArrangement(opts.arrangementGroup);
+  // Measure the actual bloom crown center/top in arrangementGroup local space (much tighter & more accurate than full rotated bounds!)
+  const bloomCrown = (() => {
+    opts.arrangementGroup.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(opts.arrangementGroup.matrixWorld).invert();
+    const tmp = new THREE.Vector3();
+    let maxY = -Infinity, sumX = 0, sumY = 0, sumZ = 0, n = 0;
+    for (const b of opts.blooms) {
+      b.getWorldPosition(tmp).applyMatrix4(inv);
+      maxY = Math.max(maxY, tmp.y);
+      sumX += tmp.x; sumY += tmp.y; sumZ += tmp.z; n++;
+    }
+    if (n > 0 && Number.isFinite(maxY)) {
+      return { x: sumX / n, y: sumY / n, z: sumZ / n, topY: maxY };
+    }
+    return { x: 0, y: bounds.center.y + 0.35, z: 0, topY: bounds.max.y - 0.3 };
+  })();
   const ribbonInfo = findRibbonAnchor(opts.arrangementGroup);
   const accent = new THREE.Color(opts.accentHex);
   const ribbonCol = new THREE.Color(opts.ribbonHex);
@@ -1067,7 +1083,8 @@ export function createInteractiveSuite(opts: InteractiveSuiteOptions): Interacti
     hitMesh.userData.noAO = true;
     root.add(hitMesh);
 
-    root.position.set(0.04, bounds.max.y - 0.14, 0.12);
+    // Nestle the candle/sparkler/wish dandelion directly inside the flower crown so the flame sits right above the blooms, never clipped off-screen!
+    root.position.set(bloomCrown.x + 0.02, bloomCrown.topY - 0.16, bloomCrown.z + 0.08);
     opts.arrangementGroup.add(root);
     wish = { root, hitMesh, flame, light, smoke, sparks, kind: wKind, active: true, micListening: false, micStream: null, micCtx: null, micAnalyser: null, micData: null };
   }
@@ -1195,13 +1212,14 @@ export function createInteractiveSuite(opts: InteractiveSuiteOptions): Interacti
 
     for (let i = 0; i < count; i++) {
       const u = (i / (count - 1)) - 0.5; // -0.5 .. 0.5
-      const ang = u * 1.65;
-      const r = Math.max(1.32, bounds.radius + 0.28);
+      const ang = u * 1.95;
+      const r = Math.max(1.38, bounds.radius + 0.34);
       const pivot = new THREE.Group();
-      pivot.position.set(Math.sin(ang) * r, bounds.max.y + 0.72 - Math.abs(u) * 0.22, Math.cos(ang) * r * 0.42 - 0.15);
+      // Frame the bouquet shoulders cleanly inside the viewport (never cut off above the top edge!)
+      pivot.position.set(Math.sin(ang) * r, bloomCrown.topY + 0.58 - Math.abs(u) * 0.28, Math.cos(ang) * r * 0.42 - 0.12);
 
-      const len = 0.36 + (i % 3) * 0.08;
-      const thread = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.0025, 0.0025, len, 6)), threadMat);
+      const len = 0.22 + (i % 3) * 0.06;
+      const thread = new THREE.Mesh(trackG(new THREE.CylinderGeometry(0.003, 0.003, len, 6)), threadMat);
       thread.position.y = -len / 2;
       pivot.add(thread);
 
@@ -1295,7 +1313,8 @@ export function createInteractiveSuite(opts: InteractiveSuiteOptions): Interacti
     hitMesh.userData.noAO = true;
     can.add(hitMesh);
 
-    const basePos = new THREE.Vector3(Math.max(1.18, bounds.radius + 0.12), bounds.max.y + 0.52, 0.24);
+    const basePos = new THREE.Vector3(Math.max(1.26, bounds.radius + 0.18), bloomCrown.topY + 0.16, 0.28);
+    can.scale.setScalar(1.22);
     can.position.copy(basePos);
     pivotGroup.add(can);
 

@@ -1399,6 +1399,9 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   if (interactions.has("waxEnvelope")) {
     for (let i = gifts.length - 1; i >= 0; i--) if (gifts[i].kind === "letter") gifts.splice(i, 1);
   }
+  if (interactions.has("miniGift")) {
+    for (let i = gifts.length - 1; i >= 0; i--) if (gifts[i].kind === "ring" || gifts[i].kind === "teddy") gifts.splice(i, 1);
+  }
   const interactionList = [...interactions];
   const charmKind: CharmKind | undefined = interactions.has("ribbonCharm")
     ? (/\b(?:moon|crescent)\b/i.test(lowerAll) ? "moon"
