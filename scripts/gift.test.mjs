@@ -1521,26 +1521,3 @@ test('botanical 3D holiday tree designer & Christmas houses world parses species
  assert.equal(flowerSpec('Papercraft floral Christmas tree with golden stars').diorama,'papercraftFlowerTree');
  assert.equal(flowerSpec('Inside a paper house with a couple, pet cat, dog, lit Christmas tree and pink peonies').diorama,'papercraftCozyHome');
 });
-test('hologram 3D window vocabulary activates off-axis mixed-reality bouquet mode cleanly without clashing with spectrums',()=>{
- const holoBouquet=flowerSpec('Hologram flowers bouquet of red roses and peonies');
- assert.equal(holoBouquet.hologram,true);
- assert.equal(holoBouquet.setting,'bouquet');
- assert.equal(holoBouquet.sky,'day');
- assert.equal(holoBouquet.spectrum,undefined);
- assert.ok(describeSpec(holoBouquet).title.toLowerCase().includes('hologram bouquet'));
- assert.ok(describeSpec(holoBouquet).tags.includes('Hologram 3D window'));
-
- const holoSimple=flowerSpec('Hologram flowers bouquet');
- assert.equal(holoSimple.hologram,true);
- assert.equal(holoSimple.setting,'bouquet');
-
- const mixed=flowerSpec('Mixed reality ocean blue roses bouquet');
- assert.equal(mixed.hologram,true);
- assert.equal(mixed.setting,'bouquet');
- assert.deepEqual(mixed.colors,['blue']);
-
- // Explicit holographic prism / 4-slice spectrum stays untouched!
- const prism=flowerSpec('Holographic prism red roses');
- assert.equal(prism.spectrum,'holoPrism');
- assert.equal(prism.hologram,undefined);
-});

@@ -29,7 +29,7 @@ const recipe = [
   ["Pose & setting", "on the beach with ocean waves, two roses bending into a heart, in a meadow, in a glass vase"],
   ["Sky & light", "under the aurora borealis, by moonlight, at sunset, at golden hour, at dawn"],
   ["Motion & magic", "fluorescent green, crystal dew, glowing seafoam, blowing in the wind, optical lens flare, fireflies"],
-  ["Style & lens", "hologram flowers bouquet, papercraft Christmas house, cinematic bokeh, dark moody editorial, broken glass, mesh toon, ASCII art"],
+  ["Style & lens", "papercraft Christmas house, cinematic bokeh, dark moody editorial, broken glass, mesh toon, ASCII art"],
   ["Company & friends", "with butterflies, WALL-E and EVE, a ginger kitten, a blocky couple"],
 ] as const;
 

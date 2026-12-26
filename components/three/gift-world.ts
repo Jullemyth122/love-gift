@@ -28,7 +28,6 @@ const BLOCKY_SKINS: Record<string, BlockySkin[]> = {
 import { clouds, mist, rain, shimmer, snow, type Layer, type Surface } from "./nature";
 import { createFinish, createSky, createSkyLight, groundFor, hazeOf, robotsOutdoors, skyFor, studioSweep } from "./environment";
 import { auroraPaletteFor, createAuroraSky, type AuroraSkyLayer } from "./aurora";
-import { applyOffAxisProjection, createHologramChamber, createHologramTracker, type HologramChamber, type HologramTrackerStatus } from "./hologram";
 import { detectDeviceGpuProfile, probeWebGPUComputeDevice } from "./device-profile";
 import type { ArtMode } from "./art-pass";
 import { armShatterAudio, playGlassShatterSound } from "./shatter-sound";
@@ -101,11 +100,6 @@ export type GiftWorld = {
   resetView(): void;
   /** Turns an open pop-up book of several rooms to its next room (as tapping it does). */
   turnPage(): void;
-  /** Live Hologram 3D Window camera/gyro controls (active when `spec.hologram` is true). */
-  startHologramCamera(): Promise<{ ok: boolean; error?: string }>;
-  startHologramGyro(): Promise<{ ok: boolean; error?: string }>;
-  stopHologramTracker(): void;
-  recenterHologram(): void;
   /** Renders a still snapshot at `timeSec` after shaders and async models settle and returns a PNG data URL. */
   renderAt?(spec: FlowerSpec, timeSec?: number): Promise<string>;
 };
@@ -453,8 +447,6 @@ export function createGiftWorld(host: HTMLElement, options: {
   onSwitching?: (switching: boolean) => void;
   /** A pop-up book of more than one room, once open: how many rooms and which faces the viewer (null: none showing). */
   onPages?: (pages: { count: number; at: number } | null) => void;
-  /** Status updates from the Hologram 3D Window head/motion tracker. */
-  onHologram?: (status: HologramTrackerStatus) => void;
 }): GiftWorld {
   const { stage, motion, gift } = options;
   const hero = stage === "hero";
@@ -737,17 +729,6 @@ export function createGiftWorld(host: HTMLElement, options: {
    */
   let toon = 0, toonSweepIn = 0, wash = 0, painted = false, field = false;
   let artMode: ArtMode = "none", brokenGlass = false;
-  let hologramMode = false;
-  let hologramChamber: HologramChamber | null = null;
-  const holoEye = { x: 0, y: 0, z: 0, trackX: 0, trackY: 0, trackZ: 0 };
-  const hologramTracker = createHologramTracker(
-    (nx, ny, nz) => {
-      holoEye.trackX = nx;
-      holoEye.trackY = ny;
-      holoEye.trackZ = nz;
-    },
-    status => options.onHologram?.(status),
-  );
   let spectrumMode: SpectrumMode | undefined;
   let spectrumSoloSlice = -1;
   const isQuadrantSuite = (m?: SpectrumMode) => m === "futuristic" || m === "byobu" || m === "comic" || m === "girly" || m === "chaotic";
@@ -858,43 +839,6 @@ export function createGiftWorld(host: HTMLElement, options: {
     p.x = THREE.MathUtils.clamp(p.x, -limit.x, limit.x); p.y = THREE.MathUtils.clamp(p.y, -limit.y, limit.y);
   };
   const placeCamera = () => {
-    // Mixed-Reality Hologram 3D Window: true Kooima generalized off-axis perspective frustum!
-    // The front bezel of the recessed chamber stays locked flush to the viewport plane while moving
-    // your head (webcam), tilting your phone (gyro), or gliding your pointer shifts the asymmetric
-    // frustum so you literally peek around all sides of the 3D bouquet!
-    if (hologramMode && hologramChamber) {
-      const aspect = width && height ? Math.max(0.35, width / height) : camera.aspect || 1;
-      const subjTop = Number.isFinite(view.top) && view.top > 0.3 ? view.top : Math.max(2.4, view.above * 2);
-      const centerY = floor + subjTop * 0.50;
-      const winHalfH = Math.max(1.38, subjTop * 0.54) * zoom;
-      const winHalfW = winHalfH * aspect;
-      // Place the glass window slightly forward of the bouquet center so front blooms gently pop out of the screen!
-      const windowZ = 0.68;
-      hologramChamber.fit(winHalfW, winHalfH, centerY, windowZ);
-      const trackerLive = hologramTracker.getMode() !== "pointer";
-      // When idle with no camera/gyro, run a silky subtle figure-8 showcase breath so depth is immediately unmistakable.
-      const idleBreathX = !trackerLive && !following ? Math.sin(clock * 0.55) * 0.34 * idle : 0;
-      const idleBreathY = !trackerLive && !following ? Math.sin(clock * 0.38) * 0.16 * idle : 0;
-      const rawNx = trackerLive ? holoEye.trackX : THREE.MathUtils.clamp(steer.x + idleBreathX, -1, 1);
-      const rawNy = trackerLive ? holoEye.trackY : THREE.MathUtils.clamp(steer.y + idleBreathY, -1, 1);
-      const rawNz = trackerLive ? holoEye.trackZ : 0;
-      holoEye.x = rawNx;
-      holoEye.y = rawNy;
-      holoEye.z = rawNz;
-      const baseEyeZ = Math.max(4.4, winHalfH * 3.15);
-      const eyeX = rawNx * Math.min(winHalfW * 1.45, 3.35) + pan.x;
-      const eyeY = rawNy * Math.min(winHalfH * 1.15, 2.25) + pan.y;
-      const eyeZ = Math.max(2.6, baseEyeZ * (1 - rawNz * 0.34));
-      camDistance = eyeZ;
-      applyOffAxisProjection(camera, winHalfW, winHalfH, centerY, windowZ, eyeX, eyeY, eyeZ, width > 0 ? insetNow / width : 0);
-      const fog = scene.fog as THREE.Fog | null;
-      if (fog) {
-        if (field) { fog.near = eyeZ + 3.0; fog.far = eyeZ + 42; }
-        else if (current?.surface === "beach") { fog.near = eyeZ + 26; fog.far = eyeZ + 92; }
-        else { fog.near = eyeZ + view.radius * 0.9; fog.far = fog.near + 9; }
-      }
-      return;
-    }
     // Pull back far enough that the scene's full width fits, so tall or narrow canvases never crop it.
     // Fitted to the part of the canvas left visible beside a panel (the note), if one covers the right side.
     const visibleAspect = width && height ? Math.max(0.3, (width - insetNow) / height) : camera.aspect || 1;
@@ -1768,19 +1712,6 @@ export function createGiftWorld(host: HTMLElement, options: {
     const flowersCopy = parts.some(part => part.kind === "flowers") ? current.group.clone() : null;
     options.onPages?.(null);
     holder.position.y = holderY = floor - current.base + (current.floats ? 0.35 : 0);
-    const wasHologram = hologramMode;
-    if (hologramChamber) { hologramChamber.dispose(); hologramChamber = null; }
-    hologramMode = Boolean(spec.hologram && gift === "roses" && !inBook);
-    if (!hologramMode) {
-      if (hologramTracker.getMode() !== "pointer") hologramTracker.stop();
-      if (wasHologram) camera.updateProjectionMatrix();
-    }
-    sky.mesh.visible = true;
-    if (hologramMode) {
-      const darkSky = spec.sky === "night" || spec.sky === "sunset";
-      hologramChamber = createHologramChamber(current.accent?.body ?? "#5b86cc", darkSky);
-      scene.add(hologramChamber.group);
-    }
     const isDarkVoidSpec = Boolean(
       spec.spectrum &&
       spec.spectrum !== "sumie" &&
@@ -3556,13 +3487,11 @@ export function createGiftWorld(host: HTMLElement, options: {
     const swayNow = collage || groundedWorld ? 0 : Math.sin(t * 0.3) * 0.1 * idle;
     turnNow += (turnY - turnNow) * (1 - Math.exp(-dt * (dragging ? 14 : 6)));
     // Looking around turns the scene, its sky and its light together, as if the viewer stepped around it; the sway is
-    // the gift turning on its own, so the sky stays put for that. In Hologram 3D Window mode, pointer & head movement
-    // drive pure off-axis frustum projection instead of spinning the bouquet!
-    const viewTurn = hologramMode ? turnTo(turnNow) : turnTo(turnNow + steer.x * LOOK_TURN);
-    pivot.rotation.y = hologramMode ? viewTurn : turnTo(viewTurn + swayNow);
+    // the gift turning on its own, so the sky stays put for that. Never more than ±15° from facing the viewer.
+    const viewTurn = turnTo(turnNow + steer.x * LOOK_TURN);
+    pivot.rotation.y = turnTo(viewTurn + swayNow);
     sky.mesh.rotation.y = scene.environmentRotation.y = viewTurn;
     if (auroraLayer) { auroraLayer.object.rotation.y = viewTurn; auroraLayer.update(t, viewTurn); }
-    if (hologramChamber) hologramChamber.update(t, holoEye.x * 2.4, holoEye.y * 1.6);
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));
     const lift = current?.floats ? Math.sin(t * 0.9) * 0.06 : 0;
     pivot.position.y = lift;
@@ -3689,10 +3618,6 @@ export function createGiftWorld(host: HTMLElement, options: {
     },
     open: openBox,
     turnPage() { turnPage(); },
-    startHologramCamera: () => hologramTracker.startCamera(),
-    startHologramGyro: () => hologramTracker.startGyro(),
-    stopHologramTracker: () => hologramTracker.stop(),
-    recenterHologram: () => hologramTracker.recenter(),
     look(yawDeg: number, tiltDeg: number) { look(THREE.MathUtils.degToRad(yawDeg), THREE.MathUtils.degToRad(tiltDeg)); },
     zoomBy,
     resetView,
@@ -3712,8 +3637,6 @@ export function createGiftWorld(host: HTMLElement, options: {
       worldDisposed = true;
       renderer.setAnimationLoop(null);
       placeDispose?.(); placeDispose = undefined;
-      hologramTracker.dispose();
-      if (hologramChamber) { hologramChamber.dispose(); hologramChamber = null; }
       if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
       airToken++; holdToken++; switchToken++; cancelPendingSwitch(); // (nothing waiting on a compile or switch comes in now)
       clearBox(); clearSprays(); scene.remove(boxGroup);

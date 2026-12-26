@@ -904,17 +904,6 @@ export const guideGroups: SampleGroup[] = [
     ],
   },
   {
-    title: "Hologram 3D Window",
-    tip: "Say “hologram” with any bouquet or flowers to turn your screen into an off-axis 3D glass window. Glide your cursor or tap “Track my head” to peek around the sides, top & bottom of the bouquet in real time.",
-    prompts: [
-      "Hologram flowers bouquet of red roses and peonies",
-      "Hologram bouquet of ocean blue roses, peonies and lilies",
-      "Hologram bouquet of pink tulips and white roses with a silver ribbon",
-      "Hologram bouquet of lavender roses and baby's breath in black paper",
-      "Hologram bouquet of golden sunflowers and white daisies",
-    ],
-  },
-  {
     title: "More florist flowers",
     tip: "Proteas, anemones, poppies, chrysanthemums, baby’s breath, sweet peas, alstroemerias, anthuriums, birds of paradise, plumerias, cornflowers and over a hundred more. Name the ones they love.",
     prompts: [

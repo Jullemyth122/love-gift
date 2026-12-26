@@ -219,8 +219,6 @@ export type FlowerSpec = {
   fluorescentSelf?: true;
   /** Explicit color requested for the aurora borealis / northern lights (e.g. "green aurora borealis", "red aurora borealis"), independent of the flowers' own colors. */
   auroraColor?: AuroraColor;
-  /** Mixed-reality off-axis 3D window portal ("Hologram flowers bouquet"): head/camera/pointer tracked asymmetric frustum inside a glowing architectural depth chamber! */
-  hologram?: true;
 };
 
 /** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
@@ -1372,25 +1370,12 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ? (/\b(?:girl|woman|lady|girlfriend|wife|daughter|mom|mother|sister|she|her|queen|princess)\b/i.test(lowerAll) ? "girl" : "boy")
     : undefined;
 
-  // Mixed-reality Off-Axis 3D Window ("Hologram flowers bouquet", "hologram red roses bouquet", "mixed reality", "3d window"):
-  // Preserves the real Aphrodite environment (sky, studio backdrop, ground, shadows, sunlight/sunset/night/aurora)
-  // while enabling true off-axis perspective projection & head/camera/tilt tracking!
-  const wantsHologram = (
-    /\b(?:hologram|holograms|mixed\s+reality|3d\s+window|parallax\s+window|head[-\s]?tracked|off[-\s]?axis)\b/i.test(text)
-    || (/\bholographic\b/i.test(text) && !/\b(?:prism|nebula|scanlines?)\b/i.test(text))
-  ) && !/\b(?:hologram\s+(?:style|look)|quadrant|4[-\s]?slice|four[-\s]?slice|split[-\s]?screen)\b/i.test(text);
-  const hologramEligible = wantsHologram && !book && !isPapercraft && setting !== "underwater" && setting !== "moonpond";
-  const hologram = hologramEligible ? (true as const) : undefined;
-  if (hologram) {
-    unbox = false;
-  }
-
   return {
     flowers: entries, kinds: entries.map(f => f.kind), colors, colorful,
     shade: deep ? "deep" : soft ? "soft" : "true",
     setting, count, mood,
     ...(pairAct ? { pair: pairAct } : diorama === "papercraftCozyHome" && /\b(?:couple|two\s+people|family|friends|together|lovers|partners|husband|wife|boyfriend|girlfriend|boy\s+and\s+girl|man\s+and\s+woman)\b/i.test(lowerAll) ? { pair: "hands" as const } : {}),
-    // The moonlit pond is always at night, and always has its fireflies; Hologram preserves the natural sky & environment!
+    // The moonlit pond is always at night, and always has its fireflies.
     sky: setting === "moonpond" ? "night" : sky ?? impliedSky ?? "day",
     weather: [...weather], effects: setting === "moonpond" && !effects.has("fireflies") ? [...effects, "fireflies"] : [...effects], creatures: company, flowing, ...(bare ? { bare } : {}), ...(holder ? { holder } : {}), ...(holder && heldAt > 0 ? { held: heldAt } : {}), ...(moves.length ? { moves } : {}),
     ...(bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
@@ -1421,7 +1406,6 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(fluorescentHex ? { fluorescent: fluorescentHex } : {}),
     ...(fluorescentSelf ? { fluorescentSelf: true as const } : {}),
     ...(effects.has("aurora") && auroraColor ? { auroraColor } : {}),
-    ...(hologram ? { hologram } : {}),
     seed: hash(text.trim() || "aphrodite"),
   };
 }
@@ -1648,7 +1632,7 @@ export function describeSpec(spec: FlowerSpec) {
     ? `${spec.flowers.length > 1 ? capitalize(flowers) : `Two ${flowers}`} bending into a heart${spec.setting === "meadow" ? " in a meadow" : settingPhrases[spec.setting][1]}`
     : spec.setting === "meadow" && spec.count === 1 ? `A single ${flowers} in a meadow`
     : spec.setting === "single" ? `A single ${flowers}`
-    : spec.setting === "bouquet" ? `A ${spec.hologram ? "hologram " : ""}${spec.wrapShape ? shapeWords[spec.wrapShape].before : ""}bouquet of ${flowers}${spec.surface ? `${spec.wrapShape && spec.wrapShape !== "lying" ? shapeWords[spec.wrapShape].after : ""} ${surfaceWords[spec.surface].said}` : spec.wrapShape ? shapeWords[spec.wrapShape].after : ""}`
+    : spec.setting === "bouquet" ? `A ${spec.wrapShape ? shapeWords[spec.wrapShape].before : ""}bouquet of ${flowers}${spec.surface ? `${spec.wrapShape && spec.wrapShape !== "lying" ? shapeWords[spec.wrapShape].after : ""} ${surfaceWords[spec.surface].said}` : spec.wrapShape ? shapeWords[spec.wrapShape].after : ""}`
     : spec.setting === "spray" ? `A branching stem of ${flowers}`
     : spec.setting === "photobouquet" ? `A photo bouquet with ${flowers}`
     : spec.setting === "conebouquet" ? `A paper cone bouquet of ${flowers}`
@@ -1773,7 +1757,6 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),
-      ...(spec.hologram ? ["Hologram 3D window"] : []),
       mood.label,
     ],
   };
