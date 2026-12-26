@@ -331,8 +331,10 @@ const GradeShader = {
       col *= mix(vec3(1.0), highlight, smoothstep(0.45, 1.0, dot(col, vec3(0.333))) * 0.12 * (1.0 - paper));
       float v = smoothstep(0.95, 0.25, length((vUv - 0.5) * vec2(1.05, 1.0)));
       col *= mix(1.0 - vignette, 1.0, v);
-      // Subtle temporally-stable micro-dither (prevents 8-bit sky banding with zero 60Hz shimmer/flicker!)
-      col += (rand(gl_FragCoord.xy) - 0.5) * grain;
+      // Temporally-stable triangular-distribution dither: kills 8-bit color banding on smooth pastel skies with zero 60Hz flicker!
+      float d1 = rand(gl_FragCoord.xy);
+      float d2 = rand(gl_FragCoord.xy + vec2(17.13, 43.71));
+      col += (d1 + d2 - 1.0) * grain;
       if (paper > 0.0) {
         // Mesh toon is painted on paper. The paper is fixed to the page (it doesn't move with the scene), so it reads as
         // the sheet the picture is on: fine tooth, long fibers, and soft blooms where the wash pooled.
@@ -564,18 +566,18 @@ const DepthAOShader = {
       // Skip distant sky & horizon where AO adds zero value.
       if (d0 > far * 0.65) { gl_FragColor = c; return; }
       float occ = 0.0;
-      float rad = clamp(18.0 / max(d0, 1.2), 2.5, 11.0);
-      // 8 golden-angle dual-ring depth samples with smooth range attenuation (zero dark halo artifacts!).
-      for (int i = 0; i < 8; i++) {
+      float rad = clamp(19.0 / max(d0, 1.2), 2.5, 11.5);
+      // 12 golden-angle dual-ring depth samples: carves crisp sculptural shadows inside rose folds, peony layers & baby's breath clusters!
+      for (int i = 0; i < 12; i++) {
         float a = float(i) * 2.399963 + 0.35;
-        float r = rad * (0.45 + 0.55 * (float(i) / 7.0));
+        float r = rad * (0.34 + 0.66 * (float(i) / 11.0));
         vec2 off = vec2(cos(a), sin(a)) * texel * r;
         float ds = linDepth(clamp(vUv + off, vec2(0.001), vec2(0.999)));
         float diff = d0 - ds;
-        float rangeCheck = smoothstep(0.52, 0.04, abs(diff));
-        occ += smoothstep(0.012, 0.16, diff) * rangeCheck;
+        float rangeCheck = smoothstep(0.46, 0.03, abs(diff));
+        occ += smoothstep(0.008, 0.13, diff) * rangeCheck;
       }
-      float ao = 1.0 - clamp((occ / 8.0) * intensity, 0.0, 0.48);
+      float ao = 1.0 - clamp((occ / 12.0) * intensity, 0.0, 0.54);
       gl_FragColor = vec4(c.rgb * ao, c.a);
     }`,
 };
@@ -594,7 +596,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   if (options.ao) {
     ao = new ShaderPass(DepthAOShader);
     ao.uniforms.tDepth.value = scenePass.depthTexture;
-    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.46 : 0.36;
+    ao.uniforms.intensity.value = (options.aoSamples ?? 12) >= 10 ? 0.58 : 0.44;
     composer.addPass(ao);
   }
   // The lens (depth of field and volumetric sun rays), reading `scenePass.depthTexture`; lite skips heavy bokeh blur.
@@ -781,9 +783,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       const drawn = (look.ink?.drawn ?? 0) > 0;
       grade.uniforms.paperDark.value.setRGB(...(drawn ? [0.1, 0.09, 0.32] as const : [0.17, 0.115, 0.095] as const));
       grade.uniforms.paperWarm.value.set(...(drawn ? [0.99, 1.0, 1.005] as const : [1.02, 1.0, 0.97] as const));
-      // Toon is clean paint: no grain; photoreal keeps a whisper-quiet anti-banding dither (zero flicker).
-      grade.uniforms.grain.value = 0.006 * (1 - toon) * (look.paint ? 0.3 : 1);
-      grade.uniforms.curve.value = 0.22 - toon * 0.06;
+      // Toon is clean paint: no grain; photoreal uses subtle triangular anti-banding dither on smooth pastel skies (zero flicker).
+      grade.uniforms.grain.value = 0.009 * (1 - toon) * (look.paint ? 0.3 : 1);
+      grade.uniforms.curve.value = 0.24 - toon * 0.06;
       ink.enabled = toon > 0;
       if (look.ink && toon > 0) {
         ink.uniforms.strength.value = toon;
@@ -794,10 +796,10 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         ink.uniforms.fadeNear.value = look.ink.fadeNear; ink.uniforms.fadeFar.value = look.ink.fadeFar;
         drawFacing();
       }
-      bloom.strength = (look.glow?.strength ?? (look.night ? 0.46 : 0.34)) * BLOOM_R187;
-      bloom.radius = look.glow?.radius ?? 0.42;
-      // Soft-knee optical bloom restores lush velvety sunlight radiance on flower petals without blowing out white paper.
-      bloom.threshold = look.glow?.threshold ?? (look.night ? 0.92 : 1.08);
+      bloom.strength = (look.glow?.strength ?? (look.night ? 0.46 : 0.38)) * BLOOM_R187;
+      bloom.radius = look.glow?.radius ?? 0.46;
+      // High-threshold soft-knee optical bloom: only backlit baby's breath, dewy highlights & frosted paper rims softly halo!
+      bloom.threshold = look.glow?.threshold ?? (look.night ? 0.92 : 1.04);
       // Night: a star-filter glint on flames, bulbs, fireflies and the moon.
       glint.enabled = look.night;
       glint.threshold = look.glow ? look.glow.threshold * 1.2 : 3.3;
@@ -914,11 +916,19 @@ export function createSkyLight(renderer: THREE.WebGLRenderer) {
   ground.position.y = -1.2;
   const sunMaterial = new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const sun = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), sunMaterial);
-  // The studio's soft boxes: a big one above and to the left of the viewer (the key's side), a smaller fill to the right.
-  const boxMaterial = new THREE.MeshBasicMaterial({ color: "#ffffff", side: THREE.DoubleSide });
+  // Luxury studio softbox IBL rig: warm-ivory key softbox, cool right fill panel, overhead diffuser, AND a bright rear rim strip!
+  // Baked once per scene switch via PMREM (zero per-frame GPU cost) so silk ribbons, frosted paper & petals reflect studio photography light!
+  const boxMaterial = new THREE.MeshBasicMaterial({ color: "#fffaf2", side: THREE.DoubleSide });
+  const rimStripMat = new THREE.MeshBasicMaterial({ color: "#eef6ff", side: THREE.DoubleSide });
   const softBoxes = new THREE.Group();
-  for (const [x, y, z, w, h, k] of [[-5, 7, 6, 6, 4, 1], [7, 4, 4, 3, 3, 0.45], [0, 9, -2, 5, 3, 0.55]] as const) {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), k === 1 ? boxMaterial : new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
+  for (const [x, y, z, w, h, k, tint] of [
+    [-4.8, 7.2, 5.6, 6.8, 4.4, 1.0, "#fff8ee"],  // Warm-ivory key softbox
+    [7.2, 4.2, 4.2, 4.2, 3.6, 0.52, "#e4f0ff"],  // Cool soft fill card
+    [0.0, 9.2, -1.5, 6.4, 3.8, 0.68, "#ffffff"], // Overhead skylight diffuser
+    [-1.2, 5.4, -7.8, 9.2, 3.2, 0.85, "#f2f8ff"],// Strong rear editorial rim strip!
+  ] as const) {
+    const mat = k === 1.0 ? boxMaterial : k === 0.85 ? rimStripMat : new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k * 2.2), side: THREE.DoubleSide });
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     panel.position.set(x, y, z); panel.lookAt(0, 0, 0); softBoxes.add(panel);
   }
   // The studio's own wall, all round below the soft boxes, when there is one.
@@ -939,7 +949,8 @@ export function createSkyLight(renderer: THREE.WebGLRenderer) {
       sun.scale.setScalar(look.stars > 0.5 ? 0.9 : 1.3);
       sunMaterial.color.set(look.glow).multiplyScalar(o.sunlight);
       softBoxes.visible = o.indoor;
-      boxMaterial.color.setScalar(look.stars > 0.5 ? 1.2 : 3.2);
+      boxMaterial.color.set("#fff8ee").multiplyScalar(look.stars > 0.5 ? 1.25 : 3.6);
+      rimStripMat.color.set("#eef6ff").multiplyScalar(look.stars > 0.5 ? 1.1 : 3.2);
       wall.visible = !!o.studio;
       if (o.studio) wallMaterial.color.set(o.studio);
       const next = pmrem.fromScene(world, 0.035, 0.1, 60).texture;
