@@ -606,7 +606,7 @@ export function createBouquetPhysics(opts: {
   const RETIE_DUR = 0.88;
   let disposed = false;
 
-  // Single-flower pluck, hold-and-wave, and return state
+  // Single-flower pluck, hold-and-wave, real 3D petal-by-petal plucking, and return state
   type ReturningStem = {
     stem: StemRec;
     fromWorldPos: THREE.Vector3;
@@ -614,14 +614,36 @@ export function createBouquetPhysics(opts: {
     fromScale: number;
     elapsed: number;
   };
+  type DetachedPetal = {
+    mesh: THREE.Mesh;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    quat: THREE.Quaternion;
+    spinAxis: THREE.Vector3;
+    spinRate: number;
+    phase: number;
+    age: number;
+    landed: boolean;
+    baseScale: THREE.Vector3;
+  };
+  type SplitPetalRig = {
+    origMesh: THREE.Mesh;
+    container: THREE.Group;
+    attached: THREE.Mesh[];
+    allGeos: THREE.BufferGeometry[];
+  };
   let heldStem: StemRec | null = null;
   let heldPhase: "none" | "plucking" | "held" = "none";
   let heldElapsed = 0;
+  let heldPetalRig: SplitPetalRig | null = null;
+  const detachedPetals: DetachedPetal[] = [];
+  const fallingPetalsGroup = new THREE.Group();
+  pivot.add(fallingPetalsGroup);
+
   const PLUCK_DUR = 0.56;
   const RETURN_DUR = 0.54;
-  // At fov 27°, d=5.2 gives ~2.5u vertical view cleanly ~3u in front of the bouquet — frames the full bloom + curved stem!
-  const HOLD_DIST = 5.2;
-  const HOLD_SCALE = 0.82;
+  let holdDist = 5.2;
+  let holdScale = 0.78;
   let draggingHeld = false;
   let heldDragStartClient = { x: 0, y: 0 };
   let heldMaxDragPx = 0;
@@ -648,24 +670,305 @@ export function createBouquetPhysics(opts: {
   const invParentMat = new THREE.Matrix4();
   const heldEuler = new THREE.Euler();
 
+  /** Splits a flower head's merged petal BufferGeometry into individual real 3D petal meshes (zero material clones!). */
+  const splitFlowerPetals = (stem: StemRec): SplitPetalRig | null => {
+    if (!stem.headObj) return null;
+    let origMesh: THREE.Mesh | null = null;
+    stem.headObj.traverse(c => {
+      if (!origMesh && c instanceof THREE.Mesh && c.userData?.headPart === "petal") origMesh = c;
+    });
+    if (!origMesh) return null;
+    const mesh = origMesh as THREE.Mesh;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    const posAttr = geom.attributes.position as THREE.BufferAttribute | undefined;
+    if (!posAttr || posAttr.count < 6) return null;
+
+    const indexAttr = geom.index;
+    const vCount = posAttr.count;
+    const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(vCount / 3);
+    if (triCount < 4) return null;
+
+    // `heads.ts` calls `unify()` which flattens each petal `.toNonIndexed()` before `mergeGeometries()`.
+    // Weld coincident vertices by quantized 3D position first so triangles belonging to the SAME real 3D petal
+    // unite into 1 exact connected component while distinct petals stay cleanly separate!
+    const weldIds = new Int32Array(vCount);
+    const posMap = new Map<string, number>();
+    let uniqueCount = 0;
+    for (let i = 0; i < vCount; i++) {
+      const key = `${Math.round(posAttr.getX(i) * 2000)},${Math.round(posAttr.getY(i) * 2000)},${Math.round(posAttr.getZ(i) * 2000)}`;
+      let wid = posMap.get(key);
+      if (wid === undefined) {
+        wid = uniqueCount++;
+        posMap.set(key, wid);
+      }
+      weldIds[i] = wid;
+    }
+
+    // Fast iterative Union-Find over welded vertex IDs -> each disjoint component is 1 exact real 3D petal!
+    const parent = new Int32Array(uniqueCount);
+    for (let i = 0; i < uniqueCount; i++) parent[i] = i;
+    const find = (x: number) => {
+      let r = x;
+      while (parent[r] !== r) r = parent[r];
+      while (parent[x] !== r) { const nx = parent[x]; parent[x] = r; x = nx; }
+      return r;
+    };
+    const unite = (a: number, b: number) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    for (let t = 0; t < triCount; t++) {
+      const a = weldIds[indexAttr ? indexAttr.getX(t * 3) : t * 3];
+      const b = weldIds[indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1];
+      const c = weldIds[indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2];
+      unite(a, b);
+      unite(b, c);
+    }
+
+    let groups = new Map<number, number[]>();
+    for (let t = 0; t < triCount; t++) {
+      const a = weldIds[indexAttr ? indexAttr.getX(t * 3) : t * 3];
+      const rootId = find(a);
+      let list = groups.get(rootId);
+      if (!list) { list = []; groups.set(rootId, list); }
+      list.push(t);
+    }
+
+    // Fallback for any species whose petals share a single center vertex: split cleanly into 6 radial petal wedges!
+    if (groups.size < 2) {
+      groups = new Map<number, number[]>();
+      const wedges = 6;
+      for (let t = 0; t < triCount; t++) {
+        const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+        const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+        const mx = (posAttr.getX(i0) + posAttr.getX(i1) + posAttr.getX(i2)) / 3;
+        const mz = (posAttr.getZ(i0) + posAttr.getZ(i1) + posAttr.getZ(i2)) / 3;
+        const ang = (Math.atan2(mz, mx) + Math.PI * 2) % (Math.PI * 2);
+        const w = Math.floor((ang / (Math.PI * 2)) * wedges) % wedges;
+        let list = groups.get(w);
+        if (!list) { list = []; groups.set(w, list); }
+        list.push(t);
+      }
+      if (groups.size < 2) return null;
+    }
+
+    const normAttr = geom.attributes.normal as THREE.BufferAttribute | undefined;
+    const uvAttr = geom.attributes.uv as THREE.BufferAttribute | undefined;
+    const colAttr = geom.attributes.color as THREE.BufferAttribute | undefined;
+
+    const container = new THREE.Group();
+    container.position.copy(mesh.position);
+    container.quaternion.copy(mesh.quaternion);
+    container.scale.copy(mesh.scale);
+
+    const attached: THREE.Mesh[] = [];
+    const allGeos: THREE.BufferGeometry[] = [];
+
+    for (const tris of groups.values()) {
+      if (tris.length < 3) continue;
+      const remap = new Map<number, number>();
+      const oldVerts: number[] = [];
+      const newIdx: number[] = [];
+      for (const t of tris) {
+        for (let k = 0; k < 3; k++) {
+          const ov = indexAttr ? indexAttr.getX(t * 3 + k) : t * 3 + k;
+          let nv = remap.get(ov);
+          if (nv === undefined) {
+            nv = oldVerts.length;
+            remap.set(ov, nv);
+            oldVerts.push(ov);
+          }
+          newIdx.push(nv);
+        }
+      }
+      const n = oldVerts.length;
+      // Compute petal centroid so each plucked petal spins & flutters naturally around its own middle!
+      let cx = 0, cy = 0, cz = 0;
+      for (let i = 0; i < n; i++) {
+        const ov = oldVerts[i];
+        cx += posAttr.getX(ov); cy += posAttr.getY(ov); cz += posAttr.getZ(ov);
+      }
+      cx /= n; cy /= n; cz /= n;
+
+      const pArr = new Float32Array(n * 3);
+      const nArr = normAttr ? new Float32Array(n * 3) : null;
+      const uArr = uvAttr ? new Float32Array(n * 2) : null;
+      const cArr = colAttr ? new Float32Array(n * colAttr.itemSize) : null;
+
+      for (let i = 0; i < n; i++) {
+        const ov = oldVerts[i];
+        pArr[i * 3] = posAttr.getX(ov) - cx;
+        pArr[i * 3 + 1] = posAttr.getY(ov) - cy;
+        pArr[i * 3 + 2] = posAttr.getZ(ov) - cz;
+        if (nArr && normAttr) {
+          nArr[i * 3] = normAttr.getX(ov);
+          nArr[i * 3 + 1] = normAttr.getY(ov);
+          nArr[i * 3 + 2] = normAttr.getZ(ov);
+        }
+        if (uArr && uvAttr) {
+          uArr[i * 2] = uvAttr.getX(ov);
+          uArr[i * 2 + 1] = uvAttr.getY(ov);
+        }
+        if (cArr && colAttr) {
+          for (let j = 0; j < colAttr.itemSize; j++) {
+            cArr[i * colAttr.itemSize + j] = colAttr.array[ov * colAttr.itemSize + j] as number;
+          }
+        }
+      }
+
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute("position", new THREE.BufferAttribute(pArr, 3));
+      if (nArr) pg.setAttribute("normal", new THREE.BufferAttribute(nArr, 3));
+      if (uArr) pg.setAttribute("uv", new THREE.BufferAttribute(uArr, 2));
+      if (cArr && colAttr) pg.setAttribute("color", new THREE.BufferAttribute(cArr, colAttr.itemSize));
+      pg.setIndex(newIdx);
+      pg.computeBoundingSphere();
+
+      const pm = new THREE.Mesh(pg, mesh.material);
+      pm.position.set(cx, cy, cz);
+      pm.castShadow = mesh.castShadow;
+      pm.receiveShadow = mesh.receiveShadow;
+      pm.userData.realPetal = true;
+      container.add(pm);
+      attached.push(pm);
+      allGeos.push(pg);
+    }
+
+    if (!attached.length) return null;
+    mesh.parent?.add(container);
+    mesh.visible = false;
+    return { origMesh: mesh, container, attached, allGeos };
+  };
+
+  /** Restores the original intact merged petal mesh and cleans up split petal geometries. */
+  const restoreSplitPetals = () => {
+    if (!heldPetalRig) return;
+    heldPetalRig.origMesh.visible = true;
+    heldPetalRig.container.removeFromParent();
+    // Dispose geometries of still-attached petals (detached falling petals dispose themselves when they finish fading)
+    const detachedMeshes = new Set(detachedPetals.map(d => d.mesh));
+    for (const pm of heldPetalRig.attached) {
+      if (!detachedMeshes.has(pm)) pm.geometry.dispose();
+    }
+    heldPetalRig = null;
+  };
+
+  const clearDetachedPetals = () => {
+    for (const d of detachedPetals) {
+      d.mesh.removeFromParent();
+      d.mesh.geometry.dispose();
+    }
+    detachedPetals.length = 0;
+  };
+
+  /** Detaches ONE exact real 3D petal mesh off the held flower so it gently flutters & falls down! */
+  const detachOneRealPetal = (clientX?: number, clientY?: number): boolean => {
+    if (!heldPetalRig || !heldPetalRig.attached.length || !heldStem) return false;
+    let targetMesh: THREE.Mesh | null = null;
+
+    if (clientX !== undefined && clientY !== undefined) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width && rect.height) {
+        ndc.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        camera.updateMatrixWorld();
+        heldPetalRig.container.updateMatrixWorld(true);
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(heldPetalRig.attached, false);
+        if (hits.length > 0 && hits[0].object instanceof THREE.Mesh) {
+          targetMesh = hits[0].object;
+        }
+      }
+    }
+
+    // Fallback: pick the outermost remaining petal (largest horizontal distance from flower center -> peels outside-in!)
+    if (!targetMesh) {
+      let bestR = -1;
+      for (const pm of heldPetalRig.attached) {
+        const r = Math.hypot(pm.position.x, pm.position.z);
+        if (r > bestR) { bestR = r; targetMesh = pm; }
+      }
+    }
+    if (!targetMesh) return false;
+
+    const idx = heldPetalRig.attached.indexOf(targetMesh);
+    if (idx >= 0) heldPetalRig.attached.splice(idx, 1);
+
+    // Preserve exact world transform into `fallingPetalsGroup` (pivot space) so there is ZERO visual pop!
+    targetMesh.updateMatrixWorld(true);
+    pivot.updateMatrixWorld(true);
+    invPivot.copy(pivot.matrixWorld).invert();
+    tmpM.multiplyMatrices(invPivot, targetMesh.matrixWorld);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    tmpM.decompose(pos, quat, scl);
+
+    targetMesh.removeFromParent();
+    targetMesh.position.copy(pos);
+    targetMesh.quaternion.copy(quat);
+    targetMesh.scale.copy(scl);
+    targetMesh.userData.noAO = true;
+    fallingPetalsGroup.add(targetMesh);
+
+    // Gentle outward slip away from the flower head + soft slow downward flutter (ZERO upward explosion!)
+    const outDir = tmpV.copy(targetMesh.position);
+    tmpV2.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld).applyMatrix4(invPivot);
+    outDir.sub(tmpV2);
+    outDir.y = 0;
+    if (outDir.lengthSq() < 0.0004) outDir.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+    outDir.normalize();
+
+    detachedPetals.push({
+      mesh: targetMesh,
+      pos,
+      vel: new THREE.Vector3(outDir.x * 0.52, -0.14, outDir.z * 0.52),
+      quat,
+      spinAxis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+      spinRate: 1.35 + Math.random() * 1.15,
+      phase: Math.random() * Math.PI * 2,
+      age: 0,
+      landed: false,
+      baseScale: scl.clone(),
+    });
+
+    // Subtle delicate stem bounce + real botanical petal-pluck rustle sound!
+    heldTapSpin += (Math.random() > 0.5 ? 1 : -1) * 0.14;
+    playPetalFallSound();
+    return true;
+  };
+
   const notifyHeld = (next: boolean) => {
     onHeldChange?.(next);
   };
 
-  /** Computes the camera's live world basis vectors and default hero front position for a held flower. */
+  /** Computes the camera's live world basis vectors & responsive mobile/desktop hero framing for the held flower! */
   const updateCamFrame = () => {
     camera.updateMatrixWorld();
     camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
     camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
     camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
     camBasisQ.setFromRotationMatrix(camera.matrixWorld);
+
+    const aspect = camera.aspect || 1;
+    const isNarrow = aspect < 1.05;
+    // Frame the ENTIRE bloom + full stem gracefully between the top controls and the bottom prompt dock
+    // on portrait phones, square/narrow screens, and desktop alike (never poking below the dock!).
+    holdDist = aspect < 0.72 ? 6.25 : isNarrow ? 5.75 : 5.65;
+    holdScale = aspect < 0.72 ? 0.62 : isNarrow ? 0.66 : 0.68;
+    const verticalShift = aspect < 0.72 ? 0.08 : isNarrow ? 0.04 : -0.02;
+
     heldPlaneOrigin.copy(camera.position)
-      .addScaledVector(camFwd, HOLD_DIST)
-      .addScaledVector(camUp, -0.34);
+      .addScaledVector(camFwd, holdDist)
+      .addScaledVector(camUp, verticalShift);
     heldPlane.setFromNormalAndCoplanarPoint(camFwd.clone().negate(), heldPlaneOrigin);
   };
 
-  /** Projects a screen coordinate onto the held-flower front plane, returning (right, up) offsets in world units. */
+  /** Projects a screen coordinate onto the held-flower front plane, clamped cleanly inside the live viewport! */
   const pointerToHeldCamOffset = (clientX: number, clientY: number, out: THREE.Vector2): boolean => {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return false;
@@ -677,9 +980,11 @@ export function createBouquetPhysics(opts: {
     raycaster.setFromCamera(ndc, camera);
     if (!raycaster.ray.intersectPlane(heldPlane, hitWorld)) return false;
     tmpV.copy(hitWorld).sub(heldPlaneOrigin);
+    const halfH = holdDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+    const halfW = halfH * (camera.aspect || 1);
     out.set(
-      THREE.MathUtils.clamp(tmpV.dot(camRight), -1.65, 1.65),
-      THREE.MathUtils.clamp(tmpV.dot(camUp), -0.95, 1.05),
+      THREE.MathUtils.clamp(tmpV.dot(camRight), -halfW * 0.78, halfW * 0.78),
+      THREE.MathUtils.clamp(tmpV.dot(camUp), -halfH * 0.34, halfH * 0.58),
     );
     return true;
   };
@@ -720,10 +1025,18 @@ export function createBouquetPhysics(opts: {
     if (!rect.width || !rect.height) return false;
     const px = clientX - rect.left;
     const py = clientY - rect.top;
+    // Check exact real petal mesh raycast first so tapping any petal hits reliably!
+    if (heldPetalRig && heldPetalRig.attached.length) {
+      ndc.set((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1);
+      camera.updateMatrixWorld();
+      heldPetalRig.container.updateMatrixWorld(true);
+      raycaster.setFromCamera(ndc, camera);
+      if (raycaster.intersectObjects(heldPetalRig.attached, false).length > 0) return true;
+    }
     // Check bloom head, stem center, and lower stem so grabbing anywhere on the held flower feels effortless!
     tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
     const pHead = projectPoint(tmpV, rect);
-    if (Math.hypot(px - pHead.x, py - pHead.y) < 78) return true;
+    if (Math.hypot(px - pHead.x, py - pHead.y) < 84) return true;
     heldStem.unit.getWorldPosition(tmpV);
     const pMid = projectPoint(tmpV, rect);
     if (Math.hypot(px - pMid.x, py - pMid.y) < 74) return true;
@@ -732,9 +1045,10 @@ export function createBouquetPhysics(opts: {
     return Math.hypot(px - pLow.x, py - pLow.y) < 56;
   };
 
-  /** Smoothly sends the currently held flower back into its exact bouquet slot. */
+  /** Smoothly sends the currently held flower back into its exact bouquet slot (restoring any plucked petals!). */
   const sendHeldBack = (silent = false) => {
     if (!heldStem) return;
+    restoreSplitPetals();
     const returning = heldStem;
     returning.unit.updateMatrixWorld(true);
     const curPos = new THREE.Vector3();
@@ -762,6 +1076,7 @@ export function createBouquetPhysics(opts: {
   /** Plucks a single flower smoothly out of the tied bouquet to float right in front of the viewer! */
   const pluckStem = (s: StemRec) => {
     if (heldStem && heldStem !== s) sendHeldBack(true);
+    restoreSplitPetals();
     // Cancel any in-flight return for this exact stem
     const retIdx = returningStems.findIndex(r => r.stem === s);
     if (retIdx >= 0) returningStems.splice(retIdx, 1);
@@ -784,6 +1099,8 @@ export function createBouquetPhysics(opts: {
     heldVelCam.set(0, 0);
     heldTapSpin = 0;
     heldScale = 1;
+    // Split this held flower's merged petals into individual real 3D petal meshes so users can pluck real petals one by one!
+    heldPetalRig = splitFlowerPetals(s);
     getAudio();
     preloadFoleyBuffers();
     playPluckSound(false);
@@ -1266,6 +1583,8 @@ export function createBouquetPhysics(opts: {
   /** Final release once the ribbon loop has pulled all the way through the knot! */
   const releaseBouquet = () => {
     if (state === "untied" || state === "retying") return;
+    restoreSplitPetals();
+    clearDetachedPetals();
     // If a single flower was being held or returning, release it cleanly into Rapier3D physics with the rest!
     if (heldStem) {
       heldStem.unit.scale.setScalar(1);
@@ -1469,9 +1788,11 @@ export function createBouquetPhysics(opts: {
         if (dragPx > heldMaxDragPx) heldMaxDragPx = dragPx;
         const nextOff = new THREE.Vector2();
         if (pointerToHeldCamOffset(clientX, clientY, nextOff)) {
+          const halfH = holdDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+          const halfW = halfH * (camera.aspect || 1);
           heldTargetOffsetCam.set(
-            THREE.MathUtils.clamp(nextOff.x - heldDragGrabDelta.x, -1.6, 1.6),
-            THREE.MathUtils.clamp(nextOff.y - heldDragGrabDelta.y, -0.9, 1.0),
+            THREE.MathUtils.clamp(nextOff.x - heldDragGrabDelta.x, -halfW * 0.78, halfW * 0.78),
+            THREE.MathUtils.clamp(nextOff.y - heldDragGrabDelta.y, -halfH * 0.34, halfH * 0.58),
           );
         }
         return true;
@@ -1510,12 +1831,13 @@ export function createBouquetPhysics(opts: {
       if (draggingHeld) {
         draggingHeld = false;
         const dragPx = Math.hypot(clientX - heldDragStartClient.x, clientY - heldDragStartClient.y);
-        if (!cancelled && Math.max(dragPx, heldMaxDragPx) < 11 && heldStem) {
-          // Tapping the held flower gently shakes loose real falling petals with a soft botanical rustle!
-          heldTapSpin += 0.55;
-          playPetalFallSound();
-          tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
-          onBurst(tmpV.clone(), 7, 0.58, "fall");
+        if (!cancelled && Math.max(dragPx, heldMaxDragPx) < 12 && heldStem) {
+          // Tapping the held flower plucks ONE real 3D petal straight off the bloom so it gently flutters down!
+          if (!detachOneRealPetal(clientX, clientY)) {
+            // All real petals already plucked -> gentle tactile wiggle & soft brush
+            heldTapSpin += 0.3;
+            playPetalFallSound();
+          }
         } else {
           // Glide gently back to the balanced center presentation pose so it's easy to keep playing with or return
           heldTargetOffsetCam.set(0, 0);
@@ -1605,6 +1927,48 @@ export function createBouquetPhysics(opts: {
       const targetGround = state === "untied" ? 1 : 0;
       groundedBlend += (targetGround - groundedBlend) * (1 - Math.exp(-dt * 7));
 
+      // 0. Step any plucked real 3D petals fluttering gently downward onto the studio floor!
+      if (detachedPetals.length) {
+        const petalFloor = floor + 0.015;
+        const drag = Math.exp(-dt * 1.9);
+        for (let i = detachedPetals.length - 1; i >= 0; i--) {
+          const dp = detachedPetals[i];
+          dp.age += dt;
+          if (!dp.landed) {
+            dp.vel.y = Math.max(-0.82, dp.vel.y - 0.78 * dt);
+            dp.vel.multiplyScalar(drag);
+            // Airy rocking flutter like a real tulip/rose petal floating gently down through a calm room!
+            const swayX = Math.sin(dp.age * 3.6 + dp.phase) * 0.42;
+            const swayZ = Math.cos(dp.age * 2.9 + dp.phase) * 0.24;
+            dp.pos.x += (dp.vel.x + swayX) * dt;
+            dp.pos.y += dp.vel.y * dt;
+            dp.pos.z += (dp.vel.z + swayZ) * dt;
+            dp.quat.multiply(tmpQ.setFromAxisAngle(dp.spinAxis, dp.spinRate * dt));
+            if (dp.pos.y <= petalFloor) {
+              dp.pos.y = petalFloor;
+              dp.landed = true;
+            }
+            dp.mesh.position.copy(dp.pos);
+            dp.mesh.quaternion.copy(dp.quat);
+          } else {
+            // Settle softly flat on the floor
+            tmpQ.setFromEuler(new THREE.Euler(-Math.PI * 0.5, dp.phase, 0));
+            dp.quat.slerp(tmpQ, 1 - Math.exp(-dt * 6));
+            dp.mesh.quaternion.copy(dp.quat);
+          }
+          // After resting on the floor for a moment, gently shrink & clear so memory stays spotless
+          if (dp.age > 5.5) {
+            const fade = Math.max(0, 1 - (dp.age - 5.5) / 0.8);
+            dp.mesh.scale.copy(dp.baseScale).multiplyScalar(Math.max(0.001, fade));
+            if (fade <= 0.01) {
+              dp.mesh.removeFromParent();
+              dp.mesh.geometry.dispose();
+              detachedPetals.splice(i, 1);
+            }
+          }
+        }
+      }
+
       // 1. Tied idle, held single-flower motion, returning flowers, & playful elastic bow recoil
       if (state === "tied") {
         // 1a. Smoothly animate any returning flower(s) sliding back down into their exact bouquet slot!
@@ -1662,12 +2026,11 @@ export function createBouquetPhysics(opts: {
             if (speed > 2.35) {
               const intensity = Math.min(1, (speed - 2.35) / 6.5);
               playWindSwoosh(intensity);
-              // Trail 3-4 gentle falling petals drifting down when waving swiftly through the air!
+              // When waving very briskly, occasionally shake loose 1 real petal off the bloom!
               const nowMs = performance.now();
-              if (speed > 4.2 && nowMs - lastPetalShedAt > 360) {
+              if (speed > 5.4 && nowMs - lastPetalShedAt > 650 && heldPetalRig && heldPetalRig.attached.length > 2) {
                 lastPetalShedAt = nowMs;
-                tmpV.copy(heldStem.headLocal).applyMatrix4(heldStem.unit.matrixWorld);
-                onBurst(tmpV.clone(), 4, 0.48, "fall");
+                detachOneRealPetal();
               }
             }
           }
@@ -1681,7 +2044,7 @@ export function createBouquetPhysics(opts: {
 
           heldTapSpin *= Math.exp(-safeDt * 4.5);
           const bankZ = THREE.MathUtils.clamp(-heldVelCam.x * 0.14 + idleSway, -0.55, 0.55);
-          const pitchX = THREE.MathUtils.clamp(0.32 + heldVelCam.y * 0.09, -0.2, 0.72);
+          const pitchX = THREE.MathUtils.clamp(0.42 + heldVelCam.y * 0.09, -0.15, 0.78);
           const yawY = Math.sin(elapsed * 0.75) * 0.18 + heldOffsetCam.x * 0.22 + heldTapSpin;
           heldEuler.set(pitchX, yawY, bankZ, "YXZ");
           tmpQ2.copy(camBasisQ).multiply(tmpQ.setFromEuler(heldEuler)).multiply(heldAlignUpright);
@@ -1694,12 +2057,12 @@ export function createBouquetPhysics(opts: {
             // Lift cleanly UP out of the bouquet collar before gliding forward to your hand!
             heldWorldPos.y += Math.sin(u * Math.PI) * 0.44;
             heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, e);
-            heldScale = THREE.MathUtils.lerp(1, HOLD_SCALE, e);
+            heldScale = THREE.MathUtils.lerp(1, holdScale, e);
             if (u >= 1) heldPhase = "held";
           } else {
             heldWorldPos.copy(tmpV2);
             heldWorldQuat.slerp(tmpQ2, 1 - Math.exp(-safeDt * 16));
-            heldScale += (HOLD_SCALE - heldScale) * (1 - Math.exp(-safeDt * 10));
+            heldScale += (holdScale - heldScale) * (1 - Math.exp(-safeDt * 10));
           }
 
           heldStem.parent.updateMatrixWorld(true);
@@ -2010,6 +2373,9 @@ export function createBouquetPhysics(opts: {
     dispose() {
       disposed = true;
       pendingRapierSpawn = false;
+      restoreSplitPetals();
+      clearDetachedPetals();
+      fallingPetalsGroup.removeFromParent();
       freeRapierWorld();
       if (liveRibbon) {
         liveRibbon.mesh.removeFromParent();

@@ -2508,8 +2508,22 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .mood-night .scene-retie-btn:hover, .mood-longing .scene-retie-btn:hover {
   background: rgba(24, 36, 78, .88);
 }
+@keyframes scene-retie-in-mobile {
+  from { opacity: 0; transform: translateY(-6px) scale(.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 @media (max-width: 760px) {
-  .scene-retie-btn { top: 64px; padding: 7px 14px; font-size: 12px; }
+  .scene-retie-btn {
+    top: 66px;
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+    padding: 7px 13px;
+    font-size: 12px;
+    animation-name: scene-retie-in-mobile;
+  }
+  .scene-retie-btn:hover { transform: translateY(-1px); }
+  .scene-retie-btn:active { transform: scale(.96); }
 }
 [data-mood=night] .scene-controls, [data-mood=longing] .scene-controls,
 .mood-night .scene-controls, .mood-longing .scene-controls { background: rgba(12, 20, 48, .62); border-color: rgba(255, 255, 255, .2); }

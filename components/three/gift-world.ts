@@ -3023,9 +3023,9 @@ export function createGiftWorld(host: HTMLElement, options: {
       light: sky.uniforms.glow.value, wash,
       lens: {
         focus: heldFocus !== null ? heldFocus : camDistance,
-        range: heldFocus !== null ? 1.35 : Math.max(baseRange, collageSpan),
+        range: heldFocus !== null ? 1.85 : Math.max(baseRange, collageSpan),
         blur: !painted && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
-        aperture: heldFocus !== null ? 1.25 : cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
+        aperture: heldFocus !== null ? 0.92 : cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1,
         bokehPop: cinemaLook ? 0.75 : auroraHeroDof ? 0.55 : 0,
         sun: sunAhead ? sunScreen : null,
         sunColor: sky.uniforms.glow.value,
