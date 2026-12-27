@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, CloudUpload, Flower2, Heart, ImagePlus, Images, Loader2, Lock, Orbit, Play, Sparkles, StickyNote, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CloudUpload, Flower2, Heart, ImagePlus, Images, LayoutGrid, Loader2, Lock, Orbit, Play, Sparkles, StickyNote, X } from "lucide-react";
 import { CAPTION_MAX, collageLabels, collageLayouts, VIDEOS_MAX, type CollageLayout } from "@/lib/collage";
 import { isVideoFile, preparePhoto, prepareVideo, releasePhoto, sampleLocalPhotos, type LocalPhoto } from "@/lib/photos";
 import { connectDrive, driveAvailable, driveConnected, preloadDrive } from "@/lib/drive";
 import { openPlans, openSignIn } from "@/lib/account-store";
 import { CreatorCode } from "@/components/creator-code";
+import { ComposerSection } from "@/components/composer-section";
 
 import { t, useLanguage } from "@/lib/i18n";
 const layoutIcons: Record<CollageLayout, typeof Heart> = { tucked: Flower2, halo: Orbit, lights: Sparkles, heart: Heart, scrapbook: StickyNote };
@@ -97,24 +98,9 @@ export default function CollageStep({
       <h3 ref={headingRef} tabIndex={-1}>{t("Add the photos you love.")}</h3>
       <p className="step-description">{t("They appear with the flowers in 3D, and open large when tapped. They stay on this device until you send, then go to your own Google Drive, never to our servers.")}{" "}{t("Video clips work too: up to {0}, each under 3 minutes. They play with sound when tapped.", { 0: VIDEOS_MAX })}</p>
 
-      <div className="input-label"><span className="label-row">{t("How they’re arranged")}{" "}{wordsLayout && <small className="optional-tag">{t("Set by your description")}</small>}</span></div>
-      <div className="collage-layouts" role="radiogroup" aria-label={t("How the photos are arranged")}>
-        {collageLayouts.map(id => {
-          const Icon = layoutIcons[id];
-          return (
-            <button type="button" key={id} role="radio" aria-checked={chosen === id} className={`collage-layout${chosen === id ? " is-active" : ""}`}
-              onClick={() => setLayout(id)} disabled={Boolean(wordsLayout) && wordsLayout !== id} title={wordsLayout && wordsLayout !== id ? t("Your description picks the layout") : undefined}>
-              <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
-              <strong>{t(collageLabels[id].name)}</strong>
-              <span>{t(collageLabels[id].line)}</span>
-            </button>
-          );
-        })}
-      </div>
-
       <div className={`photo-drop${full ? " is-full" : ""}`} onDragOver={e => e.preventDefault()} onDrop={e => onDrop(e, photos.length)}>
         <input ref={input} type="file" accept="image/*,.heic,.heif,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" multiple hidden onChange={e => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
-        <ImagePlus size={26} strokeWidth={1.3} aria-hidden="true" />
+        <ImagePlus size={24} strokeWidth={1.3} aria-hidden="true" />
         <p><strong>{photos.length ? t("Add more photos") : t("Choose your photos")}</strong><span>{photos.length} {t("of")}{" "}{limit}{hasPass ? "" : t(" (with a pass)")} {t("· drop them here, or")}</span></p>
         <div className="photo-drop-actions">
           <button type="button" className="secondary-button" onClick={() => input.current?.click()} disabled={full}><Images size={15} /> {t("Choose photos or videos")}</button>
@@ -148,6 +134,29 @@ export default function CollageStep({
       )}
 
       {problem && <p className="form-error" role="alert">{problem}</p>}
+
+      <div className="composer-accordions">
+        <ComposerSection
+          title={t("Photo arrangement")}
+          icon={<LayoutGrid size={14} strokeWidth={1.8} />}
+          summary={wordsLayout ? `${t(collageLabels[chosen].name)} · ${t("from prompt")}` : t(collageLabels[chosen].name)}
+          hasValue
+        >
+          <div className="collage-layouts" role="radiogroup" aria-label={t("How the photos are arranged")}>
+            {collageLayouts.map(id => {
+              const Icon = layoutIcons[id];
+              return (
+                <button type="button" key={id} role="radio" aria-checked={chosen === id} className={`collage-layout${chosen === id ? " is-active" : ""}`}
+                  onClick={() => setLayout(id)} disabled={Boolean(wordsLayout) && wordsLayout !== id} title={wordsLayout && wordsLayout !== id ? t("Your description picks the layout") : undefined}>
+                  <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+                  <strong>{t(collageLabels[id].name)}</strong>
+                  <span>{t(collageLabels[id].line)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </ComposerSection>
+      </div>
 
       <div className={`drive-panel${driveReady ? " is-connected" : ""}`}>
         <CloudUpload size={20} strokeWidth={1.4} aria-hidden="true" />

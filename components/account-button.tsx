@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { CreatorCode } from "@/components/creator-code";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Clock3, ExternalLink, Flower2, LogOut, Pencil, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { Check, ChevronDown, Clock3, Copy, ExternalLink, Flower2, LogOut, Pencil, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { ADMIN_EMAIL } from "@/lib/manual-qr";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { HITPAY_SESSION_KEY, PASS_SESSION_KEY, PassCheckout, POLAR_SESSION_KEY } from "@/components/pass-checkout";
@@ -101,15 +101,18 @@ export function AccountButton() {
   const { user, account, signIn: signInDialog, plans } = useAccount();
   const pricing = usePricing();
   const [menu, setMenu] = useState(false);
+  const [sentPanel, setSentPanel] = useState(false);
   const [sentOpen, setSentOpen] = useState(false);
   const [sentGifts, setSentGifts] = useState<SentGiftSummary[] | null>(null);
   const [sentLoading, setSentLoading] = useState(false);
+  const [copiedTxId, setCopiedTxId] = useState<string | null>(null);
   const [bought, setBought] = useState<AccountStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [returnError, setReturnError] = useState("");
   const [priceNoticeDismissed, setPriceNoticeDismissed] = useState(false);
   const [devPreviewNotice, setDevPreviewNotice] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const sentRef = useRef<HTMLDivElement>(null);
 
   // Development-only preview trigger (?preview_price_notice=1) stripped in production builds.
   useEffect(() => {
@@ -234,30 +237,57 @@ export function AccountButton() {
     return () => { alive = false; };
   }, [user]);
 
-  // The menu closes on a click outside it or on Escape.
+  // Menus close on a click outside or on Escape.
   useEffect(() => {
-    if (!menu) { setSentOpen(false); return; }
-    const away = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    if (!menu && !sentPanel) { setSentOpen(false); return; }
+    const away = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (menu && !menuRef.current?.contains(target)) setMenu(false);
+      if (sentPanel && !sentRef.current?.contains(target)) setSentPanel(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenu(false); setSentPanel(false); }
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
-  }, [menu]);
+  }, [menu, sentPanel]);
 
-  // Lazily fetch the user's sent & pending gifts only when they slide open "Sent flowers".
+  const loadSentGifts = (quiet = false) => {
+    if (!user) return;
+    if (!quiet) setSentLoading(true);
+    accountRequest<{ gifts?: SentGiftSummary[] }>({ action: "list-gifts" })
+      .then(res => { setSentGifts(Array.isArray(res.gifts) ? res.gifts : []); })
+      .catch(() => { setSentGifts(prev => prev ?? []); })
+      .finally(() => { if (!quiet) setSentLoading(false); });
+  };
+
+  // Preload sent flowers quietly once signed in (so the navbar badge shows right away) and refresh when a gift is saved/sent.
   useEffect(() => {
-    if (!menu || !sentOpen || !user) return;
+    if (!user) { setSentGifts(null); setSentPanel(false); return; }
     let alive = true;
-    setSentLoading(true);
     accountRequest<{ gifts?: SentGiftSummary[] }>({ action: "list-gifts" })
       .then(res => { if (alive) setSentGifts(Array.isArray(res.gifts) ? res.gifts : []); })
-      .catch(() => { if (alive) setSentGifts([]); })
-      .finally(() => { if (alive) setSentLoading(false); });
-    return () => { alive = false; };
-  }, [menu, sentOpen, user]);
+      .catch(() => { if (alive) setSentGifts(prev => prev ?? []); });
+    const onUpdated = () => {
+      accountRequest<{ gifts?: SentGiftSummary[] }>({ action: "list-gifts" })
+        .then(res => { if (alive) setSentGifts(Array.isArray(res.gifts) ? res.gifts : []); })
+        .catch(() => {});
+    };
+    window.addEventListener("aphrodite:gifts-updated", onUpdated);
+    return () => { alive = false; window.removeEventListener("aphrodite:gifts-updated", onUpdated); };
+  }, [user]);
+
+  // Refresh the list whenever the user opens "My flowers" or slides open "Sent flowers" inside the account menu.
+  useEffect(() => {
+    if (!user || (!sentPanel && !(menu && sentOpen))) return;
+    loadSentGifts(sentGifts !== null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentPanel, menu, sentOpen, user]);
 
   function openGiftToEdit(txId: string) {
     setMenu(false);
+    setSentPanel(false);
     setSentOpen(false);
     if (typeof window !== "undefined" && window.location.pathname === "/") {
       window.dispatchEvent(new CustomEvent("aphrodite:edit-gift", { detail: { txId } }));
@@ -265,6 +295,69 @@ export function AccountButton() {
     }
     window.location.href = `/?edit=${encodeURIComponent(txId)}#create`;
   }
+
+  async function copyGiftLink(txId: string) {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/?tx=${encodeURIComponent(txId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedTxId(txId);
+      window.setTimeout(() => setCopiedTxId(cur => (cur === txId ? null : cur)), 2000);
+    } catch { /* clipboard optional */ }
+  }
+
+  const renderSentList = () => (
+    sentLoading && !sentGifts ? (
+      <p className="account-sent-empty">{t("Loading…")}</p>
+    ) : !sentGifts?.length ? (
+      <p className="account-sent-empty">{t("No active flowers yet. Gifts you wrap or send will appear here so you can edit or copy them anytime.")}</p>
+    ) : (
+      <ul className="account-sent-list">
+        {sentGifts.map(item => (
+          <li key={item.txId} className="account-sent-item">
+            <div className="account-sent-meta">
+              <span className="account-sent-name" title={item.name}>{item.name}</span>
+              <span className={`account-sent-expiry${item.status === "pending" ? " is-pending" : ""}`}>
+                {describeGiftExpiry(item)}
+              </span>
+            </div>
+            <div className="account-sent-actions">
+              {item.status === "unlocked" && (
+                <button
+                  type="button"
+                  className={`account-sent-open${copiedTxId === item.txId ? " is-copied" : ""}`}
+                  title={copiedTxId === item.txId ? t("Link copied!") : t("Copy gift link")}
+                  aria-label={copiedTxId === item.txId ? t("Link copied!") : t("Copy gift link")}
+                  onClick={() => copyGiftLink(item.txId)}
+                >
+                  {copiedTxId === item.txId ? <Check size={12} /> : <Copy size={12} />}
+                </button>
+              )}
+              <button
+                type="button"
+                className="account-sent-action"
+                title={item.status === "pending" ? t("Edit or finish paying") : t("Edit gift")}
+                onClick={() => openGiftToEdit(item.txId)}
+              >
+                <Pencil size={12} /> {t("Edit")}
+              </button>
+              {item.status === "unlocked" && (
+                <a
+                  href={`/?tx=${encodeURIComponent(item.txId)}`}
+                  className="account-sent-open"
+                  title={t("Open gift link")}
+                  aria-label={t("Open gift link")}
+                  onClick={() => { setMenu(false); setSentPanel(false); }}
+                >
+                  <ExternalLink size={12} />
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    )
+  );
 
   const name = user?.displayName || user?.email || "You";
   const isGiftView = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("tx") || window.location.hash.startsWith("#gift="));
@@ -291,87 +384,100 @@ export function AccountButton() {
   return (
     <>
       {user ? (
-        <div className="account" ref={menuRef}>
-          <button type="button" className="account-avatar" onClick={() => setMenu(m => !m)} aria-label={t("Account: {0}", { 0: name })} aria-expanded={menu} aria-haspopup="menu">
-            {user.photoURL
-              // eslint-disable-next-line @next/next/no-img-element -- a provider's profile picture, any host
-              ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" />
-              : <span>{name.charAt(0).toUpperCase()}</span>}
-          </button>
-          {menu && (
-            <div className="account-menu" role="menu">
-              <p className="account-name">{user.displayName || t("Signed in")}</p>
-              {user.email && <p className="account-email">{user.email}</p>}
-              {account && <p className={`account-access${account.active ? "" : " is-ended"}`}><Clock3 size={13} /> {accessLabel(account)}</p>}
-              {account?.active && <p className="account-sends">{describeSends(account)}</p>}
-              <div className="account-sent-wrap">
-                <button
-                  type="button"
-                  className="account-sent-toggle"
-                  aria-expanded={sentOpen}
-                  onClick={() => setSentOpen(o => !o)}
-                >
-                  <Flower2 size={14} />
-                  <span>{t("Sent flowers")}{sentGifts ? ` (${sentGifts.length})` : ""}</span>
-                  <ChevronDown size={14} className={`account-sent-chevron${sentOpen ? " is-open" : ""}`} />
-                </button>
-                <div className={`account-sent-slide${sentOpen ? " is-open" : ""}`}>
-                  <div className="account-sent-inner">
-                    {sentLoading ? (
-                      <p className="account-sent-empty">{t("Loading…")}</p>
-                    ) : !sentGifts?.length ? (
-                      <p className="account-sent-empty">{t("No active flowers yet.")}</p>
-                    ) : (
-                      <ul className="account-sent-list">
-                        {sentGifts.map(item => (
-                          <li key={item.txId} className="account-sent-item">
-                            <div className="account-sent-meta">
-                              <span className="account-sent-name" title={item.name}>{item.name}</span>
-                              <span className={`account-sent-expiry${item.status === "pending" ? " is-pending" : ""}`}>
-                                {describeGiftExpiry(item)}
-                              </span>
-                            </div>
-                            <div className="account-sent-actions">
-                              <button
-                                type="button"
-                                className="account-sent-action"
-                                title={item.status === "pending" ? t("Edit or finish paying") : t("Edit gift")}
-                                onClick={() => openGiftToEdit(item.txId)}
-                              >
-                                <Pencil size={12} /> {t("Edit")}
-                              </button>
-                              {item.status === "unlocked" && (
-                                <a
-                                  href={`/?tx=${encodeURIComponent(item.txId)}`}
-                                  className="account-sent-open"
-                                  title={t("Open gift link")}
-                                  onClick={() => setMenu(false)}
-                                >
-                                  <ExternalLink size={12} />
-                                </a>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+        <div className="account-bar">
+          <div className="account-sent-nav" ref={sentRef}>
+            <button
+              type="button"
+              className={`nav-sent-btn${sentPanel ? " is-open" : ""}`}
+              onClick={() => { setMenu(false); setSentPanel(o => !o); }}
+              aria-expanded={sentPanel}
+              aria-haspopup="dialog"
+              title={t("View, copy, or edit your sent flowers")}
+            >
+              <Flower2 size={14} aria-hidden="true" />
+              <span className="nav-sent-label">{t("My flowers")}</span>
+              {sentGifts && sentGifts.length > 0 && (
+                <span className="nav-sent-badge" aria-label={t("{0} active", { 0: sentGifts.length })}>{sentGifts.length}</span>
+              )}
+              <ChevronDown size={13} className={`nav-sent-caret${sentPanel ? " is-open" : ""}`} aria-hidden="true" />
+            </button>
+            {sentPanel && (
+              <div className="account-menu account-sent-popover" role="dialog" aria-label={t("Your sent flowers")}>
+                <div className="account-sent-popover-head">
+                  <strong><Flower2 size={14} aria-hidden="true" /> {t("My sent flowers")}</strong>
+                  <span>{t("Lost a link? Copy or edit anytime.")}</span>
+                </div>
+                {renderSentList()}
+              </div>
+            )}
+          </div>
+          <div className="account" ref={menuRef}>
+            <button
+              type="button"
+              className={`account-avatar-btn${menu ? " is-open" : ""}`}
+              onClick={() => { setSentPanel(false); setMenu(m => !m); }}
+              aria-label={t("Account: {0}", { 0: name })}
+              aria-expanded={menu}
+              aria-haspopup="menu"
+              title={t("Account & pass")}
+            >
+              <span className="account-avatar">
+                {user.photoURL
+                  // eslint-disable-next-line @next/next/no-img-element -- a provider's profile picture, any host
+                  ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" />
+                  : <span>{name.charAt(0).toUpperCase()}</span>}
+              </span>
+              <ChevronDown size={12} className={`account-avatar-caret${menu ? " is-open" : ""}`} aria-hidden="true" />
+            </button>
+            {menu && (
+              <div className="account-menu" role="menu">
+                <p className="account-name">{user.displayName || t("Signed in")}</p>
+                {user.email && <p className="account-email">{user.email}</p>}
+                {account && <p className={`account-access${account.active ? "" : " is-ended"}`}><Clock3 size={13} /> {accessLabel(account)}</p>}
+                {account?.active && <p className="account-sends">{describeSends(account)}</p>}
+                <div className="account-sent-wrap">
+                  <button
+                    type="button"
+                    className="account-sent-toggle"
+                    aria-expanded={sentOpen}
+                    onClick={() => setSentOpen(o => !o)}
+                  >
+                    <Flower2 size={14} />
+                    <span>{t("Sent flowers")}{sentGifts ? ` (${sentGifts.length})` : ""}</span>
+                    <ChevronDown size={14} className={`account-sent-chevron${sentOpen ? " is-open" : ""}`} />
+                  </button>
+                  <div className={`account-sent-slide${sentOpen ? " is-open" : ""}`}>
+                    <div className="account-sent-inner">
+                      {renderSentList()}
+                    </div>
                   </div>
                 </div>
+                {account?.tier !== "lifetime" && <button type="button" role="menuitem" onClick={() => { setMenu(false); openPlans(); }}><Sparkles size={14} /> {account?.source === "pass" ? t("Add more time") : t("Get a pass")}</button>}
+                {user.email?.toLowerCase() === ADMIN_EMAIL && (
+                  <a href="/admin" role="menuitem" className="account-menu-link" onClick={() => setMenu(false)}>
+                    <ShieldCheck size={14} /> Admin · QR Receipts
+                  </a>
+                )}
+                <button type="button" role="menuitem" onClick={() => { setMenu(false); signOut(); }}><LogOut size={14} /> {t("Sign out")}</button>
               </div>
-              {account?.tier !== "lifetime" && <button type="button" role="menuitem" onClick={() => { setMenu(false); openPlans(); }}><Sparkles size={14} /> {account?.source === "pass" ? t("Add more time") : t("Get a pass")}</button>}
-              {user.email?.toLowerCase() === ADMIN_EMAIL && (
-                <a href="/admin" role="menuitem" className="account-menu-link" onClick={() => setMenu(false)}>
-                  <ShieldCheck size={14} /> Admin · QR Receipts
-                </a>
-              )}
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); signOut(); }}><LogOut size={14} /> {t("Sign out")}</button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ) : (
-        <button type="button" className="nav-signin" onClick={() => openSignIn()}>
-          <UserRound size={15} aria-hidden="true" /><span>{t("Sign in")}</span>
-        </button>
+        <div className="account-bar">
+          <button
+            type="button"
+            className="nav-sent-btn is-guest"
+            onClick={() => openSignIn(t("Sign in to view, copy, or edit the flowers you’ve sent."))}
+            title={t("Sign in to view and edit your sent flowers")}
+          >
+            <Flower2 size={14} aria-hidden="true" />
+            <span className="nav-sent-label">{t("My flowers")}</span>
+          </button>
+          <button type="button" className="nav-signin" onClick={() => openSignIn()}>
+            <UserRound size={15} aria-hidden="true" /><span>{t("Sign in")}</span>
+          </button>
+        </div>
       )}
 
       <Dialog open={signInDialog.open} onOpenChange={open => { if (!open) closeSignIn(); }}>

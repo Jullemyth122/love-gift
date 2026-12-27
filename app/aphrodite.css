@@ -3436,3 +3436,429 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   cursor: pointer;
 }
 .admin-review-meta { margin: 0; font-size: 12px; color: var(--quiet); }
+
+/* ---------- Header: Clear "My flowers" discoverability & clickable account pill ---------- */
+.account-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.account-sent-nav { position: relative; }
+.nav-sent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, .88);
+  color: var(--aegean);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.nav-sent-btn:hover,
+.nav-sent-btn.is-open {
+  background: var(--foam);
+  border-color: var(--azure);
+}
+.nav-sent-btn > svg:first-child { color: var(--blush-deep); flex: none; }
+.nav-sent-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--aegean);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.nav-sent-caret {
+  color: var(--quiet);
+  flex: none;
+  transition: transform .2s ease;
+}
+.nav-sent-caret.is-open { transform: rotate(180deg); color: var(--aegean); }
+.account-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, .88);
+  color: var(--ink-soft);
+  transition: background .18s ease, border-color .18s ease;
+}
+.account-avatar-btn:hover,
+.account-avatar-btn.is-open {
+  background: var(--foam);
+  border-color: var(--azure);
+  color: var(--aegean);
+}
+.account-avatar-btn .account-avatar {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  box-shadow: none;
+}
+.account-avatar-caret {
+  flex: none;
+  transition: transform .2s ease;
+}
+.account-avatar-caret.is-open { transform: rotate(180deg); }
+.account-sent-popover {
+  min-width: 280px;
+  max-width: min(336px, calc(100vw - 24px));
+  padding: 12px;
+}
+.account-sent-popover-head {
+  display: grid;
+  gap: 2px;
+  padding: 2px 4px 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.account-sent-popover-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.account-sent-popover-head strong svg { color: var(--blush-deep); }
+.account-sent-popover-head span {
+  font-size: 11.5px;
+  color: var(--quiet);
+}
+.account-menu .account-sent-open {
+  width: 26px;
+  height: 26px;
+  margin-top: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  justify-content: center;
+}
+.account-menu .account-sent-open:hover {
+  color: var(--aegean);
+  border-color: var(--aegean);
+  background: var(--foam);
+}
+.account-menu .account-sent-open.is-copied {
+  color: #166534;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+@media (max-width: 980px) {
+  .nav-sent-btn.is-guest { display: none; }
+}
+@media (max-width: 560px) {
+  .nav-sent-btn { height: 36px; padding: 0 10px; font-size: 11.5px; gap: 5px; }
+  .nav-sent-label { display: none; }
+  .account-avatar-btn { height: 36px; padding: 2px 6px 2px 2px; }
+  .account-avatar-btn .account-avatar { width: 30px; height: 30px; }
+  .account-sent-popover { right: -42px; }
+}
+
+/* ---------- Studio Composer: Fixed height on desktop, smooth internal scroll & collapsible cards ---------- */
+.studio-layout {
+  height: clamp(650px, calc(100dvh - 128px), 760px);
+  min-height: 0;
+}
+.bouquet-preview {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.studio-scene {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 240px;
+}
+.studio-love-note {
+  flex: 0 0 auto;
+  max-height: 205px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(79, 124, 196, .3) transparent;
+}
+.composer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 26px 34px 20px;
+}
+.composer-progress {
+  flex: none;
+  margin: 0 0 18px;
+}
+.composer-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.composer-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 10px 14px 2px;
+  margin: 0 -10px 0 -2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(79, 124, 196, .32) transparent;
+}
+.composer-scroll::-webkit-scrollbar { width: 6px; }
+.composer-scroll::-webkit-scrollbar-track { background: transparent; }
+.composer-scroll::-webkit-scrollbar-thumb { background: rgba(79, 124, 196, .28); border-radius: 999px; }
+.composer-scroll::-webkit-scrollbar-thumb:hover { background: rgba(45, 91, 168, .48); }
+.composer-footer {
+  flex: none;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.composer-footer .form-error { margin: 0 0 10px; }
+.composer-footer .form-actions { margin-top: 0; }
+.composer-footer .composer-footnote { margin: 8px 0 0; }
+
+.composer .form-step h3 { font-size: 30px; margin-bottom: 5px; }
+.composer .step-description { margin: 0 0 12px; font-size: 13.5px; line-height: 1.5; }
+.prompt-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.prompt-field-head .input-label { margin-bottom: 0; }
+.composer #flower-prompt {
+  font-size: 19px;
+  padding: 12px 15px;
+  min-height: 82px;
+  max-height: 122px;
+  resize: none;
+}
+.composer .note-names { margin-bottom: 2px; }
+.composer .note-names .input-label { margin-bottom: 8px; }
+.composer .love-letter-sheet { padding: 12px 16px; border-radius: 18px; }
+.composer .love-letter-sheet.note-paper textarea {
+  min-height: 88px;
+  max-height: 180px;
+  overflow-y: auto;
+  field-sizing: fixed;
+  resize: none;
+}
+
+/* Compact horizontally scrollable building-block tabs instead of a 5-row wall */
+.composer .guide-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  scrollbar-width: none;
+}
+.composer .guide-tabs::-webkit-scrollbar { display: none; }
+.composer .guide-tabs button {
+  flex: none;
+  padding: 5px 11px;
+  font-size: 12px;
+  overflow: visible;
+}
+.composer .guide-panel { padding: 10px 2px 0; }
+.composer .guide-panel > p { margin: 0 0 8px; font-size: 12px; }
+.composer .guide-phrases {
+  max-height: 120px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(79, 124, 196, .28) transparent;
+}
+
+/* Reusable Collapsible Composer Section Cards */
+.composer-accordions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.composer-section {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.composer-section.is-open {
+  background: #fff;
+  border-color: var(--line-strong);
+  box-shadow: 0 10px 24px -20px rgba(19, 42, 82, .32);
+}
+.composer-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-section-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 13px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-section-trigger:hover { color: var(--aegean); }
+.composer-section-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--foam);
+  color: var(--aegean);
+  flex: none;
+}
+.composer-section.has-value .composer-section-icon {
+  background: var(--blush-soft);
+  color: var(--blush-deep);
+}
+.composer-section-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-section-badge {
+  margin-left: auto;
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--quiet);
+  font-size: 11px;
+  font-weight: 600;
+}
+.composer-section-badge.is-active {
+  background: var(--foam);
+  border-color: rgba(79, 124, 196, .34);
+  color: var(--aegean);
+}
+.composer-section-chevron {
+  flex: none;
+  color: var(--quiet);
+  transition: transform .22s cubic-bezier(.22, 1, .36, 1), color .18s ease;
+}
+.composer-section.is-open .composer-section-chevron {
+  transform: rotate(180deg);
+  color: var(--aegean);
+}
+.composer-section-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .24s cubic-bezier(.22, 1, .36, 1);
+}
+.composer-section.is-open .composer-section-collapse {
+  grid-template-rows: 1fr;
+}
+.composer-section-inner { overflow: hidden; }
+.composer-section-body {
+  padding: 11px 13px 13px;
+  border-top: 1px solid var(--line);
+}
+.composer-section-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--quiet);
+}
+.composer-section-body .contents-choice { margin: 0; }
+.composer-section-body .song-field { margin: 0; }
+.composer-section-body .song-inputs { margin-top: 0; }
+.composer-section-body .song-chosen { margin-top: 0; }
+.composer-section-body .note-design { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.composer-section-body .recipient-Section { margin-bottom: 12px; }
+.composer-section-body .occasion-pills { margin: 6px 0 0; }
+.composer-section-body .collage-layouts { margin: 0; }
+.composer-section-body .studio-chips { margin-top: 0; padding-top: 0; border-top: 0; }
+.composer-section-body .input-label:last-child { margin-bottom: 0; }
+.composer .delivery-note { margin-top: 12px; padding: 13px 14px; }
+.composer .delivery-note:first-of-type { margin-top: 0; }
+.composer .preview-button { margin-top: 14px; }
+.composer .photo-drop { padding: 15px 14px; }
+.composer .photo-tiles { margin-top: 10px; }
+.composer .drive-panel { margin-top: 12px; padding: 12px 14px; }
+
+/* Mobile & stacked tablet layout: natural page flow, keeping all collapsible cards compact */
+@media (max-width: 760px) {
+  .studio-layout {
+    height: auto;
+    overflow: clip;
+  }
+  .bouquet-preview {
+    height: auto;
+    overflow: visible;
+  }
+  .studio-scene {
+    height: 270px;
+    min-height: 270px;
+    flex: none;
+  }
+  .studio-love-note {
+    max-height: none;
+    overflow: visible;
+  }
+  .composer {
+    height: auto;
+    overflow: visible;
+    padding: 22px 18px 20px;
+  }
+  .composer-form {
+    flex: none;
+    min-height: auto;
+  }
+  .composer-scroll {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+  }
+  .composer-footer {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+  .composer-section-badge { max-width: 128px; }
+}
+@media (max-width: 480px) {
+  .composer { padding: 18px 14px 18px; }
+  .composer .form-step h3 { font-size: 26px; }
+  .composer .studio-scene { height: 240px; min-height: 240px; }
+}

@@ -14,6 +14,7 @@ import GiftScene from "@/components/gift-scene";
 import { enterImmersive, leaveImmersive, onImmersiveExit } from "@/lib/immersive";
 import GiftReveal from "@/components/gift-reveal";
 import CollageStep from "@/components/collage-step";
+import { ComposerSection } from "@/components/composer-section";
 import { CREATOR_EVENT } from "@/components/creator-code";
 import PhotoViewer from "@/components/photo-viewer";
 import { ScrollHint } from "@/components/scroll-hint";
@@ -586,6 +587,7 @@ export default function Home() {
   const stageModeRef = useRef(stageMode);
   useEffect(() => { stageModeRef.current = stageMode; }, [stageMode]);
   const stepHeading = useRef<HTMLHeadingElement>(null);
+  const composerScrollRef = useRef<HTMLDivElement>(null);
   const previousStep = useRef(step);
   const bouquet = bouquetFromPrompt(prompt);
   // The scene regrows once typing pauses, so every keystroke doesn't rebuild the flowers.
@@ -928,7 +930,10 @@ export default function Home() {
     const url = link || buildRecipientUrl(window.location.href, txId);
     const gift = encodedPayload ? decodeGift(encodedPayload) : data;
     accountRequest<{ ref: string }>({ action: "send", txId })
-      .then(result => applyUnlockedRecipientUrl(url, gift, result.ref))
+      .then(result => {
+        window.dispatchEvent(new CustomEvent("aphrodite:gifts-updated"));
+        return applyUnlockedRecipientUrl(url, gift, result.ref);
+      })
       .catch(err => {
         // Refused for now (trial over, no sends left): it tries again once they can send.
         if ([402, 429].includes((err as { status?: number }).status ?? 0)) sendingFor.current = "";
@@ -996,7 +1001,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (previousStep.current !== step) stepHeading.current?.focus();
+    if (previousStep.current !== step) {
+      composerScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      stepHeading.current?.focus({ preventScroll: true });
+    }
     previousStep.current = step;
   }, [step]);
 
@@ -1182,6 +1190,7 @@ export default function Home() {
           txId: editingTxId,
           gift: validated,
         });
+        window.dispatchEvent(new CustomEvent("aphrodite:gifts-updated"));
         const trackedUrl = buildRecipientUrl(window.location.href, editingTxId);
         const parsedUrl = new URL(trackedUrl);
         const hasBothEmails = Boolean(senderEmail.trim() && recipientEmail.trim());
@@ -1240,7 +1249,11 @@ export default function Home() {
         recipientStatus: "waiting",
       });
       // Track under the signed-in user's account right away so unpaid gifts also appear with hours remaining until paid.
-      if (user) accountRequest({ action: "track-gift", txId: newTxId }).catch(() => {});
+      if (user) {
+        accountRequest({ action: "track-gift", txId: newTxId })
+          .then(() => window.dispatchEvent(new CustomEvent("aphrodite:gifts-updated")))
+          .catch(() => {});
+      }
       rememberWrap(encoded, newTxId);
 
       setEncodedPayload(encoded);
@@ -1644,303 +1657,362 @@ export default function Home() {
                     );
                   })}
                 </ol>
-                <form onSubmit={submitStep}>
-                  {step === 0 && <div className="form-step">
-                    <p className="step-kicker">{t("STEP 01 · THE 3D SCENE")}</p>
-                    <h3 ref={stepHeading} tabIndex={-1}>{t("Describe the flowers & setting")}</h3>
-                    <p className="step-description">{t("Type any combination of flowers, colors, place, time of day, and creatures—then write the love note that goes with it.")}</p>
-                    <label className="input-label" htmlFor="flower-prompt">{t("Your scene description")}</label>
-                    <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={3} aria-describedby="prompt-help" />
-                    <div className="studio-guide-box" id="prompt-help">
-                      <div className="studio-guide-header">
-                        <span>{t("Scene building blocks you can type")}</span>
+                <form className="composer-form" onSubmit={submitStep}>
+                  <div className="composer-scroll" ref={composerScrollRef}>
+                    {step === 0 && <div className="form-step">
+                      <p className="step-kicker">{t("STEP 01 · THE 3D SCENE")}</p>
+                      <h3 ref={stepHeading} tabIndex={-1}>{t("Describe the flowers & setting")}</h3>
+                      <p className="step-description">{t("Type any combination of flowers, colors, place, time of day, and creatures—then write the love note that goes with it.")}</p>
+                      <div className="prompt-field-head">
+                        <label className="input-label" htmlFor="flower-prompt">{t("Your scene description")}</label>
                         <div className="studio-guide-actions">
                           <button type="button" onClick={() => growNow(randomSample(prompt))}><Shuffle size={12} /> {t("Random scene")}</button>
                           <button type="button" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} /> {t("Browse")}{" "}{Math.floor(allSamples.length / 10) * 10}{t("+ prompts")}</button>
                         </div>
                       </div>
-                      <ScrollHint><div className="guide-tabs" role="tablist" aria-label={t("What you can describe")}>
-                        {promptGuide.map((item, index) => (
-                          <button
-                            type="button"
-                            key={item.label}
-                            role="tab"
-                            id={`guide-tab-${index}`}
-                            aria-selected={guideTab === index}
-                            aria-controls="guide-panel"
-                            tabIndex={guideTab === index ? 0 : -1}
-                            onClick={() => setGuideTab(index)}
-                            onKeyDown={event => {
-                              const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                              if (!move) return;
-                              event.preventDefault();
-                              const next = (index + move + promptGuide.length) % promptGuide.length;
-                              setGuideTab(next);
-                              document.getElementById(`guide-tab-${next}`)?.focus();
-                            }}
-                          >
-                            {t(item.label)}
-                          </button>
-                        ))}
-                      </div></ScrollHint>
-                      <div className="guide-panel" role="tabpanel" id="guide-panel" aria-labelledby={`guide-tab-${guideTab}`}>
-                        <p>{t(promptGuide[guideTab].hint)} <span>{t("Tap to add.")}</span></p>
-                        <div className="guide-phrases">
-                          {promptGuide[guideTab].examples.map(phrase => {
-                            const added = prompt.toLowerCase().includes(phrase.toLowerCase());
-                            return (
-                              <button type="button" key={phrase} aria-pressed={added} onClick={() => typePrompt(togglePhrase(prompt, phrase).slice(0, 300))}>
-                                {added ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}{phrase}
+                      <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={3} aria-describedby="prompt-help" />
+                      <div className="composer-accordions" id="prompt-help">
+                        <ComposerSection
+                          title={t("Scene building blocks")}
+                          summary={t(promptGuide[guideTab].label)}
+                          icon={<Sparkles size={14} strokeWidth={1.8} />}
+                          defaultOpen
+                        >
+                          <ScrollHint><div className="guide-tabs" role="tablist" aria-label={t("What you can describe")}>
+                            {promptGuide.map((item, index) => (
+                              <button
+                                type="button"
+                                key={item.label}
+                                role="tab"
+                                id={`guide-tab-${index}`}
+                                aria-selected={guideTab === index}
+                                aria-controls="guide-panel"
+                                tabIndex={guideTab === index ? 0 : -1}
+                                onClick={() => setGuideTab(index)}
+                                onKeyDown={event => {
+                                  const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                                  if (!move) return;
+                                  event.preventDefault();
+                                  const next = (index + move + promptGuide.length) % promptGuide.length;
+                                  setGuideTab(next);
+                                  document.getElementById(`guide-tab-${next}`)?.focus();
+                                }}
+                              >
+                                {t(item.label)}
                               </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <div className="palette-chips studio-chips" role="group" aria-label={t("Or start from a scene")}>
-                        {featuredRecipes.map(recipe => (
-                          <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
-                            <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
-                            {t(recipe.label)}
-                          </button>
-                        ))}
-                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("Describe Ideas")}</button>
-                      </div>
-                    </div>
-                  </div>}
-                  {step === 1 && <div className="form-step">
-                    <p className="step-kicker">{t("STEP 02 · THE")}{" "}{noteName.toUpperCase()}</p>
-                    <h3 ref={stepHeading} tabIndex={-1}>{t("Write the note they’ll keep.")}</h3>
-                    <p className="step-description">{t("Your words, your way. Write anything you like, then choose the paper, handwriting, and ink. They’ll see it exactly as it looks here.")}</p>
-                    <div className="contents-choice" role="radiogroup" aria-label={t("What’s inside the gift")}>
-                      <button type="button" role="radio" aria-checked={!withPhotos} className={`contents-option${!withPhotos ? " is-active" : ""}`} onClick={() => setContents("flowers")}>
-                        <Flower2 size={18} strokeWidth={1.5} aria-hidden="true" />
-                        <strong>{t("Flowers only")}</strong>
-                        <span>{t("Your 3D flowers and")}{" "}{t(noteName)}</span>
-                      </button>
-                      <button type="button" role="radio" aria-checked={withPhotos} className={`contents-option${withPhotos ? " is-active" : ""}`} onClick={() => setContents("collage")}>
-                        <Images size={18} strokeWidth={1.5} aria-hidden="true" />
-                        <strong>{t("Flowers & photo collage")}{" "}<small className="pass-tag">{t("PASS")}</small></strong>
-                        <span>{t("Up to")}{" "}{photoLimit} {t("of your photos with the flowers")}</span>
-                      </button>
-                    </div>
-                    <div className="song-field">
-                      <span className="input-label"><span className="label-row"><span className="song-label"><Music2 size={14} strokeWidth={1.8} aria-hidden="true" /> {t("Add a song")}</span>{" "}<small className="optional-tag">{t("Optional · plays when they open it")}</small></span></span>
-                      {song ? (
-                        <div className="song-chosen">
-                          {song.kind === "youtube"
-                            // eslint-disable-next-line @next/next/no-img-element
-                            ? <img className="song-thumb" src={youtubeThumb(song.id)} alt="" />
-                            : <span className="song-thumb is-file" aria-hidden="true"><Music2 size={18} strokeWidth={1.6} /></span>}
-                          <span className="song-chosen-text">
-                            <strong>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</strong>
-                            <span>{song.kind === "youtube" ? t("From YouTube{0}", { 0: song.start ? ` · ${t("starts at {0}", { 0: `${Math.floor(song.start / 60)}:${String(song.start % 60).padStart(2, "0")}` })}` : "" }) : song.saved ? t("In your Google Drive") : hasPhotoPass ? t("Saved to your Google Drive when you send") : t("Song files come with a pass")}</span>
-                          </span>
-                          <button type="button" className="song-remove" onClick={removeSong} aria-label={t("Remove the song")}><X size={14} /></button>
-                          {song.kind === "file" && <audio className="song-try" src={song.url} controls preload="none" />}
-                        </div>
-                      ) : (
-                        <div className="song-inputs">
-                          <div className="song-link">
-                            <Link2 size={15} strokeWidth={1.7} aria-hidden="true" />
-                            <ScrollHint className="prompt-field" watch={songLink}><input type="url" inputMode="url" value={songLink} onChange={e => { setSongLink(e.target.value); setSongProblem(""); }}
-                              onPaste={e => { const text = e.clipboardData.getData("text"); if (readYoutubeLink(text)) { e.preventDefault(); setSongLink(text); addSongLink(text); } }}
-                              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSongLink(); } }}
-                              placeholder={t("Paste a YouTube link")} aria-label={t("YouTube link for the song")} /></ScrollHint>
-                            <button type="button" className="secondary-button" onClick={() => addSongLink()} disabled={!songLink.trim() || songChecking}>{songChecking ? t("Checking…") : t("Add")}</button>
+                            ))}
+                          </div></ScrollHint>
+                          <div className="guide-panel" role="tabpanel" id="guide-panel" aria-labelledby={`guide-tab-${guideTab}`}>
+                            <p>{t(promptGuide[guideTab].hint)} <span>{t("Tap to add.")}</span></p>
+                            <div className="guide-phrases">
+                              {promptGuide[guideTab].examples.map(phrase => {
+                                const added = prompt.toLowerCase().includes(phrase.toLowerCase());
+                                return (
+                                  <button type="button" key={phrase} aria-pressed={added} onClick={() => typePrompt(togglePhrase(prompt, phrase).slice(0, 300))}>
+                                    {added ? <Check size={11} aria-hidden="true" /> : <Plus size={11} aria-hidden="true" />}{phrase}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                          <span className="song-or">{t("or")}</span>
-                          <button type="button" className="secondary-button song-upload" onClick={() => songInput.current?.click()}><Music2 size={15} /> {t("Upload a song")}</button>
-                          <input ref={songInput} type="file" accept={SONG_ACCEPT} hidden onChange={e => { const f = e.target.files?.[0]; if (f) chooseSongFile(f); e.target.value = ""; }} />
+                        </ComposerSection>
+                        <ComposerSection
+                          title={t("Quick scene presets")}
+                          summary={t("{0} featured", { 0: featuredRecipes.length })}
+                          icon={<Flower2 size={14} strokeWidth={1.8} />}
+                        >
+                          <div className="palette-chips studio-chips" role="group" aria-label={t("Or start from a scene")}>
+                            {featuredRecipes.map(recipe => (
+                              <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                                <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                                {t(recipe.label)}
+                              </button>
+                            ))}
+                            <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("Describe Ideas")}</button>
+                          </div>
+                        </ComposerSection>
+                      </div>
+                    </div>}
+                    {step === 1 && <div className="form-step">
+                      <p className="step-kicker">{t("STEP 02 · THE")}{" "}{noteName.toUpperCase()}</p>
+                      <h3 ref={stepHeading} tabIndex={-1}>{t("Write the note they’ll keep.")}</h3>
+                      <p className="step-description">{t("Write your words below, then open any section to add photos, a song, or customize paper & ink.")}</p>
+                      <div className="note-names">
+                        <label className="input-label">{t("To")}<input autoComplete="off" required maxLength={40} value={to} onChange={event => setTo(event.target.value)} placeholder={t("Their name")} /></label>
+                        <label className="input-label">{t("From")}<input autoComplete="name" required maxLength={40} value={from} onChange={event => setFrom(event.target.value)} placeholder={t("Your name")} /></label>
+                      </div>
+                      <div className={`love-letter-sheet ${noteClassName(noteStyle)}`}>
+                        <label className="letter-line">
+                          <span className="sr-only">{t("Opening line")}</span>
+                          <input
+                            className="note-paper-greeting"
+                            autoComplete="off"
+                            maxLength={NOTE_LINE_MAX}
+                            value={greeting ?? (to.trim() ? `Dear ${to.trim()},` : "")}
+                            onChange={event => setGreeting(event.target.value)}
+                            placeholder={t("Opening line, or leave it blank")}
+                          />
+                        </label>
+                        <label className="letter-body-label">
+                          <span className="sr-only">{t("Your love note")}</span>
+                          <textarea
+                            className="note-paper-body"
+                            required
+                            maxLength={MESSAGE_MAX}
+                            rows={5}
+                            value={message}
+                            onChange={event => setMessage(event.target.value)}
+                            placeholder={t("Write anything you want: a memory, an inside joke, a poem, or just three words.")}
+                          />
+                          <span className={`character-count${noteWords > wordLimit ? " is-over" : ""}`}>
+                            {formatWords(noteWords)} / {formatWords(wordLimit)} {t("words")}
+                            {noteWords > MESSAGE_WORDS_MAX ? t(" · the most any pass holds is {0}", { 0: formatWords(MESSAGE_WORDS_MAX) })
+                              : noteWords > wordLimit ? t(" · needs the {0} pass", { 0: t(PLANS[planForWords(noteWords)].label) }) : ""}
+                          </span>
+                        </label>
+                        <label className="letter-line">
+                          <span className="sr-only">{t("Closing line")}</span>
+                          <input
+                            className="note-paper-signoff"
+                            autoComplete="off"
+                            maxLength={NOTE_LINE_MAX}
+                            value={signoff ?? (from.trim() ? `${closingFor(forWhom ?? undefined)} ${from.trim()}` : "")}
+                            onChange={event => setSignoff(event.target.value)}
+                            placeholder={t("Closing line, or leave it blank")}
+                          />
+                        </label>
+                      </div>
+                      {!message.trim() && (
+                        <button type="button" className="starter-link" onClick={() => setMessage(starterLine(mood, forWhom ?? undefined))}>
+                          <Sparkles size={12} /> {t("Stuck? Start from a “")}{t(mood)}{t("” line")}
+                        </button>
+                      )}
+                      <div className="composer-accordions">
+                        <ComposerSection
+                          title={t("Photos & gift format")}
+                          icon={<Images size={14} strokeWidth={1.8} />}
+                          summary={withPhotos ? (localPhotos.length ? t("{0} photos", { 0: localPhotos.length }) : t("Photo collage")) : t("Flowers only")}
+                          hasValue={withPhotos}
+                        >
+                          <div className="contents-choice" role="radiogroup" aria-label={t("What’s inside the gift")}>
+                            <button type="button" role="radio" aria-checked={!withPhotos} className={`contents-option${!withPhotos ? " is-active" : ""}`} onClick={() => setContents("flowers")}>
+                              <Flower2 size={18} strokeWidth={1.5} aria-hidden="true" />
+                              <strong>{t("Flowers only")}</strong>
+                              <span>{t("Your 3D flowers and")}{" "}{t(noteName)}</span>
+                            </button>
+                            <button type="button" role="radio" aria-checked={withPhotos} className={`contents-option${withPhotos ? " is-active" : ""}`} onClick={() => setContents("collage")}>
+                              <Images size={18} strokeWidth={1.5} aria-hidden="true" />
+                              <strong>{t("Flowers & photo collage")}{" "}<small className="pass-tag">{t("PASS")}</small></strong>
+                              <span>{t("Up to")}{" "}{photoLimit} {t("of your photos with the flowers")}</span>
+                            </button>
+                          </div>
+                        </ComposerSection>
+
+                        <ComposerSection
+                          title={t("Background song")}
+                          icon={<Music2 size={14} strokeWidth={1.8} />}
+                          summary={song ? (song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Uploaded song")) : t("Optional")}
+                          hasValue={Boolean(song)}
+                        >
+                          <div className="song-field">
+                            <p className="composer-section-hint">{t("Plays when they open your gift — paste a YouTube link or upload an audio file.")}</p>
+                            {song ? (
+                              <div className="song-chosen">
+                                {song.kind === "youtube"
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  ? <img className="song-thumb" src={youtubeThumb(song.id)} alt="" />
+                                  : <span className="song-thumb is-file" aria-hidden="true"><Music2 size={18} strokeWidth={1.6} /></span>}
+                                <span className="song-chosen-text">
+                                  <strong>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</strong>
+                                  <span>{song.kind === "youtube" ? t("From YouTube{0}", { 0: song.start ? ` · ${t("starts at {0}", { 0: `${Math.floor(song.start / 60)}:${String(song.start % 60).padStart(2, "0")}` })}` : "" }) : song.saved ? t("In your Google Drive") : hasPhotoPass ? t("Saved to your Google Drive when you send") : t("Song files come with a pass")}</span>
+                                </span>
+                                <button type="button" className="song-remove" onClick={removeSong} aria-label={t("Remove the song")}><X size={14} /></button>
+                                {song.kind === "file" && <audio className="song-try" src={song.url} controls preload="none" />}
+                              </div>
+                            ) : (
+                              <div className="song-inputs">
+                                <div className="song-link">
+                                  <Link2 size={15} strokeWidth={1.7} aria-hidden="true" />
+                                  <ScrollHint className="prompt-field" watch={songLink}><input type="url" inputMode="url" value={songLink} onChange={e => { setSongLink(e.target.value); setSongProblem(""); }}
+                                    onPaste={e => { const text = e.clipboardData.getData("text"); if (readYoutubeLink(text)) { e.preventDefault(); setSongLink(text); addSongLink(text); } }}
+                                    onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSongLink(); } }}
+                                    placeholder={t("Paste a YouTube link")} aria-label={t("YouTube link for the song")} /></ScrollHint>
+                                  <button type="button" className="secondary-button" onClick={() => addSongLink()} disabled={!songLink.trim() || songChecking}>{songChecking ? t("Checking…") : t("Add")}</button>
+                                </div>
+                                <span className="song-or">{t("or")}</span>
+                                <button type="button" className="secondary-button song-upload" onClick={() => songInput.current?.click()}><Music2 size={15} /> {t("Upload a song")}</button>
+                                <input ref={songInput} type="file" accept={SONG_ACCEPT} hidden onChange={e => { const f = e.target.files?.[0]; if (f) chooseSongFile(f); e.target.value = ""; }} />
+                              </div>
+                            )}
+                            {songProblem && <p className="form-error" role="alert">{songProblem}</p>}
+                          </div>
+                        </ComposerSection>
+
+                        <ComposerSection
+                          title={t("Occasion & tone")}
+                          icon={<Heart size={14} strokeWidth={1.8} />}
+                          summary={forWhom ? `${t(recipientLabels[forWhom])} · ${t(mood)}` : t(mood)}
+                          hasValue={Boolean(forWhom) || mood !== moods[0]}
+                        >
+                          <div className="recipient-Section">
+                            <span className="input-label"><span className="label-row">{t("Who is it for?")}{" "}<small className="optional-tag">{t("Sets the tone of the note")}</small></span></span>
+                            <div className="occasion-pills recipient-pills" role="group" aria-label={t("Who the gift is for")}>
+                              {recipients.map(value => (
+                                <button
+                                  type="button"
+                                  key={value}
+                                  className={`occasion-pill${forWhom === value ? " is-active" : ""}`}
+                                  aria-pressed={forWhom === value}
+                                  onClick={() => setForWhom(current => (current === value ? null : value))}
+                                >
+                                  {t(recipientLabels[value])}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="occasion-Section">
+                            <span className="input-label"><span className="label-row">{t("Occasion")}{" "}<small className="optional-tag">{t("Sets the scene’s mood")}</small></span></span>
+                            <div className="occasion-pills" role="group" aria-label={t("Occasion")}>
+                              {occasionList.map(value => (
+                                <button
+                                  type="button"
+                                  key={value}
+                                  className={`occasion-pill${mood === value ? " is-active" : ""}`}
+                                  aria-pressed={mood === value}
+                                  onClick={() => setMood(value)}
+                                >
+                                  {t(value)}
+                                </button>
+                              ))}
+                              <button type="button" className="occasion-pill occasion-more" aria-expanded={allOccasions} onClick={() => setAllOccasions(v => !v)}>
+                                {allOccasions ? t("Fewer occasions") : t("More occasions ({0})", { 0: moods.length - FIRST_OCCASIONS })}
+                              </button>
+                            </div>
+                          </div>
+                        </ComposerSection>
+
+                        <ComposerSection
+                          title={t("Paper, writing & ink")}
+                          icon={<Feather size={14} strokeWidth={1.8} />}
+                          summary={`${t(paperLabels[noteStyle.paper])} · ${t(fontLabels[noteStyle.font])}`}
+                          hasValue={noteStyle.paper !== defaultNoteStyle.paper || noteStyle.font !== defaultNoteStyle.font || noteStyle.ink !== defaultNoteStyle.ink || noteStyle.align !== defaultNoteStyle.align || noteStyle.size !== defaultNoteStyle.size}
+                        >
+                          <div className="note-design" role="group" aria-label={t("Note design")}>
+                            <div className="note-design-row">
+                              <span className="note-design-label">{t("Paper")}</span>
+                              <div className="note-design-options">
+                                {notePapers.map(paper => (
+                                  <button type="button" key={paper} className={`paper-swatch swatch-paper-${paper}`} aria-pressed={noteStyle.paper === paper} onClick={() => styleNote({ paper })}>
+                                    {t(paperLabels[paper])}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="note-design-row">
+                              <span className="note-design-label">{t("Writing")}</span>
+                              <div className="note-design-options">
+                                {noteFonts.map(font => (
+                                  <button type="button" key={font} className={`font-chip font-${font}`} aria-pressed={noteStyle.font === font} onClick={() => styleNote({ font })}>
+                                    {t(fontLabels[font])}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="note-design-row">
+                              <span className="note-design-label">{t("Ink")}</span>
+                              <div className="note-design-options">
+                                {noteInks.map(ink => (
+                                  <button type="button" key={ink} className={`ink-dot ink-dot-${ink}`} aria-pressed={noteStyle.ink === ink} aria-label={t("{0} ink", { 0: t(inkLabels[ink]) })} title={t(inkLabels[ink])} onClick={() => styleNote({ ink })}>
+                                    {ink === "auto" ? t("Auto") : null}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="note-design-row">
+                              <span className="note-design-label">{t("Layout")}</span>
+                              <div className="note-design-options">
+                                {noteAligns.map(align => {
+                                  const Icon = alignIcons[align];
+                                  return (
+                                    <button type="button" key={align} className="icon-chip" aria-pressed={noteStyle.align === align} aria-label={t("Align {0}", { 0: align })} title={t("Align {0}", { 0: align })} onClick={() => styleNote({ align })}>
+                                      <Icon size={14} strokeWidth={1.8} />
+                                    </button>
+                                  );
+                                })}
+                                <span className="note-design-divider" aria-hidden="true" />
+                                {noteSizes.map(size => (
+                                  <button type="button" key={size} className="icon-chip" aria-pressed={noteStyle.size === size} aria-label={t("{0} text", { 0: t(sizeLabels[size]) })} title={t("{0} text", { 0: t(sizeLabels[size]) })} onClick={() => styleNote({ size })}>
+                                    {size.toUpperCase()}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </ComposerSection>
+                      </div>
+                    </div>}
+                    {step === PHOTOS_STEP && (
+                      <CollageStep photos={localPhotos} setPhotos={setLocalPhotos} layout={collageLayout} setLayout={setCollageLayout} wordsLayout={spec.collage?.layout}
+                        limit={photoLimit} signedIn={Boolean(user) || devModeActive} hasPass={hasPhotoPass} onView={viewStudioPhoto}
+                        driveReady={driveReady} setDriveReady={setDriveReady} stepLabel="STEP 03" headingRef={stepHeading} />
+                    )}
+                    {step === WRAP_STEP && <div className="form-step">
+                      <p className="step-kicker">{t("STEP 0")}{WRAP_STEP + 1} {t("· WRAP & SEND")}</p><h3 ref={stepHeading} tabIndex={-1}>{t("From")}{" "}{from.trim() || t("you")} {t("to")}{" "}{to.trim() || t("them")}.</h3><p className="step-description">{t("Wrap your gift to create its shareable link right away, or optionally pre-fill an email draft below.")}</p>
+                      <div className="delivery-note">
+                        <CreditCard size={19} strokeWidth={1.4} />
+                        <p>
+                          {devModeActive
+                            ? t("Creator / VIP Bypass is active — your tracked gift link & Gmail send will unlock and copy for free.")
+                            : noteOverPass ? noteTooLongMessage(noteWords, wordLimit)
+                              : account?.canSend ? t("Sending is on: {0} · {1}.", { 0: accessLabel(account).toLowerCase(), 1: describeSends(account) })
+                                : account ? sendBlockedMessage(account, Date.now(), t)
+                                  : t("Sign in to send. {0}", { 0: sendCostLine(t, pricing) })}
+                          <span>
+                            {devModeActive
+                              ? t("You can toggle Creator Bypass off anytime in the top bar or inside the checkout modal.")
+                              : account?.canSend ? t("Your link is created and copied the moment you wrap it, and stays open for {0}.", { 0: account.giftDays === 1 ? t("1 day") : t("{0} days", { 0: account.giftDays }) })
+                                : t("Wrapping saves your gift. Its link is created and copied as soon as you can send.")}
+                          </span>
+                        </p>
+                      </div>
+                      {withPhotos && localPhotos.length > 0 && (
+                        <div className="delivery-note">
+                          <Images size={19} strokeWidth={1.4} />
+                          <p>
+                            {localPhotos.every(p => p.saved) ? (localPhotos.length === 1 ? t("Your photo is ready to go with the gift.") : t("Your {0} photos are ready to go with the gift.", { 0: localPhotos.length })) : (localPhotos.length === 1 ? t("Your photo will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.") : t("Your {0} photos will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.", { 0: localPhotos.length }))}
+                            <span>{t(collageLabels[layoutUsed].name)} {t("· they’re shown from your Drive, and only to people with the gift’s link.")}</span>
+                          </p>
                         </div>
                       )}
-                      {songProblem && <p className="form-error" role="alert">{songProblem}</p>}
-                    </div>
-                    <div className="recipient-Section">
-                      <span className="input-label"><span className="label-row">{t("Who is it for?")}{" "}<small className="optional-tag">{t("Sets the tone of the note")}</small></span></span>
-                      <div className="occasion-pills recipient-pills" role="group" aria-label={t("Who the gift is for")}>
-                        {recipients.map(value => (
-                          <button
-                            type="button"
-                            key={value}
-                            className={`occasion-pill${forWhom === value ? " is-active" : ""}`}
-                            aria-pressed={forWhom === value}
-                            onClick={() => setForWhom(current => (current === value ? null : value))}
-                          >
-                            {t(recipientLabels[value])}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="note-names">
-                      <label className="input-label">{t("To")}<input autoComplete="off" required maxLength={40} value={to} onChange={event => setTo(event.target.value)} placeholder={t("Their name")} /></label>
-                      <label className="input-label">{t("From")}<input autoComplete="name" required maxLength={40} value={from} onChange={event => setFrom(event.target.value)} placeholder={t("Your name")} /></label>
-                    </div>
-                    <div className="occasion-Section">
-                      <span className="input-label"><span className="label-row">{t("Occasion")}{" "}<small className="optional-tag">{t("Sets the scene’s mood")}</small></span></span>
-                      <div className="occasion-pills" role="group" aria-label={t("Occasion")}>
-                        {occasionList.map(value => (
-                          <button
-                            type="button"
-                            key={value}
-                            className={`occasion-pill${mood === value ? " is-active" : ""}`}
-                            aria-pressed={mood === value}
-                            onClick={() => setMood(value)}
-                          >
-                            {t(value)}
-                          </button>
-                        ))}
-                        <button type="button" className="occasion-pill occasion-more" aria-expanded={allOccasions} onClick={() => setAllOccasions(v => !v)}>
-                          {allOccasions ? t("Fewer occasions") : t("More occasions ({0})", { 0: moods.length - FIRST_OCCASIONS })}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="note-design" role="group" aria-label={t("Note design")}>
-                      <div className="note-design-row">
-                        <span className="note-design-label">{t("Paper")}</span>
-                        <div className="note-design-options">
-                          {notePapers.map(paper => (
-                            <button type="button" key={paper} className={`paper-swatch swatch-paper-${paper}`} aria-pressed={noteStyle.paper === paper} onClick={() => styleNote({ paper })}>
-                              {t(paperLabels[paper])}
-                            </button>
-                          ))}
+                      {song && (
+                        <div className="delivery-note">
+                          <Music2 size={19} strokeWidth={1.4} />
+                          <p>
+                            {song.kind === "youtube" ? t("Your song plays from YouTube when they open the gift.") : song.saved ? t("Your song is ready to go with the gift.") : t("Your song will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.")}
+                            <span>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</span>
+                          </p>
                         </div>
+                      )}
+                      <div className="composer-accordions">
+                        <ComposerSection
+                          title={t("Pre-fill email draft")}
+                          icon={<Mail size={14} strokeWidth={1.8} />}
+                          summary={(senderEmail.trim() || recipientEmail.trim()) ? t("Added") : t("Optional")}
+                          hasValue={Boolean(senderEmail.trim() || recipientEmail.trim())}
+                        >
+                          <p className="composer-section-hint">{t("Add optional emails if you want a ready-to-send Gmail or Mail draft after wrapping.")}</p>
+                          <label className="input-label"><span className="label-row">{t("Your email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="email" maxLength={254} value={senderEmail} onChange={event => setSenderEmail(event.target.value)} placeholder={t("you@example.com")} /></label>
+                          <label className="input-label"><span className="label-row">{t("Their email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="off" maxLength={254} value={recipientEmail} onChange={event => setRecipientEmail(event.target.value)} placeholder={t("someone.special@example.com")} /></label>
+                        </ComposerSection>
                       </div>
-                      <div className="note-design-row">
-                        <span className="note-design-label">{t("Writing")}</span>
-                        <div className="note-design-options">
-                          {noteFonts.map(font => (
-                            <button type="button" key={font} className={`font-chip font-${font}`} aria-pressed={noteStyle.font === font} onClick={() => styleNote({ font })}>
-                              {t(fontLabels[font])}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="note-design-row">
-                        <span className="note-design-label">{t("Ink")}</span>
-                        <div className="note-design-options">
-                          {noteInks.map(ink => (
-                            <button type="button" key={ink} className={`ink-dot ink-dot-${ink}`} aria-pressed={noteStyle.ink === ink} aria-label={t("{0} ink", { 0: t(inkLabels[ink]) })} title={t(inkLabels[ink])} onClick={() => styleNote({ ink })}>
-                              {ink === "auto" ? t("Auto") : null}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="note-design-row">
-                        <span className="note-design-label">{t("Layout")}</span>
-                        <div className="note-design-options">
-                          {noteAligns.map(align => {
-                            const Icon = alignIcons[align];
-                            return (
-                              <button type="button" key={align} className="icon-chip" aria-pressed={noteStyle.align === align} aria-label={t("Align {0}", { 0: align })} title={t("Align {0}", { 0: align })} onClick={() => styleNote({ align })}>
-                                <Icon size={14} strokeWidth={1.8} />
-                              </button>
-                            );
-                          })}
-                          <span className="note-design-divider" aria-hidden="true" />
-                          {noteSizes.map(size => (
-                            <button type="button" key={size} className="icon-chip" aria-pressed={noteStyle.size === size} aria-label={t("{0} text", { 0: t(sizeLabels[size]) })} title={t("{0} text", { 0: t(sizeLabels[size]) })} onClick={() => styleNote({ size })}>
-                              {size.toUpperCase()}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                    <div className={`love-letter-sheet ${noteClassName(noteStyle)}`}>
-                      <label className="letter-line">
-                        <span className="sr-only">{t("Opening line")}</span>
-                        <input
-                          className="note-paper-greeting"
-                          autoComplete="off"
-                          maxLength={NOTE_LINE_MAX}
-                          value={greeting ?? (to.trim() ? `Dear ${to.trim()},` : "")}
-                          onChange={event => setGreeting(event.target.value)}
-                          placeholder={t("Opening line, or leave it blank")}
-                        />
-                      </label>
-                      <label className="letter-body-label">
-                        <span className="sr-only">{t("Your love note")}</span>
-                        <textarea
-                          className="note-paper-body"
-                          required
-                          maxLength={MESSAGE_MAX}
-                          rows={6}
-                          value={message}
-                          onChange={event => setMessage(event.target.value)}
-                          placeholder={t("Write anything you want: a memory, an inside joke, a poem, or just three words.")}
-                        />
-                        <span className={`character-count${noteWords > wordLimit ? " is-over" : ""}`}>
-                          {formatWords(noteWords)} / {formatWords(wordLimit)} {t("words")}
-                          {noteWords > MESSAGE_WORDS_MAX ? t(" · the most any pass holds is {0}", { 0: formatWords(MESSAGE_WORDS_MAX) })
-                            : noteWords > wordLimit ? t(" · needs the {0} pass", { 0: t(PLANS[planForWords(noteWords)].label) }) : ""}
-                        </span>
-                      </label>
-                      <label className="letter-line">
-                        <span className="sr-only">{t("Closing line")}</span>
-                        <input
-                          className="note-paper-signoff"
-                          autoComplete="off"
-                          maxLength={NOTE_LINE_MAX}
-                          value={signoff ?? (from.trim() ? `${closingFor(forWhom ?? undefined)} ${from.trim()}` : "")}
-                          onChange={event => setSignoff(event.target.value)}
-                          placeholder={t("Closing line, or leave it blank")}
-                        />
-                      </label>
-                    </div>
-                    {!message.trim() && (
-                      <button type="button" className="starter-link" onClick={() => setMessage(starterLine(mood, forWhom ?? undefined))}>
-                        <Sparkles size={12} /> {t("Stuck? Start from a “")}{t(mood)}{t("” line")}
-                      </button>
-                    )}
-                  </div>}
-                  {step === PHOTOS_STEP && (
-                    <CollageStep photos={localPhotos} setPhotos={setLocalPhotos} layout={collageLayout} setLayout={setCollageLayout} wordsLayout={spec.collage?.layout}
-                      limit={photoLimit} signedIn={Boolean(user) || devModeActive} hasPass={hasPhotoPass} onView={viewStudioPhoto}
-                      driveReady={driveReady} setDriveReady={setDriveReady} stepLabel="STEP 03" headingRef={stepHeading} />
-                  )}
-                  {step === WRAP_STEP && <div className="form-step">
-                    <p className="step-kicker">{t("STEP 0")}{WRAP_STEP + 1} {t("· WRAP & SEND")}</p><h3 ref={stepHeading} tabIndex={-1}>{t("From")}{" "}{from.trim() || t("you")} {t("to")}{" "}{to.trim() || t("them")}.</h3><p className="step-description">{t("Add optional emails if you want a pre-written Gmail or Mail draft, then wrap your gift to create its link.")}</p>
-                    <label className="input-label"><span className="label-row">{t("Your email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="email" maxLength={254} value={senderEmail} onChange={event => setSenderEmail(event.target.value)} placeholder={t("you@example.com")} /></label>
-                    <label className="input-label"><span className="label-row">{t("Their email")}{" "}<small className="optional-tag">{t("Optional")}</small></span><input type="email" autoComplete="off" maxLength={254} value={recipientEmail} onChange={event => setRecipientEmail(event.target.value)} placeholder={t("someone.special@example.com")} /></label>
-                    <div className="delivery-note">
-                      <CreditCard size={19} strokeWidth={1.4} />
-                      <p>
-                        {devModeActive
-                          ? t("Creator / VIP Bypass is active — your tracked gift link & Gmail send will unlock and copy for free.")
-                          : noteOverPass ? noteTooLongMessage(noteWords, wordLimit)
-                            : account?.canSend ? t("Sending is on: {0} · {1}.", { 0: accessLabel(account).toLowerCase(), 1: describeSends(account) })
-                              : account ? sendBlockedMessage(account, Date.now(), t)
-                                : t("Sign in to send. {0}", { 0: sendCostLine(t, pricing) })}
-                        <span>
-                          {devModeActive
-                            ? t("You can toggle Creator Bypass off anytime in the top bar or inside the checkout modal.")
-                            : account?.canSend ? t("Your link is created and copied the moment you wrap it, and stays open for {0}.", { 0: account.giftDays === 1 ? t("1 day") : t("{0} days", { 0: account.giftDays }) })
-                              : t("Wrapping saves your gift. Its link is created and copied as soon as you can send.")}
-                        </span>
-                      </p>
-                    </div>
-                    {withPhotos && localPhotos.length > 0 && (
-                      <div className="delivery-note">
-                        <Images size={19} strokeWidth={1.4} />
-                        <p>
-                          {localPhotos.every(p => p.saved) ? (localPhotos.length === 1 ? t("Your photo is ready to go with the gift.") : t("Your {0} photos are ready to go with the gift.", { 0: localPhotos.length })) : (localPhotos.length === 1 ? t("Your photo will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.") : t("Your {0} photos will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.", { 0: localPhotos.length }))}
-                          <span>{t(collageLabels[layoutUsed].name)} {t("· they’re shown from your Drive, and only to people with the gift’s link.")}</span>
-                        </p>
-                      </div>
-                    )}
-                    {song && (
-                      <div className="delivery-note">
-                        <Music2 size={19} strokeWidth={1.4} />
-                        <p>
-                          {song.kind === "youtube" ? t("Your song plays from YouTube when they open the gift.") : song.saved ? t("Your song is ready to go with the gift.") : t("Your song will be saved to your Google Drive, in “Aphrodite gifts”, when you wrap the gift.")}
-                          <span>{song.kind === "youtube" ? song.title || t("YouTube song") : song.name || t("Your song")}</span>
-                        </p>
-                      </div>
-                    )}
-                    <button type="button" className="preview-button" onClick={() => setPreview("personal")}><Play size={13} /> {t("Preview how they will unwrap your flowers")}{withPhotos && localPhotos.length ? t(", photos") : ""} {t("&")}{" "}{t(noteName)} <ArrowRight size={14} /></button>
-                  </div>}
-                  {error && !wrapped && <p className="form-error" role="alert">{error}</p>}
-                  <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : editingTxId ? (editingStatus === "unlocked" ? t("Save changes to my gift") : t("Save & finish unlocking")) : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
-                  <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via Card · Apple Pay · Google Pay · Alipay · PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
+                      <button type="button" className="preview-button" onClick={() => setPreview("personal")}><Play size={13} /> {t("Preview how they will unwrap your flowers")}{withPhotos && localPhotos.length ? t(", photos") : ""} {t("&")}{" "}{t(noteName)} <ArrowRight size={14} /></button>
+                    </div>}
+                  </div>
+                  <div className="composer-footer">
+                    {error && !wrapped && <p className="form-error" role="alert">{error}</p>}
+                    <div className="form-actions">{step > 0 && <button type="button" className="back-button" onClick={() => goToStep(step - 1)} aria-label={t("Previous step")}><ArrowLeft size={18} /></button>}<button className="primary-button" type="submit" disabled={wrapping} aria-busy={wrapping}>{savingPhotos ? t("Saving photos to your Drive… {0}/{1}", { 0: savingPhotos.done, 1: savingPhotos.total }) : savingSong ? t("Saving your song to your Drive…") : wrapping ? t("Saving your gift…") : step === 0 ? t("Next: Write your {0}", { 0: noteName }) : step === 1 ? (withPhotos ? t("Next: Add your photos") : t("Next: Wrap your gift")) : step === PHOTOS_STEP ? t("Next: Wrap your gift") : editingTxId ? (editingStatus === "unlocked" ? t("Save changes to my gift") : t("Save & finish unlocking")) : devModeActive ? t("Wrap my love gift (Dev Free)") : user ? t("Wrap & send my gift") : t("Wrap my gift & sign in to send")}<ArrowRight size={16} /></button></div>
+                    <p className="composer-footnote">{step === WRAP_STEP ? t("{0} via Card · Apple Pay · Google Pay · Alipay · PayPal · GCash · Maya · QR Ph.", { 0: FREE_GIFT_ENABLED ? t("First gift free, then passes") : t("Passes") }) : t("Free to design in 3D · {0}", { 0: sendCostLine(t, pricing) })}</p>
+                  </div>
                 </form>
               </div>
             </div>
