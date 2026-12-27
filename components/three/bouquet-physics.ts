@@ -387,6 +387,7 @@ type StemRec = {
   headObj: THREE.Object3D | null;
   basePos: THREE.Vector3;
   baseQuat: THREE.Quaternion;
+  baseScale: THREE.Vector3;
   fromPos: THREE.Vector3;
   fromQuat: THREE.Quaternion;
   headLocal: THREE.Vector3;
@@ -483,6 +484,7 @@ export function createBouquetPhysics(opts: {
         headObj: (o.userData.headObj as THREE.Object3D | undefined) ?? o.children[0] ?? null,
         basePos: o.position.clone(),
         baseQuat: o.quaternion.clone(),
+        baseScale: o.scale.clone(),
         fromPos: o.position.clone(),
         fromQuat: o.quaternion.clone(),
         headLocal: (o.userData.headLocal as THREE.Vector3 | undefined)?.clone() ?? new THREE.Vector3(0, 0.85, 0),
@@ -696,14 +698,16 @@ export function createBouquetPhysics(opts: {
     const neededRise = targetComY - slotPosWorld.y;
     return Math.max(1.45, Math.min(2.25, neededRise / Math.max(0.55, axisOut.y)));
   };
-  let holdDist = 5.2;
-  let holdScale = 0.78;
+  let holdDist = 3.5;
+  let holdScale = 1;
+  let heldBaseWorldScale = 1;
   let draggingHeld = false;
   let heldDragStartClient = { x: 0, y: 0 };
   let heldMaxDragPx = 0;
   const heldFromWorldPos = new THREE.Vector3();
   const heldFromWorldQuat = new THREE.Quaternion();
   const heldAlignUpright = new THREE.Quaternion();
+  let heldHeadY = 1.1;
   let heldTopY = 1.5;
   let heldBotY = -1.5;
   const heldWorldPos = new THREE.Vector3();
@@ -1046,7 +1050,7 @@ export function createBouquetPhysics(opts: {
     onHeldChange?.(next);
   };
 
-  /** Computes the camera's live world basis vectors & responsive mobile/desktop hero framing for the held flower! */
+  /** Computes the camera's live world basis vectors & responsive mobile/desktop close-up hero framing for the held flower! */
   const updateCamFrame = () => {
     camera.updateMatrixWorld();
     camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
@@ -1054,20 +1058,37 @@ export function createBouquetPhysics(opts: {
     camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
     camBasisQ.setFromRotationMatrix(camera.matrixWorld);
 
+    pivot.getWorldPosition(tmpV);
+    const camToBouquet = Math.max(4.5, camera.position.distanceTo(tmpV));
     const aspect = camera.aspect || 1;
     const isPortrait = aspect < 0.72;
     const isNarrow = aspect < 1.05;
-    holdDist = isPortrait ? 6.2 : isNarrow ? 5.9 : 5.75;
+    // Bring the plucked flower prominently forward right in front of the screen (well in front of the bouquet!).
+    holdDist = isPortrait
+      ? THREE.MathUtils.clamp(camToBouquet * 0.56, 3.55, 4.75)
+      : isNarrow
+        ? THREE.MathUtils.clamp(camToBouquet * 0.50, 3.1, 4.3)
+        : THREE.MathUtils.clamp(camToBouquet * 0.44, 2.75, 3.85);
+
     const halfH = holdDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-    // Exact mathematical safe vertical window: well BELOW top pill/header and well ABOVE the bottom prompt dock!
-    const safeTop = (isPortrait ? 0.60 : 0.68) * halfH;
-    const safeBot = (isPortrait ? -0.48 : -0.46) * halfH;
-    const safeHeight = safeTop - safeBot;
-    const safeCenterY = (safeTop + safeBot) * 0.5;
-    const flowerSpan = Math.max(1.2, heldTopY - heldBotY);
-    const flowerMidY = (heldTopY + heldBotY) * 0.5;
-    holdScale = THREE.MathUtils.clamp((safeHeight * 0.88) / flowerSpan, 0.42, 0.76);
-    const verticalShift = safeCenterY - flowerMidY * holdScale;
+    const halfW = halfH * aspect;
+    const bloomR = Math.max(0.18, heldStem ? heldStem.bloomRadius : 0.26);
+    const bloomWorldDiam = bloomR * 2 * heldBaseWorldScale;
+    // Keep the flower at its TRUE 100% original world size (never shrinking smaller than in the bouquet on desktop!).
+    // Only cap on narrow portrait phones if an unusually wide bloom would clip the screen edges.
+    const widthCap = (halfW * 1.32) / Math.max(0.24, bloomWorldDiam);
+    const heightCap = (halfH * 0.78) / Math.max(0.24, bloomWorldDiam);
+    const minMult = isPortrait ? 0.88 : 1.0;
+    const mult = Math.max(minMult, Math.min(1.0, widthCap, heightCap));
+    holdScale = heldBaseWorldScale * mult;
+
+    // Anchor the lush bloom head right in the upper-center sweet spot (clear of top icons/bar),
+    // letting the stem extend naturally downward like holding a real flower in your hand.
+    const safeTop = (isPortrait ? 0.54 : 0.60) * halfH;
+    const desiredHeadY = (isPortrait ? 0.14 : 0.15) * halfH;
+    const bloomTopAboveHead = Math.max(0.14, heldTopY - heldHeadY) * holdScale;
+    const clampedHeadY = Math.min(desiredHeadY, safeTop - bloomTopAboveHead);
+    const verticalShift = clampedHeadY - heldHeadY * holdScale;
 
     heldPlaneOrigin.copy(camera.position)
       .addScaledVector(camFwd, holdDist)
@@ -1091,7 +1112,7 @@ export function createBouquetPhysics(opts: {
     const halfW = halfH * (camera.aspect || 1);
     out.set(
       THREE.MathUtils.clamp(tmpV.dot(camRight), -halfW * 0.78, halfW * 0.78),
-      THREE.MathUtils.clamp(tmpV.dot(camUp), -halfH * 0.34, halfH * 0.58),
+      THREE.MathUtils.clamp(tmpV.dot(camUp), -halfH * 0.56, halfH * 0.40),
     );
     return true;
   };
@@ -1196,6 +1217,7 @@ export function createBouquetPhysics(opts: {
 
     s.unit.updateMatrixWorld(true);
     s.unit.matrixWorld.decompose(heldFromWorldPos, heldFromWorldQuat, tmpScale);
+    heldBaseWorldScale = Math.max(0.25, (tmpScale.x + tmpScale.y + tmpScale.z) / 3);
     heldWorldPos.copy(heldFromWorldPos);
     heldWorldQuat.copy(heldFromWorldQuat);
 
@@ -1212,8 +1234,9 @@ export function createBouquetPhysics(opts: {
         heldAlignUpright.premultiply(tmpQ);
       }
     }
-    // Measure this exact stem's upright top-of-bloom and bottom-of-stem extents so framing fits 100% cleanly on every screen!
-    heldTopY = tmpV.copy(s.headLocal).applyQuaternion(heldAlignUpright).y + s.bloomRadius * 1.15;
+    // Measure this exact stem's upright bloom center, top-of-bloom, and bottom-of-stem extents!
+    heldHeadY = tmpV.copy(s.headLocal).applyQuaternion(heldAlignUpright).y;
+    heldTopY = heldHeadY + s.bloomRadius * 1.15;
     heldBotY = tmpV.copy(s.footLocal).applyQuaternion(heldAlignUpright).y;
 
     heldStem = s;
@@ -1229,7 +1252,7 @@ export function createBouquetPhysics(opts: {
     heldPitchVel = 0;
     heldIdleMix = 1;
     heldTapSpin = 0;
-    heldScale = 1;
+    heldScale = heldBaseWorldScale;
     // Reuse existing split petal rig if this flower already had petals plucked, otherwise split it cleanly!
     let rig = petalRigs.get(s) ?? null;
     if (!rig) {
@@ -1728,13 +1751,13 @@ export function createBouquetPhysics(opts: {
     clearDetachedPetals();
     // If a single flower was being held or returning, release it cleanly into Rapier3D physics with the rest!
     if (heldStem) {
-      heldStem.unit.scale.setScalar(1);
+      heldStem.unit.scale.copy(heldStem.baseScale);
       heldStem = null;
       heldPhase = "none";
       draggingHeld = false;
       notifyHeld(false);
     }
-    for (const r of returningStems) r.stem.unit.scale.setScalar(1);
+    for (const r of returningStems) r.stem.unit.scale.copy(r.stem.baseScale);
     returningStems.length = 0;
     subState = "released";
     setState("untied");
@@ -2134,9 +2157,11 @@ export function createBouquetPhysics(opts: {
             const e = easeInOutCubic(u);
             r.stem.parent.updateMatrixWorld(true);
             invParentMat.copy(r.stem.parent.matrixWorld).invert();
-            // Compute live target slot world position & rotation (stays accurate even if camera/bouquet sways!)
+            // Compute live target slot world position, rotation, and TRUE resting world scale (zero pop on return!).
             tmpV2.copy(r.stem.basePos).applyMatrix4(r.stem.parent.matrixWorld);
             r.stem.parent.getWorldQuaternion(tmpQ2).multiply(r.stem.baseQuat);
+            r.stem.parent.getWorldScale(tmpScale);
+            const restWorldScale = ((tmpScale.x * r.stem.baseScale.x) + (tmpScale.y * r.stem.baseScale.y) + (tmpScale.z * r.stem.baseScale.z)) / 3;
 
             const clearDist = clearanceAlongSlot(r.stem, tmpV2, tmpQ2, r.fromScale, arcAxis);
             // P2 sits directly along the stem's resting bouquet axis cleanly above the open bouquet collar
@@ -2149,14 +2174,13 @@ export function createBouquetPhysics(opts: {
             // Finish aligning the stem angle BEFORE descending straight into the bouquet mouth!
             const rotE = easeInOutCubic(Math.min(1, u / 0.62));
             tmpQ.slerpQuaternions(r.fromWorldQuat, tmpQ2, rotE);
-            // Keep compact held scale while gliding over the wrapper lip, then expand to 1.0 cleanly inside the bouquet mouth!
             const sclE = easeInOutCubic(Math.max(0, (u - 0.52) / 0.48));
-            const scl = THREE.MathUtils.lerp(r.fromScale, 1, sclE);
+            const scl = THREE.MathUtils.lerp(r.fromScale, restWorldScale, sclE);
 
             if (u >= 1) {
               r.stem.unit.position.copy(r.stem.basePos);
               r.stem.unit.quaternion.copy(r.stem.baseQuat);
-              r.stem.unit.scale.setScalar(1);
+              r.stem.unit.scale.copy(r.stem.baseScale);
               returningStems.splice(i, 1);
             } else {
               tmpM.compose(tmpV, tmpQ, tmpScale.setScalar(scl));
@@ -2243,9 +2267,9 @@ export function createBouquetPhysics(opts: {
             // Keep stem aligned with the bouquet mouth as it lifts out, then turn gracefully to face the viewer!
             const rotE = easeInOutCubic(Math.max(0, (u - 0.24) / 0.76));
             heldWorldQuat.slerpQuaternions(heldFromWorldQuat, tmpQ2, rotE);
-            // Scale cleanly to compact held size before crossing the front lip so the stem foot clears smoothly!
+            // Smoothly hold true original size (no shrinking!) as it glides cleanly into the foreground!
             const sclE = easeInOutCubic(Math.min(1, u / 0.48));
-            heldScale = THREE.MathUtils.lerp(1, holdScale, sclE);
+            heldScale = THREE.MathUtils.lerp(heldBaseWorldScale, holdScale, sclE);
             if (u >= 1) heldPhase = "held";
           } else {
             heldWorldPos.copy(tmpV2);
