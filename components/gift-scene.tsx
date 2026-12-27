@@ -152,7 +152,12 @@ export default function GiftScene({
         </div>
       )}
       {ready && !switching && !failed && (bouquetState === "untied" || (bouquetState === "tied" && holdingFlower) || hasPluckedPetals) && (
-        <div className="scene-bouquet-actions" role="toolbar" aria-label="Bouquet actions">
+        <div
+          className="scene-bouquet-actions"
+          role="toolbar"
+          aria-label="Bouquet actions"
+          style={insetRight ? { left: `calc(50% - ${Math.round(insetRight / 2)}px)` } : undefined}
+        >
           {bouquetState === "untied" && (
             <button
               type="button"

@@ -1090,6 +1090,8 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   backdrop-filter: blur(12px);
   font-size: 12px;
   color: var(--ink-soft);
+  user-select: none;
+  -webkit-user-select: none;
 }
 .reveal-scene-badge { font: italic 18px/1.2 var(--serif); color: var(--aegean); text-align: left; }
 .reveal-drag-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); white-space: nowrap; }
@@ -2486,9 +2488,18 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .scene-controls .scene-page span { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 /* Floating frosted action dock for bouquet physics: compact icon-only pills for Return flower & Return petals, plus Re-tie. */
 .scene-bouquet-actions {
-  position: absolute; top: 18px; left: 50%; z-index: 4; transform: translateX(-50%);
+  position: absolute; top: 18px; left: 50%; z-index: 6; transform: translateX(-50%);
   display: inline-flex; align-items: center; gap: 8px;
   animation: scene-retie-in .32s cubic-bezier(.22, 1, .36, 1) both;
+}
+/* In recipient reveal view, sit cleanly BELOW the top control/hint bar so Re-tie / Return flower / Return petals are NEVER hidden behind it! */
+.reveal .scene-bouquet-actions {
+  top: 66px;
+}
+@media (max-width: 1080px) {
+  .reveal.is-stage-expanded .scene-bouquet-actions {
+    top: 18px;
+  }
 }
 .scene-retie-btn,
 .scene-icon-pill {
@@ -2528,9 +2539,11 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (max-width: 760px) {
-  .scene-bouquet-actions {
+  .scene-bouquet-actions,
+  .reveal .scene-bouquet-actions,
+  .reveal.is-stage-expanded .scene-bouquet-actions {
     top: 66px;
-    left: auto;
+    left: auto !important;
     right: max(12px, env(safe-area-inset-right));
     transform: none;
     gap: 6px;
