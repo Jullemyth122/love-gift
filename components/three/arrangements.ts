@@ -1,7 +1,7 @@
 // Turns a FlowerSpec into a staged arrangement: a hand-tied bouquet, a glass vase, a pond, or a single stem.
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type ColorName, type FlowerForm, type FlowerKind, type FlowerSpec, type Robot, type Surface, type Tone } from "@/lib/flower-spec";
+import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CharacterHold, type ColorName, type FlowerForm, type FlowerKind, type FlowerSpec, type Robot, type Surface, type Tone } from "@/lib/flower-spec";
 import {
   branchRelief, branchTexture, crinkleTexture, leafRelief, leafTexture, marbleTexture, paint, paperTexture, petalGeometry, petalRelief, petalTexture, printTexture, stemRelief, stemTexture,
   random, ribbonGeometry, roseLeafGeometry, toothedLeafGeometry, twineTexture, type Print,
@@ -3847,12 +3847,13 @@ export function gardenFlower(kit: Kit, kind: FlowerKind, tone: Tone, variant: nu
 }
 
 /** One small stem of the gift's flower, to be held in a hand or vine. Stands on its cut end, facing +y. */
-export function heldFlower(spec: FlowerSpec, kit: Kit, flowerIndex?: number) {
+export function heldFlower(spec: FlowerSpec, kit: Kit, flowerIndex?: number, colorOverride?: ColorName) {
   const idx = flowerIndex ?? (spec.held ?? 0);
   const { kind, form } = spec.flowers[Math.min(idx, spec.flowers.length - 1)];
-  const colorName = spec.colors.length > 1 && flowerIndex !== undefined
-    ? spec.colors[Math.min(flowerIndex, spec.colors.length - 1)]
-    : heldColor(spec);
+  const colorName = colorOverride
+    ?? (spec.colors.length > 1 && flowerIndex !== undefined
+      ? spec.colors[Math.min(flowerIndex, spec.colors.length - 1)]
+      : heldColor(spec));
   const tone = toneFor(colorName, spec.shade, kind);
   const group = new THREE.Group();
   const girth = 0.022 * stemWeight(kind, form), tilt = kind === "sunflower" || kind === "daisy" ? 1.1 : 0.3, joint = neckOf(kit, poseOf(new THREE.Vector3(0, 0.6, 0.03), tilt), girth, 0.12);
@@ -3917,8 +3918,18 @@ function robotStage(spec: FlowerSpec): Arrangement {
  * The little hand-tied bouquet the snowman hugs in both arms: the gift's own bouquet (its flowers, colors, wrapping and
  * ribbon), made small. It stands on its foot at the origin, `height` tall, for his hands to take by the handle.
  */
-export function carriedBouquet(spec: FlowerSpec, kit: Kit) {
-  const made = bouquet({ ...spec, setting: "bouquet", bare: undefined, carry: undefined, holder: undefined, moves: undefined, creatures: [], unbox: undefined, bursts: undefined, burstTints: undefined, wrapShape: undefined, sleeve: undefined, studio: undefined, tie: spec.tie === "long" ? undefined : spec.tie }, kit);
+export function carriedBouquet(spec: FlowerSpec, kit: Kit, hold?: CharacterHold) {
+  const targetFlower = hold ? spec.flowers[Math.min(hold.flowerIdx, spec.flowers.length - 1)] : undefined;
+  const scopedSpec: FlowerSpec = hold && targetFlower
+    ? {
+        ...spec,
+        flowers: [targetFlower],
+        kinds: [targetFlower.kind],
+        colors: hold.color ? [hold.color] : spec.colors,
+        count: hold.count ?? spec.count,
+      }
+    : spec;
+  const made = bouquet({ ...scopedSpec, setting: "bouquet", bare: undefined, carry: undefined, holder: undefined, holds: undefined, moves: undefined, creatures: [], unbox: undefined, bursts: undefined, burstTints: undefined, wrapShape: undefined, sleeve: undefined, studio: undefined, tie: spec.tie === "long" ? undefined : spec.tie }, kit);
   made.group.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(made.group), size = bounds.getSize(new THREE.Vector3()), mid = bounds.getCenter(new THREE.Vector3());
   // Sized to his short twig arms: no wider than his neck, and short enough to fit under his chin when he hugs it, so

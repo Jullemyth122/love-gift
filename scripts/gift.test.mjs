@@ -1573,6 +1573,29 @@ test('Bulbasaur (and Balbasaur alias) parses solo, holds single flowers or bouqu
  assert.equal(twoRoses.bare,true);
  assert.equal(twoRoses.count,2);
 
+ const fieldPair=flowerSpec('Bulbasaur holding two red roses in red roses field');
+ assert.equal(fieldPair.setting,'meadow');
+ assert.equal(fieldPair.bare,undefined);
+ assert.equal(fieldPair.holder,'Bulbasaur');
+ assert.equal(fieldPair.carry,'pair');
+ assert.ok(fieldPair.count>=9);
+
+ const multiHold=flowerSpec('Bulbasaur holding two red roses with jirachi holding one flower');
+ assert.equal(multiHold.bare,true);
+ assert.equal(multiHold.holds?.length,2);
+ assert.equal(multiHold.holds?.[0].robot,'Bulbasaur');
+ assert.equal(multiHold.holds?.[0].carry,'pair');
+ assert.equal(multiHold.holds?.[1].robot,'Jirachi');
+ assert.equal(multiHold.holds?.[1].carry,'single');
+
+ const multiDiff=flowerSpec('Bulbasaur holding two red roses and jirachi holding a yellow sunflower');
+ assert.equal(multiDiff.bare,true);
+ assert.equal(multiDiff.holds?.[0].robot,'Bulbasaur');
+ assert.equal(multiDiff.holds?.[0].color,'red');
+ assert.equal(multiDiff.holds?.[1].robot,'Jirachi');
+ assert.equal(multiDiff.holds?.[1].color,'yellow');
+ assert.equal(multiDiff.flowers[multiDiff.holds?.[1].flowerIdx ?? 0].kind,'sunflower');
+
  const alias=flowerSpec('Balbasaur with a bouquet of pink peonies');
  assert.equal(alias.holder,'Bulbasaur');
  assert.equal(alias.carry,'bunch');

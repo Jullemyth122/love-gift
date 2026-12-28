@@ -311,7 +311,7 @@ export type BulbaProps = {
   moves?: Move[];
   /** Resting yaw facing in radians. */
   facing: number;
-  /** Shorter walk-up distance when staged beside another character (WALL-E, EVE, Jirachi, Snowman). */
+  /** Shorter walk-up distance when staged beside another character or inside a dense environment (meadow/pond/vase). */
   hasPartner?: boolean;
   friend?: () => THREE.Object3D | null | undefined;
   watch?: () => THREE.Object3D | null | undefined;

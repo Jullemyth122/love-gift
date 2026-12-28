@@ -1339,6 +1339,17 @@ export function createGiftWorld(host: HTMLElement, options: {
       const snowmanAt = places.find(p => p.who === "Snowman");
       const jirachiAt = places.find(p => p.who === "Jirachi");
       const bulbasaurAt = places.find(p => p.who === "Bulbasaur");
+      // Resolve each character's own held flower(s)/bouquet (supports both single `holder` AND multi-character `holds`!).
+      const holdFor = (who: Robot) => spec.holds?.find(h => h.robot === who);
+      const bulbaHold = holdFor("Bulbasaur");
+      const jirachiHold = holdFor("Jirachi");
+      const snowmanHold = holdFor("Snowman");
+      const machineHold = holdFor("WALL-E") ?? holdFor("EVE");
+      // Give paired characters extra shoulder clearance when Bulbasaur is holding flowers/vines wide beside them!
+      if (places.length === 2 && bulbasaurAt && (bulbaHold || spec.holder === "Bulbasaur")) {
+        const extra = (bulbaHold?.carry === "pair" || spec.carry === "pair") ? 0.22 : 0.12;
+        for (const p of places) p.x += p.who === "Bulbasaur" ? extra : -extra;
+      }
       const lone = machines.length === 1 && (snowmanAt || jirachiAt || bulbasaurAt) ? places.find(p => p.who === machines[0]) : undefined;
       const stand = new THREE.Group();
       let machineCast: Critter | null = null;
@@ -1346,8 +1357,13 @@ export function createGiftWorld(host: HTMLElement, options: {
       // the scene would stall the moment they appeared); a scene that only draws on demand redraws then.
       if (machines.length) {
         const doneMachines = trackLoad();
+        const machineFlower = machineHold
+          ? heldFlower(spec, kit, machineHold.flowerIdx, machineHold.color)
+          : spec.holder && spec.holder !== "Snowman" && spec.holder !== "Jirachi" && spec.holder !== "Bulbasaur"
+            ? heldFlower(spec, kit)
+            : null;
         machineCast = robotCast({
-          wallE: robots.includes("WALL-E"), eve: robots.includes("EVE"), flower: spec.holder && spec.holder !== "Snowman" && spec.holder !== "Jirachi" && spec.holder !== "Bulbasaur" ? heldFlower(spec, kit) : null,
+          wallE: robots.includes("WALL-E"), eve: robots.includes("EVE"), flower: machineFlower,
           moves: spec.moves, room: spec.bare ? 1 : 0.6, facing: lone ? 0.3 : undefined, festive: spec.robotFestive,
         }, () => {
           const cast = machineCast?.object;
@@ -1363,7 +1379,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       }
       if (snowmanAt) {
         // What's in his mittens: a little bouquet to hug, or one stem.
-        const bunch = spec.holder === "Snowman" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
+        const bunch = snowmanHold
+          ? (snowmanHold.carry === "bunch" ? carriedBouquet(spec, kit, snowmanHold) : null)
+          : (spec.holder === "Snowman" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null);
+        const snowFlower = snowmanHold
+          ? (!bunch ? heldFlower(spec, kit, snowmanHold.flowerIdx, snowmanHold.color) : null)
+          : (spec.holder === "Snowman" && !bunch ? heldFlower(spec, kit) : null);
         const friend = machineCast?.object;
         // At a Christmas present on his own, he stands on the snow beside it (not in front of it), turned a little
         // toward it, dressed in its colors, and shows it off.
@@ -1372,7 +1393,7 @@ export function createGiftWorld(host: HTMLElement, options: {
           : standAside(spec) ? { ...standAside(spec)!, gift: 0 } : null;
         const doneSnowman = trackLoad();
         const snowman = snowmanCast({
-          flower: spec.holder === "Snowman" && !bunch ? heldFlower(spec, kit) : null, bunch,
+          flower: snowFlower, bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Snowman").map(m => m.move), facing: machines.length || jirachiAt || bulbasaurAt ? -0.3 : beside ? beside.gift * 0.22 : 0,
           flurry: spec.flurry, friend: () => friend, watch: () => flutter,
           knit: knitFor(spec.setting === "christmas" ? spec.present : undefined, spec.wrap?.hex, spec.ribbon?.hex), gift: beside ? beside.gift : 0,
@@ -1383,10 +1404,15 @@ export function createGiftWorld(host: HTMLElement, options: {
         pokeables.push({ object: snowman.object, height: 0.95 });
       }
       if (jirachiAt) {
-        const bunch = spec.holder === "Jirachi" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
+        const bunch = jirachiHold
+          ? (jirachiHold.carry === "bunch" ? carriedBouquet(spec, kit, jirachiHold) : null)
+          : (spec.holder === "Jirachi" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null);
+        const jirachiFlower = jirachiHold
+          ? (!bunch ? heldFlower(spec, kit, jirachiHold.flowerIdx, jirachiHold.color) : null)
+          : (spec.holder === "Jirachi" && !bunch ? heldFlower(spec, kit) : null);
         const friend = machineCast?.object;
         const beside = standAside(spec);
-        const hasPartner = Boolean(machines.length || snowmanAt);
+        const hasPartner = Boolean(machines.length || snowmanAt || bulbasaurAt);
         // Adapt Jirachi's randomized 3D curved flight envelope & camera-follow strength directly from the incoming scene!
         const isOpenField = !spec.popup && (spec.setting === "meadow" || spec.surface === "beach" || (spec.bare && robotsOutdoors(spec)));
         const isLandscape = Boolean(
@@ -1410,10 +1436,10 @@ export function createGiftWorld(host: HTMLElement, options: {
               : { rx: 0.78, rzBack: 0.68, rzFront: 0.55, yMin: Math.max(0.34, minAlt * 0.85), yMax: maxAlt - 0.16, speed: 0.6, cameraFollow: 0.5 };
         const doneJirachi = trackLoad();
         const jirachi = jirachiCast({
-          flower: spec.holder === "Jirachi" && !bunch ? heldFlower(spec, kit) : null,
+          flower: jirachiFlower,
           bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Jirachi").map(m => m.move),
-          facing: hasPartner ? -0.25 : beside ? -0.18 : 0,
+          facing: hasPartner ? 0.18 : beside ? -0.18 : 0,
           friend: () => friend,
           watch: () => flutter,
           flightZone,
@@ -1435,19 +1461,29 @@ export function createGiftWorld(host: HTMLElement, options: {
         }
       }
       if (bulbasaurAt) {
-        const bunch = spec.holder === "Bulbasaur" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
-        const pairFlowers = spec.holder === "Bulbasaur" && spec.carry === "pair";
+        const bunch = bulbaHold
+          ? (bulbaHold.carry === "bunch" ? carriedBouquet(spec, kit, bulbaHold) : null)
+          : (spec.holder === "Bulbasaur" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null);
+        const pairFlowers = bulbaHold ? bulbaHold.carry === "pair" : (spec.holder === "Bulbasaur" && spec.carry === "pair");
+        const bulbaFlower1 = bulbaHold
+          ? (!bunch ? heldFlower(spec, kit, bulbaHold.flowerIdx, bulbaHold.color) : null)
+          : (spec.holder === "Bulbasaur" && !bunch ? heldFlower(spec, kit, 0) : null);
+        const bulbaFlower2 = pairFlowers
+          ? (bulbaHold
+            ? heldFlower(spec, kit, bulbaHold.flower2Idx ?? bulbaHold.flowerIdx, bulbaHold.color2 ?? bulbaHold.color)
+            : heldFlower(spec, kit, spec.flowers.length > 1 ? 1 : 0))
+          : null;
         const hasPartner = Boolean(machines.length || snowmanAt || jirachiAt);
         const friend = machineCast?.object ?? (hasPartner ? stand : undefined);
         const beside = standAside(spec);
         const doneBulba = trackLoad();
         const bulba = bulbasaurCast({
-          flower: spec.holder === "Bulbasaur" && !bunch ? heldFlower(spec, kit, 0) : null,
-          flower2: pairFlowers ? heldFlower(spec, kit, spec.flowers.length > 1 ? 1 : 0) : null,
+          flower: bulbaFlower1,
+          flower2: bulbaFlower2,
           bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Bulbasaur").map(m => m.move),
-          facing: hasPartner ? -0.22 : beside ? -0.18 : 0,
-          hasPartner,
+          facing: hasPartner ? -0.18 : beside ? -0.18 : 0,
+          hasPartner: hasPartner || !spec.bare,
           friend: () => friend,
           watch: () => flutter,
         }, () => {
@@ -1459,6 +1495,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         }, motion);
         bulba.object.visible = false;
         bulba.object.position.set(bulbasaurAt.x + (beside?.x ?? 0), 0, bulbasaurAt.z + (beside?.z ?? 0));
+        if (spec.setting === "meadow" && !spec.bare) bulba.object.scale.setScalar(1.22);
         stand.add(bulba.object);
         critters.push(bulba);
         pokeables.push({ object: bulba.hitObject ?? bulba.object, height: 0.72, critter: bulba });

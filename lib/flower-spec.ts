@@ -71,6 +71,17 @@ export function standAside(spec: Pick<FlowerSpec, "creatures" | "bare" | "settin
 /** Something one robot does, e.g. EVE flying. */
 export type RobotMove = { robot: Robot; move: Move };
 
+/** Per-character held flower(s) or bouquet when multiple characters each hold their own items. */
+export type CharacterHold = {
+  robot: Robot;
+  carry: "single" | "pair" | "bunch";
+  flowerIdx: number;
+  flower2Idx?: number;
+  color?: ColorName;
+  color2?: ColorName;
+  count?: number;
+};
+
 /**
  * form: the flower's own head shape, when it only borrows `kind`'s stem and staging (a hydrangea on a peony's).
  * color: the color the flower is by nature (a dahlia is red); colors: the ones the prompt gave it ("red and pink roses").
@@ -121,6 +132,8 @@ export type FlowerSpec = {
    * while "pair" is two individual stems held one in each of Bulbasaur's vines.
    */
   carry?: "bunch" | "pair";
+  /** Per-character held flowers/bouquets when 2+ characters are each told to hold something. */
+  holds?: CharacterHold[];
   /** the snowman's own little snow cloud, snowing just on him ("his personal flurry", "the snowman in summer"). */
   flurry?: true;
   /** What the robots do, in the order the prompt says it. */
@@ -1209,13 +1222,79 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   // or one WALL-E and EVE stand beside.
   const staged = (!!surface && !(surface === "beach" && !flowers.length)) || gifts.length > 0 || popup;
   const dressed = !!(trims.wrap || trims.ribbon || pattern || wrapShape || sleeve || filler || tie || backdrop);
+  const robotsAt = matches.flatMap(m => m.concept.group === "creature" && m.concept.kind === "robot"
+    ? [{ at: m.at, who: (m.concept.species === "pair" ? ["WALL-E", "EVE"] : [m.concept.species]) as Robot[] }] : []);
+  // Per-character holding clauses ("Bulbasaur holding two red roses with Jirachi holding one flower"):
+  // when 2+ named characters each have their own hold/give/sniff/bouquet clause, give EACH character exactly what was asked for!
+  const parseClauseCount = (clauseText: string): number | undefined => {
+    const m = clauseText.match(countPattern);
+    if (!m) return undefined;
+    const w = m[1];
+    if (w === "two dozen") return 24;
+    if (w === "half a dozen") return 6;
+    if (w === "a dozen") return 12;
+    if (w === "a pair of" || w === "a couple of") return 2;
+    if (w === "a few") return 3;
+    return numberWords[w] ?? Number(w);
+  };
+  const parsedHolds: CharacterHold[] = [];
+  if (robotsAt.length >= 2) {
+    for (let i = 0; i < robotsAt.length; i++) {
+      if (robotsAt[i].who.length !== 1) continue;
+      const who = robotsAt[i].who[0];
+      if (parsedHolds.some(h => h.robot === who)) continue;
+      const start = robotsAt[i].at;
+      const end = i + 1 < robotsAt.length ? robotsAt[i + 1].at : tokens.length;
+      const clauseMatches = matches.filter(m => m.at > start && m.at < end);
+      const hasHold = clauseMatches.some(
+        m => m.concept.group === "hold" || (m.concept.group === "action" && (m.concept.id === "give" || m.concept.id === "sniff")),
+      );
+      const clauseBouquet = clauseMatches.some(m => m.concept.group === "setting" && m.concept.id === "bouquet");
+      if (!hasHold && !clauseBouquet) continue;
+
+      const clauseFlowers = clauseMatches.filter(m => m.concept.group === "flower");
+      const clauseColors = clauseMatches
+        .filter(m => m.concept.group === "color")
+        .map(m => (m.concept as { id: ColorName }).id);
+      const clauseCount = parseClauseCount(tokens.slice(start + 1, end).join(" "));
+
+      const idxOf = (m?: (typeof matches)[number]) => {
+        if (!m || m.concept.group !== "flower") return 0;
+        const name0 = (m.concept as { name: [string, string] }).name[0];
+        const idx = flowers.findIndex(f => f.name[0] === name0);
+        return idx >= 0 ? idx : 0;
+      };
+      const flowerIdx = idxOf(clauseFlowers[0]);
+      const flower2Idx = clauseFlowers.length > 1 ? idxOf(clauseFlowers[1]) : flowerIdx;
+
+      const isPair = who === "Bulbasaur" && !clauseBouquet
+        && (clauseCount === 2 || (clauseCount === undefined && clauseFlowers.length >= 2));
+      const isBunch = !isPair && (who === "Bulbasaur" || who === "Jirachi" || who === "Snowman")
+        && (clauseBouquet || (clauseCount !== undefined && clauseCount > 1));
+
+      parsedHolds.push({
+        robot: who,
+        carry: isPair ? "pair" : isBunch ? "bunch" : "single",
+        flowerIdx,
+        ...(isPair ? { flower2Idx } : {}),
+        ...(clauseColors[0] ? { color: clauseColors[0] } : {}),
+        ...(isPair && clauseColors.length > 1 ? { color2: clauseColors[1] } : clauseColors[0] && isPair ? { color2: clauseColors[0] } : {}),
+        ...(isBunch ? { count: Math.min(15, Math.max(3, clauseCount ?? 9)) } : {}),
+      });
+    }
+  }
+  const multiHold = parsedHolds.length >= 2 ? parsedHolds : undefined;
   const pairHeld = bulbasaur && hands && !koiHere && !staged && !onlyBouquet && !dressed && !settings.size && (!unbox || offered)
-    && (count === 2 || (count === undefined && flowers.length === 2 && offered));
-  const bunch = hands && !pairHeld && !koiHere && !staged && (onlyBouquet || (!settings.size && ((count ?? 0) > 1 || dressed))) && (!unbox || offered);
+    && (multiHold ? parsedHolds.some(h => h.robot === "Bulbasaur" && h.carry === "pair") : (count === 2 || (count === undefined && flowers.length === 2 && offered)));
+  // Bulbasaur can ALSO hold 2 individual stems ("holding two red roses") while standing inside any venue (meadow, pond, beach, etc.)!
+  const bulbaScenePair = bulbasaur && !pairHeld && offered && !onlyBouquet && !dressed && count === 2
+    && (!multiHold || parsedHolds.some(h => h.robot === "Bulbasaur" && h.carry === "pair"));
+  const bunch = hands && !pairHeld && !bulbaScenePair && !koiHere && !staged && (onlyBouquet || (!settings.size && ((count ?? 0) > 1 || dressed))) && (!unbox || offered);
   // (Another flower named besides the one in a hand, "lavender tulips, WALL-E giving EVE a rose", is a scene of its own
   // that they join, not one they replace.)
   const open = !staged && flowers.length <= 1 && (hands ? [...settings].every(s => s === "single") && (count ?? 1) === 1 : !settings.size && count === undefined && !dressed);
-  const bare = named.size > 0 && !koiHere && (bunch || pairHeld || (open && (!unbox || (hands && named.size === 1 && offered))));
+  const multiBare = Boolean(multiHold && !koiHere && !staged && (!settings.size || onlyBouquet) && !unbox);
+  const bare = named.size > 0 && !koiHere && (multiBare || bunch || pairHeld || (open && (!unbox || (hands && named.size === 1 && offered))));
   const holder = named.has("WALL-E") ? "WALL-E" as const
     : bulbasaur && (bunch || pairHeld || (bare ? flowers.length > 0 || offered : offered)) ? "Bulbasaur" as const
     : jirachi && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Jirachi" as const
@@ -1229,8 +1308,6 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   // What each robot does. An action belongs to the robots named just before it, names a word or two apart counting as
   // one group ("EVE and WALL-E dancing"); said first, to those named right after it, and said right before a name
   // ("happy EVE", "shy WALL-E"), to that one. Only EVE flies.
-  const robotsAt = matches.flatMap(m => m.concept.group === "creature" && m.concept.kind === "robot"
-    ? [{ at: m.at, who: (m.concept.species === "pair" ? ["WALL-E", "EVE"] : [m.concept.species]) as Robot[] }] : []);
   const groupOf = (k: number) => {
     let a = k, b = k;
     while (a > 0 && robotsAt[a].at - robotsAt[a - 1].at <= 2) a--;
@@ -1288,6 +1365,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   count = Math.min(max, Math.max(min, count ?? (setting === "bouquet" && wrapShape === "cone" ? 7 : defaultCount[setting])));
   // What the snowman/Bulbasaur holds: a pair of stems (one per vine) or a small hand-tied bouquet.
   if (pairHeld) count = 2;
+  else if (bulbaScenePair && setting === "meadow") count = defaultCount.meadow;
   else if (bunch) count = said !== undefined ? Math.min(15, Math.max(3, said)) : 9;
   // A Christmas gift wrapped as a box opens (its sides falling flat) to a hand-tied bouquet: the flowers named, else
   // red roses, a dozen unless a number is said ("a single" one is one long stem). One dressed as something (Santa, a snowman, a reindeer, a gingerbread
@@ -1398,7 +1476,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     // The moonlit pond is always at night, and always has its fireflies.
     sky: setting === "moonpond" ? "night" : sky ?? impliedSky ?? "day",
     weather: [...weather], effects: setting === "moonpond" && !effects.has("fireflies") ? [...effects, "fireflies"] : [...effects], creatures: company, flowing, ...(bare ? { bare } : {}), ...(holder ? { holder } : {}), ...(holder && heldAt > 0 ? { held: heldAt } : {}), ...(moves.length ? { moves } : {}),
-    ...(pairHeld ? { carry: "pair" as const } : bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
+    ...(pairHeld || bulbaScenePair ? { carry: "pair" as const } : bunch ? { carry: "bunch" as const } : {}), ...(multiHold ? { holds: multiHold } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
     ...(trims.wrap ? { wrap: trims.wrap } : {}), ...(trims.ribbon ? { ribbon: trims.ribbon } : {}),
     ...(pattern ? { pattern } : {}), ...(pattern && wrapAccent ? { wrapAccent } : {}),
     ...(wrapShape ? { wrapShape } : {}), ...(sleeve && wrapShape !== "lying" ? { sleeve: true as const } : {}), ...(filler ? { filler } : {}), ...(tie ? { tie } : {}),
@@ -1683,8 +1761,24 @@ export function describeSpec(spec: FlowerSpec) {
   const extras = [...(spec.gifts ?? []).map(g => giftWords[g.kind].said(g.color?.name)), ...spec.effects.map(e => effectWords[e])];
   // "WALL-E offers EVE a red rose", "EVE holds a golden sunflower"
   const held = colorLabels[heldColor(spec)];
+  const holdPhrase = (h: CharacterHold) => {
+    const f = spec.flowers[Math.min(h.flowerIdx, spec.flowers.length - 1)];
+    const col = colorLabels[h.color ?? heldColor(spec)];
+    if (h.carry === "bunch") return `${said(h.robot)} holds a bouquet of ${col} ${f.name[1]}`;
+    if (h.carry === "pair") {
+      if (h.flower2Idx !== undefined && h.flower2Idx !== h.flowerIdx) {
+        const f2 = spec.flowers[Math.min(h.flower2Idx, spec.flowers.length - 1)];
+        const col2 = colorLabels[h.color2 ?? heldColor(spec)];
+        return `${said(h.robot)} holds ${/^[aeiou]/.test(col) ? "an" : "a"} ${col} ${f.name[0]} and ${/^[aeiou]/.test(col2) ? "an" : "a"} ${col2} ${f2.name[0]}`;
+      }
+      return `${said(h.robot)} holds two ${col} ${f.name[1]}`;
+    }
+    return `${said(h.robot)} holds ${/^[aeiou]/.test(col) ? "an" : "a"} ${col} ${f.name[0]}`;
+  };
   // "the snowman holds a bouquet of red roses": what he hugs is named as the bouquet it is.
-  const gift = spec.carry === "bunch" ? `${said(spec.holder!)} holds a bouquet of ${flowers}`
+  const gift = spec.holds?.length
+    ? list(spec.holds.map(holdPhrase))
+    : spec.carry === "bunch" ? `${said(spec.holder!)} holds a bouquet of ${flowers}`
     : spec.carry === "pair" ? `${said(spec.holder!)} holds two ${flowers}`
     : spec.holder
     ? `${said(spec.holder)} ${spec.holder === "WALL-E" ? `offers${robots.includes("EVE") ? " EVE" : ""}` : "holds"} ${/^[aeiou]/.test(held) ? "an" : "a"} ${held} ${spec.flowers[spec.held ?? 0].name[0]}`
