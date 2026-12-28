@@ -646,7 +646,7 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Mesh toon",
-    tip: "Add “mesh toon”, “toon style”, “cartoon” or “cel shaded” to any prompt and the same scene is drawn like a storybook: flat hand-painted color, an ink outline around every petal, on warm paper by day. Everything else still works: settings, sky, creatures, WALL-E and EVE.",
+    tip: "Add “mesh toon”, “toon style”, “cartoon” or “cel shaded” to any description and the same scene is drawn like a storybook: flat hand-painted color, an ink outline around every petal, on warm paper by day. Everything else still works: settings, sky, creatures, WALL-E and EVE.",
     prompts: [
       "A mesh toon bouquet of pink peonies and roses",
       "Mesh toon pink roses in pink gingham with a green ribbon",
@@ -810,7 +810,7 @@ export const guideGroups: SampleGroup[] = [
   {
     // The paint pass (environment.ts PaintShader) on any scene, only when the words ask for it.
     title: "Paintings",
-    tip: "Add “painted”, “impressionist” or “brushstrokes” to any prompt and the whole scene becomes a painting: gouache by day, turning to oil paint as the sun goes down. Say “oil painting” or “gouache” to choose the paint yourself. WALL-E and EVE outdoors are always painted.",
+    tip: "Add “painted”, “impressionist” or “brushstrokes” to any description and the whole scene becomes a painting: gouache by day, turning to oil paint as the sun goes down. Say “oil painting” or “gouache” to choose the paint yourself. WALL-E and EVE outdoors are always painted.",
     prompts: [
       "An oil painting of red roses in a glass vase",
       "Impressionist sunflowers in a meadow at sunset",

@@ -1667,7 +1667,7 @@ export default function Home() {
                         <label className="input-label" htmlFor="flower-prompt">{t("Your scene description")}</label>
                         <div className="studio-guide-actions">
                           <button type="button" onClick={() => growNow(randomSample(prompt))}><Shuffle size={12} /> {t("Random scene")}</button>
-                          <button type="button" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} /> {t("Browse")}{" "}{Math.floor(allSamples.length / 10) * 10}{t("+ prompts")}</button>
+                          <button type="button" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} /> {t("Browse")}{" "}{Math.floor(allSamples.length / 10) * 10}{t("+ describe ideas")}</button>
                         </div>
                       </div>
                       <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={3} aria-describedby="prompt-help" />

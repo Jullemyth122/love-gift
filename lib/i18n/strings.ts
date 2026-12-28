@@ -101,7 +101,7 @@ export const STRINGS: readonly string[] = [
   "Scene building blocks you can type",
   "Random scene",
   "Browse",
-  "+ prompts",
+  "+ describe ideas",
   "What you can describe",
   "Tap to add.",
   "Or start from a scene",

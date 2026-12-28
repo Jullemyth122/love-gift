@@ -139,7 +139,7 @@ export default function CollageStep({
         <ComposerSection
           title={t("Photo arrangement")}
           icon={<LayoutGrid size={14} strokeWidth={1.8} />}
-          summary={wordsLayout ? `${t(collageLabels[chosen].name)} · ${t("from prompt")}` : t(collageLabels[chosen].name)}
+          summary={wordsLayout ? `${t(collageLabels[chosen].name)} · ${t("from description")}` : t(collageLabels[chosen].name)}
           hasValue
         >
           <div className="collage-layouts" role="radiogroup" aria-label={t("How the photos are arranged")}>
