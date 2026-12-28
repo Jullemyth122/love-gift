@@ -1436,15 +1436,18 @@ export function createGiftWorld(host: HTMLElement, options: {
       }
       if (bulbasaurAt) {
         const bunch = spec.holder === "Bulbasaur" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
+        const pairFlowers = spec.holder === "Bulbasaur" && spec.carry === "pair";
         const hasPartner = Boolean(machines.length || snowmanAt || jirachiAt);
         const friend = machineCast?.object ?? (hasPartner ? stand : undefined);
         const beside = standAside(spec);
         const doneBulba = trackLoad();
         const bulba = bulbasaurCast({
-          flower: spec.holder === "Bulbasaur" && !bunch ? heldFlower(spec, kit) : null,
+          flower: spec.holder === "Bulbasaur" && !bunch ? heldFlower(spec, kit, 0) : null,
+          flower2: pairFlowers ? heldFlower(spec, kit, spec.flowers.length > 1 ? 1 : 0) : null,
           bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Bulbasaur").map(m => m.move),
           facing: hasPartner ? -0.22 : beside ? -0.18 : 0,
+          hasPartner,
           friend: () => friend,
           watch: () => flutter,
         }, () => {

@@ -1561,6 +1561,18 @@ test('Bulbasaur (and Balbasaur alias) parses solo, holds single flowers or bouqu
  assert.equal(single.bare,true);
  assert.equal(single.flowers[0].kind,'rose');
 
+ const pairHeld=flowerSpec('Bulbasaur holding a red rose and a pink tulip');
+ assert.equal(pairHeld.holder,'Bulbasaur');
+ assert.equal(pairHeld.carry,'pair');
+ assert.equal(pairHeld.bare,true);
+ assert.equal(pairHeld.count,2);
+
+ const twoRoses=flowerSpec('Bulbasaur holding two red roses');
+ assert.equal(twoRoses.holder,'Bulbasaur');
+ assert.equal(twoRoses.carry,'pair');
+ assert.equal(twoRoses.bare,true);
+ assert.equal(twoRoses.count,2);
+
  const alias=flowerSpec('Balbasaur with a bouquet of pink peonies');
  assert.equal(alias.holder,'Bulbasaur');
  assert.equal(alias.carry,'bunch');

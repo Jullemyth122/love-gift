@@ -3846,10 +3846,14 @@ export function gardenFlower(kit: Kit, kind: FlowerKind, tone: Tone, variant: nu
   return { group, head };
 }
 
-/** One small stem of the gift's first flower, to be held in a hand. Stands on its cut end, facing +y. */
-export function heldFlower(spec: FlowerSpec, kit: Kit) {
-  const { kind, form } = spec.flowers[spec.held ?? 0];
-  const tone = toneFor(heldColor(spec), spec.shade, kind);
+/** One small stem of the gift's flower, to be held in a hand or vine. Stands on its cut end, facing +y. */
+export function heldFlower(spec: FlowerSpec, kit: Kit, flowerIndex?: number) {
+  const idx = flowerIndex ?? (spec.held ?? 0);
+  const { kind, form } = spec.flowers[Math.min(idx, spec.flowers.length - 1)];
+  const colorName = spec.colors.length > 1 && flowerIndex !== undefined
+    ? spec.colors[Math.min(flowerIndex, spec.colors.length - 1)]
+    : heldColor(spec);
+  const tone = toneFor(colorName, spec.shade, kind);
   const group = new THREE.Group();
   const girth = 0.022 * stemWeight(kind, form), tilt = kind === "sunflower" || kind === "daisy" ? 1.1 : 0.3, joint = neckOf(kit, poseOf(new THREE.Vector3(0, 0.6, 0.03), tilt), girth, 0.12);
   group.add(stem(kit, [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.01, 0.28, 0.01), ...joint.points], girth), joint.receptacle);
@@ -3866,7 +3870,7 @@ export function heldFlower(spec: FlowerSpec, kit: Kit) {
 function robotStage(spec: FlowerSpec): Arrangement {
   const robots = spec.creatures.filter(c => c.kind === "robot"), pair = robots.length > 1, trio = robots.length > 2;
   // EVE hovers taller than WALL-E, so the camera centers higher when she's there (and for the snowman, who is nearly her height).
-  const tall = robots.some(c => c.species === "EVE"), snowman = robots.some(c => c.species === "Snowman");
+  const tall = robots.some(c => c.species === "EVE"), snowman = robots.some(c => c.species === "Snowman"), bulbasaur = robots.some(c => c.species === "Bulbasaur");
   // When EVE flies, the camera stands back to keep her whole flight in view.
   const flying = Boolean(spec.moves?.some(m => m.move === "fly"));
   // the snowman's bigger moves need headroom: a jump, a sneeze that sends his head up, his pieces hanging apart in the air.
@@ -3877,12 +3881,14 @@ function robotStage(spec: FlowerSpec): Arrangement {
   const festiveHat = Boolean(spec.robotFestive?.hat);
   const closeUp = snowman && !pair
     ? leaping ? { above: 0.66, distance: 4.5, elevation: 0.42, radius: 0.82 } : { above: 0.5, distance: 3.7, elevation: 0.42, radius: 0.68 }
-    : {
-        above: (tall || snowman ? 0.62 : 0.46) + (festiveHat ? 0.14 : 0),
-        distance: (trio ? 5.3 : pair ? 4.3 : 3.4) + (festiveDisplay ? 1.55 : festiveHat ? 0.65 : 0),
-        elevation: 0.42,
-        radius: Math.max(trio ? 1.55 : pair ? 1.12 : 0.6, festiveDisplay ? 2.05 : festiveHat ? 0.88 : 0),
-      };
+    : bulbasaur && !pair
+      ? { above: 0.48, distance: 3.55, elevation: 0.44, radius: 0.68 }
+      : {
+          above: (tall || snowman ? 0.62 : 0.46) + (festiveHat ? 0.14 : 0),
+          distance: (trio ? 5.3 : pair ? 4.3 : 3.4) + (festiveDisplay ? 1.55 : festiveHat ? 0.65 : 0),
+          elevation: 0.42,
+          radius: Math.max(trio ? 1.55 : pair ? 1.12 : 0.6, festiveDisplay ? 2.05 : festiveHat ? 0.88 : 0),
+        };
   // With the snowman the stage says where everyone will stand (the models arrive later, and nothing else is here to measure),
   // so the camera centers on all of them, and leaves headroom for his leaps.
   const frame = snowman ? {

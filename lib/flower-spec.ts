@@ -117,10 +117,10 @@ export type FlowerSpec = {
   /** Which of `flowers` that is, when it isn't the first ("pink tulips, WALL-E giving EVE a rose"). */
   held?: number;
   /**
-   * What the snowman holds, when it's more than one stem: "bunch" is a little hand-tied bouquet of `count` flowers, hugged in
-   * both arms ("the snowman holding a bouquet of red roses", "the snowman with seven tulips").
+   * What a character holds, when it's more than one stem: "bunch" is a little hand-tied bouquet of `count` flowers,
+   * while "pair" is two individual stems held one in each of Bulbasaur's vines.
    */
-  carry?: "bunch";
+  carry?: "bunch" | "pair";
   /** the snowman's own little snow cloud, snowing just on him ("his personal flurry", "the snowman in summer"). */
   flurry?: true;
   /** What the robots do, in the order the prompt says it. */
@@ -1209,13 +1209,15 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   // or one WALL-E and EVE stand beside.
   const staged = (!!surface && !(surface === "beach" && !flowers.length)) || gifts.length > 0 || popup;
   const dressed = !!(trims.wrap || trims.ribbon || pattern || wrapShape || sleeve || filler || tie || backdrop);
-  const bunch = hands && !koiHere && !staged && (onlyBouquet || (!settings.size && ((count ?? 0) > 1 || dressed))) && (!unbox || offered);
+  const pairHeld = bulbasaur && hands && !koiHere && !staged && !onlyBouquet && !dressed && !settings.size && (!unbox || offered)
+    && (count === 2 || (count === undefined && flowers.length === 2 && offered));
+  const bunch = hands && !pairHeld && !koiHere && !staged && (onlyBouquet || (!settings.size && ((count ?? 0) > 1 || dressed))) && (!unbox || offered);
   // (Another flower named besides the one in a hand, "lavender tulips, WALL-E giving EVE a rose", is a scene of its own
   // that they join, not one they replace.)
   const open = !staged && flowers.length <= 1 && (hands ? [...settings].every(s => s === "single") && (count ?? 1) === 1 : !settings.size && count === undefined && !dressed);
-  const bare = named.size > 0 && !koiHere && (bunch || (open && (!unbox || (hands && named.size === 1 && offered))));
+  const bare = named.size > 0 && !koiHere && (bunch || pairHeld || (open && (!unbox || (hands && named.size === 1 && offered))));
   const holder = named.has("WALL-E") ? "WALL-E" as const
-    : bulbasaur && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Bulbasaur" as const
+    : bulbasaur && (bunch || pairHeld || (bare ? flowers.length > 0 || offered : offered)) ? "Bulbasaur" as const
     : jirachi && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Jirachi" as const
     : snowman && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Snowman" as const
     : bare && (flowers.length || told) && named.has("EVE") ? "EVE" as const : undefined;
@@ -1284,8 +1286,9 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   const [min, max] = countRange[setting];
   // (A petite paper cone holds about seven.)
   count = Math.min(max, Math.max(min, count ?? (setting === "bouquet" && wrapShape === "cone" ? 7 : defaultCount[setting])));
-  // What the snowman hugs is a small bouquet: nine flowers unless a number is said.
-  if (bunch) count = said !== undefined ? Math.min(15, Math.max(3, said)) : 9;
+  // What the snowman/Bulbasaur holds: a pair of stems (one per vine) or a small hand-tied bouquet.
+  if (pairHeld) count = 2;
+  else if (bunch) count = said !== undefined ? Math.min(15, Math.max(3, said)) : 9;
   // A Christmas gift wrapped as a box opens (its sides falling flat) to a hand-tied bouquet: the flowers named, else
   // red roses, a dozen unless a number is said ("a single" one is one long stem). One dressed as something (Santa, a snowman, a reindeer, a gingerbread
   // house, Santa's sack) stands alone on its snow unless flowers are asked for, and then they lie in the snow round it.
@@ -1395,7 +1398,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     // The moonlit pond is always at night, and always has its fireflies.
     sky: setting === "moonpond" ? "night" : sky ?? impliedSky ?? "day",
     weather: [...weather], effects: setting === "moonpond" && !effects.has("fireflies") ? [...effects, "fireflies"] : [...effects], creatures: company, flowing, ...(bare ? { bare } : {}), ...(holder ? { holder } : {}), ...(holder && heldAt > 0 ? { held: heldAt } : {}), ...(moves.length ? { moves } : {}),
-    ...(bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
+    ...(pairHeld ? { carry: "pair" as const } : bunch ? { carry: "bunch" as const } : {}), ...(flurry && snowman ? { flurry: true as const } : {}),
     ...(trims.wrap ? { wrap: trims.wrap } : {}), ...(trims.ribbon ? { ribbon: trims.ribbon } : {}),
     ...(pattern ? { pattern } : {}), ...(pattern && wrapAccent ? { wrapAccent } : {}),
     ...(wrapShape ? { wrapShape } : {}), ...(sleeve && wrapShape !== "lying" ? { sleeve: true as const } : {}), ...(filler ? { filler } : {}), ...(tie ? { tie } : {}),
@@ -1682,6 +1685,7 @@ export function describeSpec(spec: FlowerSpec) {
   const held = colorLabels[heldColor(spec)];
   // "the snowman holds a bouquet of red roses": what he hugs is named as the bouquet it is.
   const gift = spec.carry === "bunch" ? `${said(spec.holder!)} holds a bouquet of ${flowers}`
+    : spec.carry === "pair" ? `${said(spec.holder!)} holds two ${flowers}`
     : spec.holder
     ? `${said(spec.holder)} ${spec.holder === "WALL-E" ? `offers${robots.includes("EVE") ? " EVE" : ""}` : "holds"} ${/^[aeiou]/.test(held) ? "an" : "a"} ${held} ${spec.flowers[spec.held ?? 0].name[0]}`
     : "";
