@@ -6,7 +6,7 @@ import { mix } from "@/lib/flower-spec";
 import { leafletGeometry, paint, random, softDisc } from "./flora";
 
 /** `poke`: tapped by the viewer; it reacts, and says how many seconds on its hearts should float up (if any). */
-export type Critter = { object: THREE.Object3D; update(t: number): void; poke?(): number | void; hearts?(): boolean };
+export type Critter = { object: THREE.Object3D; update(t: number): void; poke?(): number | void; hearts?(): boolean; dispose?(): void };
 
 /* ---------- Shared helpers ---------- */
 

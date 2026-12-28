@@ -11,6 +11,7 @@ import { feelings } from "@/lib/lexicon";
 import { smooth } from "./flora";
 import { loadModel, share } from "./robots";
 import type { Critter } from "./creatures";
+import { createJirachiVoice, JIRACHI_VOICE_CLIPS } from "./jirachi-voice";
 
 const MODEL_URL = "/models/jirachi.v1.glb";
 /** Target height in scene units (comparable to WALL-E 0.78, Snowman 0.90, EVE 1.00). */
@@ -528,6 +529,8 @@ export function jirachiCast(cast: {
   flightZone?: JirachiFlightZone;
   /** Optional scene seed offset so each scene variation gets its own unique flight curve. */
   seed?: number;
+  /** Returns true only when this canvas is visible on screen (prevents off-screen canvases from speaking). */
+  isAudible?: () => boolean;
 }, onReady?: () => void, motion = true): JirachiCritter {
   const group = new THREE.Group();
   const followTarget = new THREE.Object3D();
@@ -574,6 +577,25 @@ export function jirachiCast(cast: {
   const facing = cast.facing ?? 0;
   const flightSim = flying ? createFlightSim(flightZone, flightSeed, facing) : null;
   const hoverPhase = (flightSeed % 997) * 0.013;
+  const voice = createJirachiVoice();
+  const voiceRng = makeRng((flightSeed ^ 0x9e3779b9) >>> 0);
+  // Random initial greeting delay (1.6s–3.4s), then natural 4.5s–10.5s pauses between utterances
+  let nextTalkAt = 1.6 + voiceRng() * 1.8;
+  let lastClipIdx = -1;
+  const pickNextClip = () => {
+    let idx = Math.floor(voiceRng() * JIRACHI_VOICE_CLIPS.length);
+    if (idx === lastClipIdx) idx = (idx + 1 + Math.floor(voiceRng() * (JIRACHI_VOICE_CLIPS.length - 1))) % JIRACHI_VOICE_CLIPS.length;
+    lastClipIdx = idx;
+    return idx;
+  };
+  const triggerVoice = (animTime: number, elapsedSinceBorn: number) => {
+    const audible = Boolean(motion && group.visible && (cast.isAudible ? cast.isAudible() : true));
+    const idx = pickNextClip();
+    voice.speak(idx, animTime, audible);
+    const clipDur = JIRACHI_VOICE_CLIPS[idx].duration;
+    // Pause randomly 4.5s–10.5s after this clip finishes so Jirachi chats naturally instead of constantly
+    nextTalkAt = elapsedSinceBorn + clipDur + 4.5 + voiceRng() * 6.0;
+  };
 
   let rig: JirachiRig | null = null;
   let disposed = false;
@@ -713,7 +735,13 @@ export function jirachiCast(cast: {
     turnBone(bLFoot, FWD, 0.06);
     turnBone(bRFoot, FWD, -0.06);
 
-    // 5. Head: friendly gaze, curiosity tilt, and occasional loving glance at held flower
+    // 4.5 Live voice scheduler & frame-accurate PCM lip-sync sampling
+    if (motion && rig && group.visible && e >= nextTalkAt) {
+      triggerVoice(t, e);
+    }
+    const v = voice.sample(t);
+
+    // 5. Head: friendly gaze, curiosity tilt, vocal head bounce, and occasional loving glance at held flower
     const cycle = (t % 7.2) / 7.2;
     const glanceFlower = holding && cycle > 0.55 && cycle < 0.82 ? Math.sin(((cycle - 0.55) / 0.27) * Math.PI) : 0;
     const waveCycle = !flying && !dancing && (waving || (!holding && cycle > 0.18 && cycle < 0.44))
@@ -722,8 +750,8 @@ export function jirachiCast(cast: {
     const cheer = Math.max(pokeEnv, waveCycle * 0.85, dancing ? 0.8 : 0, giving ? 0.65 : 0);
 
     let headYaw = Math.sin(t * 0.85) * 0.18 - glanceFlower * (holding === "stem" ? 0.26 : 0.05);
-    let headPitch = Math.sin(t * 1.35) * 0.08 + glanceFlower * 0.16 - cheer * 0.06;
-    let headRoll = Math.sin(t * 1.1) * 0.11 + (feeling === "shy" ? 0.16 : 0) + glanceFlower * 0.1;
+    let headPitch = Math.sin(t * 1.35) * 0.08 + glanceFlower * 0.16 - cheer * 0.06 - v.amp * 0.095;
+    let headRoll = Math.sin(t * 1.1) * 0.11 + (feeling === "shy" ? 0.16 : 0) + glanceFlower * 0.1 + Math.sin(t * 9.0) * v.amp * 0.04;
     if (sniffing && holding) {
       headPitch += 0.22;
       headYaw -= holding === "stem" ? 0.18 : 0;
@@ -857,17 +885,35 @@ export function jirachiCast(cast: {
       mouth = "o";
     } else if (pokeEnv > 0.15) {
       eye = "happy";
-      mouth = "openWide";
+      mouth = "smile";
       // During a joyful poke/wish, Jirachi's iconic golden-teal Belly Third Eye peeks open!
       belly = pokeEnv > 0.55 ? "open" : "half";
     } else if (cheer > 0.45 || feeling === "happy" || feeling === "love" || glanceFlower > 0.35 || sniffing) {
       eye = isBlinking ? "closed" : (cheer > 0.65 || feeling === "love" || sniffing ? "happy" : "open");
-      mouth = cheer > 0.65 ? "openWide" : "openSmall";
+      mouth = "smile";
     } else {
       eye = isBlinking ? "closed" : blinkHalf ? "half" : "open";
-      // Subtle cheerful breathing smile cadence (alternates cute closed smile & gentle open smile)
-      const talkBeat = (t % 5.4);
-      mouth = talkBeat > 1.6 && talkBeat < 2.5 ? "openSmall" : "smile";
+      mouth = "smile";
+    }
+
+    // Real-time PokéPark voice lip-sync: opens Jirachi's mouth syllable-by-syllable ONLY while speaking!
+    if (v.talking) {
+      if (v.amp < 0.09) {
+        mouth = feeling === "shy" || feeling === "sad" ? "pout" : "smile";
+      } else if (v.amp < 0.32) {
+        mouth = "openSmall";
+      } else if (v.roundPeak) {
+        mouth = "o";
+      } else {
+        mouth = "openWide";
+      }
+      // Bright joyful chirps crinkle Jirachi's eyes into happy ^ ^ smiles!
+      if (v.amp > 0.52 && feeling !== "shy" && feeling !== "sad" && !isBlinking) {
+        eye = "happy";
+      }
+    } else if (pokeEnv > 0.35 && feeling !== "shy" && feeling !== "sad") {
+      // Brief joyful open smile right after poke even if voice clip was shorter than the 2.4s poke dance
+      mouth = "openSmall";
     }
 
     // Also let the True Belly Eye gently peek once every ~14 seconds while making a wish!
@@ -947,9 +993,15 @@ export function jirachiCast(cast: {
       if (pokePending) {
         pokeStart = t;
         pokePending = false;
+        if (born < 0) born = t;
+        triggerVoice(t, t - born);
       }
       update(t);
     },
     poke,
+    dispose() {
+      disposed = true;
+      voice.stop();
+    },
   };
 }

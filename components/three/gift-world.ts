@@ -977,6 +977,7 @@ export function createGiftWorld(host: HTMLElement, options: {
 
 
   const clearSurroundings = () => {
+    for (const c of critters) c.dispose?.();
     for (const layer of layers) { layer.object.removeFromParent(); layer.dispose(); }
     for (const group of [floorGroup, companions]) { disposeArrangement(group, kit); group.clear(); }
     layers = []; critters = [];
@@ -1414,6 +1415,7 @@ export function createGiftWorld(host: HTMLElement, options: {
           watch: () => flutter,
           flightZone,
           seed: spec.seed,
+          isAudible: () => isOnScreen() && !holding && phase !== "out",
         }, () => {
           const obj = jirachi.object;
           const appear = () => { obj.visible = true; doneJirachi(); if (!motion) render(); };
@@ -1424,7 +1426,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         jirachi.object.position.set(jirachiAt.x + (beside?.x ?? 0), 0, jirachiAt.z + (beside?.z ?? 0));
         stand.add(jirachi.object);
         critters.push(jirachi);
-        pokeables.push({ object: jirachi.object, height: 0.92 });
+        pokeables.push({ object: jirachi.object, height: 0.92, critter: jirachi });
         if (jirachi.isFlying && jirachi.followWeight > 0) {
           flyTarget = { point: jirachi.followTarget, anchor: jirachi.object, weight: jirachi.followWeight, restY: 0.5 };
         }
