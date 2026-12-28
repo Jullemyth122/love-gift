@@ -566,10 +566,31 @@ export function solveTwoBoneLegIK(
 }
 
 /**
+ * Exact 18-bone cumulative Z angles (deg) for Bulbasaur's symmetrical Vine Heart (`♡`) above his bulb.
+ * Smooth <= 23 deg per bone -> zero kinks, zero bulb clipping, pointed leaf tips kissing at center cleft!
+ */
+const VINE_HEART_DELTA_Z: ReadonlyArray<number> = (() => {
+  const cum = [16, 28, 38, 46, 53, 60, 68, 78, 91, 108, 128, 151, 174, 195, 214, 229, 240, 246];
+  return cum.map((v, i) => (i === 0 ? v : v - cum[i - 1]));
+})();
+
+export type ApplyRigOptions = {
+  /** 0..1 blend from current clip vine angles into Bulbasaur's symmetrical Vine Heart (`♡`) above his bulb. */
+  vineHeartBlend?: number;
+  /** Subtle living heartbeat pulse (radians) while holding the Vine Heart. */
+  vineHeartPulse?: number;
+};
+
+/**
  * Apply high-level BulbaRig IK + Facial Controls pose (and optional raw FK overrides)
  * to all 147 Bulbasaur bones cleanly with ZERO limb stretching.
  */
-export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPose | null = null): void {
+export function applyRigPose(
+  rig: BulbaIkRig,
+  pose: RigPose,
+  rawOverrides: RigPose | null = null,
+  options?: ApplyRigOptions,
+): void {
   resetRigToBindPose(rig);
 
   // 1. Body COG + weighty belly jiggle
@@ -629,25 +650,50 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     setBoneScale(rig, "big_vine_1_BndJ", bs[0], bs[1], bs[2]);
   }
 
-  // 7. Whip Vines (3-zone Gaussian cat-tail S-curves strictly outside bulb)
+  // 7. Whip Vines (3-zone Gaussian cat-tail S-curves strictly outside bulb, optionally blending into Vine Heart!)
+  const heartBlend = Math.max(0, Math.min(1, options?.vineHeartBlend ?? 0));
+  const heartPulse = options?.vineHeartPulse ?? 0;
+
   for (let s = 0; s < VINE_SIDES.length; s++) {
     const [ids, prefix, side] = VINE_SIDES[s];
     const r0 = pose[ids[0]]?.rot || [0, 0, 0];
     const r1 = pose[ids[1]]?.rot || [0, 0, 0];
     const r2 = pose[ids[2]]?.rot || [0, 0, 0];
 
-    addBoneRot(rig, `${prefix}1_BndJ`, 0, side * 4 + r0[1] * 0.08, side * -6 + r0[2] * 0.06);
-    addBoneRot(rig, `${prefix}2_BndJ`, 0, side * 4 + r0[1] * 0.08, side * 3 + r0[2] * 0.08);
-    addBoneRot(rig, `${prefix}3_BndJ`, 0, side * 4 + r0[1] * 0.10, side * 5 + r0[2] * 0.10);
+    for (let i = 1; i <= 18; i++) {
+      let bx = 0;
+      let by = 0;
+      let bz = 0;
+      if (i === 1) {
+        by = side * 4 + r0[1] * 0.08;
+        bz = side * -6 + r0[2] * 0.06;
+      } else if (i === 2) {
+        by = side * 4 + r0[1] * 0.08;
+        bz = side * 3 + r0[2] * 0.08;
+      } else if (i === 3) {
+        by = side * 4 + r0[1] * 0.10;
+        bz = side * 5 + r0[2] * 0.10;
+      } else {
+        const k = i - 4;
+        const w0 = VINE_ZONE_WEIGHTS[0][k];
+        const w1 = VINE_ZONE_WEIGHTS[1][k];
+        const w2 = VINE_ZONE_WEIGHTS[2][k];
+        bx = r0[0] * w0 + r1[0] * w1 + r2[0] * w2;
+        by = r0[1] * 0.74 * w0 + r1[1] * w1 + r2[1] * w2;
+        bz = r0[2] * 0.76 * w0 + r1[2] * w1 + r2[2] * w2;
+      }
 
-    for (let i = 4; i <= 18; i++) {
-      const k = i - 4;
-      const w0 = VINE_ZONE_WEIGHTS[0][k];
-      const w1 = VINE_ZONE_WEIGHTS[1][k];
-      const w2 = VINE_ZONE_WEIGHTS[2][k];
-      const bx = r0[0] * w0 + r1[0] * w1 + r2[0] * w2;
-      const by = r0[1] * 0.74 * w0 + r1[1] * w1 + r2[1] * w2;
-      const bz = r0[2] * 0.76 * w0 + r1[2] * w1 + r2[2] * w2;
+      if (heartBlend > 1e-4) {
+        // Gentle living pulse widens/breathes the heart lobes organically
+        const pulseScale = 1 + Math.sin(heartPulse) * 0.018;
+        const hZ = side * VINE_HEART_DELTA_Z[i - 1] * pulseScale;
+        // Slight subtle forward tilt (+Z) on bones 1..4 so the heart frames cleanly above his head
+        const hY = i <= 4 ? -side * 2.2 : i >= 12 ? side * 0.6 : 0;
+        bx = bx * (1 - heartBlend);
+        by = by + (hY - by) * heartBlend;
+        bz = bz + (hZ - bz) * heartBlend;
+      }
+
       addBoneRot(rig, `${prefix}${i}_BndJ`, bx, by, bz);
     }
   }

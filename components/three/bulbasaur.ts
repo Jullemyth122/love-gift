@@ -8,9 +8,13 @@
 //  2. Both green vines stay clearly visible swaying gracefully behind his bulb while walking, while any
 //     held flower, pair of flowers, or wrapped bouquet stays completely hidden behind his back (spoiler-proof
 //     even while the user orbits left/right/up/down).
-//  3. On arrival, smoothly blends into `Idle Breathe + Blink & Smile (60f)` while his visible vines sweep
-//     around his flanks to present 1 flower (left vine), 2 flowers (one per vine), or a bouquet (both vines),
-//     beaming with a delighted Happy/Joy :D gift smile and playful cheeky wink!
+//  3. On arrival, smoothly blends into `Idle Breathe + Blink & Smile (60f)`:
+//       - With 1 flower, 2 flowers, or a bouquet: his vines sweep around his flanks to reveal & present the gift
+//         with a delighted Happy/Joy :D smile and playful cheeky wink!
+//       - With no held flower (e.g. "Bulbasaur in love with a vine heart"): both green vines smoothly rise UP
+//         and arch into a symmetrical green Vine Heart (`♡`) right above his bulb with a loving Happy/Joy smile!
+//  4. On tap (`poke()`): suppresses pink hearts (returns -1), pops a burst of 3D painted botanical green Razor
+//     Leaves fluttering upward around him, and plays a joyful stretch-proof BulbaRig hop/bounce reaction!
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Move } from "@/lib/flower-spec";
@@ -37,7 +41,7 @@ export const BULBASAUR_HEIGHT = 0.68;
 /** Ground footprint clearance radius for staging & obstacle avoidance. */
 export const BULBASAUR_ROOM = 0.30;
 
-/* ---------- Shared Model Template ---------- */
+/* ---------- Shared Model Template & Painted Botanical Leaf Assets ---------- */
 
 type BulbaTemplate = { scene: THREE.Object3D; scale: number; minY: number };
 let templatePromise: Promise<BulbaTemplate> | null = null;
@@ -87,6 +91,126 @@ function loadBulbasaurTemplate(): Promise<BulbaTemplate> {
   }
   return templatePromise;
 }
+
+let sharedLeafGeo: THREE.BufferGeometry | null = null;
+let sharedLeafMat: THREE.MeshStandardMaterial | null = null;
+
+/** High-detail painted botanical green Razor-Leaf texture + cupped 3D leaf geometry (cached & shared). */
+function getLeafAssets(): { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial } {
+  if (!sharedLeafGeo) {
+    const geo = new THREE.PlaneGeometry(0.105, 0.17, 3, 6);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const u = x / 0.0525;
+      const v = (y + 0.085) / 0.17;
+      const arch = Math.sin(v * Math.PI) * 0.016;
+      const cup = (1 - Math.abs(u)) * -0.009 * Math.sin(v * Math.PI);
+      pos.setZ(i, arch + cup);
+    }
+    geo.computeVertexNormals();
+    sharedLeafGeo = geo;
+  }
+
+  if (!sharedLeafMat) {
+    let map: THREE.CanvasTexture | null = null;
+    if (typeof document !== "undefined") {
+      const s = 256;
+      const cv = document.createElement("canvas");
+      cv.width = s;
+      cv.height = s;
+      const g = cv.getContext("2d");
+      if (g) {
+        g.clearRect(0, 0, s, s);
+        const cx = s * 0.5;
+        g.save();
+        g.beginPath();
+        g.moveTo(cx, s * 0.94);
+        g.bezierCurveTo(s * 0.74, s * 0.80, s * 0.88, s * 0.56, s * 0.78, s * 0.34);
+        g.quadraticCurveTo(s * 0.70, s * 0.18, cx, s * 0.04);
+        g.quadraticCurveTo(s * 0.30, s * 0.18, s * 0.22, s * 0.34);
+        g.bezierCurveTo(s * 0.12, s * 0.56, s * 0.26, s * 0.80, cx, s * 0.94);
+        g.closePath();
+
+        const fill = g.createLinearGradient(0, s * 0.95, 0, s * 0.04);
+        fill.addColorStop(0.0, "#246e34");
+        fill.addColorStop(0.32, "#3ea044");
+        fill.addColorStop(0.70, "#66c84d");
+        fill.addColorStop(1.0, "#9ae65e");
+        g.fillStyle = fill;
+        g.fill();
+
+        g.clip();
+        const halfShade = g.createLinearGradient(s * 0.15, 0, s * 0.85, 0);
+        halfShade.addColorStop(0, "rgba(18, 62, 26, 0.28)");
+        halfShade.addColorStop(0.48, "rgba(18, 62, 26, 0.08)");
+        halfShade.addColorStop(0.52, "rgba(218, 255, 148, 0.18)");
+        halfShade.addColorStop(1, "rgba(255, 255, 220, 0.06)");
+        g.fillStyle = halfShade;
+        g.fillRect(0, 0, s, s);
+
+        g.strokeStyle = "rgba(188, 245, 138, 0.55)";
+        g.lineCap = "round";
+        for (let k = 0; k < 7; k++) {
+          const f = 0.18 + k * 0.105;
+          const y0 = s * (1 - f);
+          const span = Math.sin(f * Math.PI) * s * 0.31;
+          const lift = s * 0.085;
+          g.lineWidth = Math.max(1.2, 3.0 - k * 0.24);
+          for (const side of [-1, 1]) {
+            g.beginPath();
+            g.moveTo(cx, y0);
+            g.quadraticCurveTo(cx + side * span * 0.55, y0 - lift * 0.42, cx + side * span, y0 - lift);
+            g.stroke();
+          }
+        }
+
+        g.strokeStyle = "rgba(214, 255, 162, 0.82)";
+        g.lineWidth = 4.2;
+        g.beginPath();
+        g.moveTo(cx, s * 0.96);
+        g.lineTo(cx, s * 0.08);
+        g.stroke();
+
+        g.strokeStyle = "rgba(24, 78, 32, 0.45)";
+        g.lineWidth = 2.4;
+        g.beginPath();
+        g.moveTo(cx, s * 0.94);
+        g.bezierCurveTo(s * 0.74, s * 0.80, s * 0.88, s * 0.56, s * 0.78, s * 0.34);
+        g.quadraticCurveTo(s * 0.70, s * 0.18, cx, s * 0.04);
+        g.quadraticCurveTo(s * 0.30, s * 0.18, s * 0.22, s * 0.34);
+        g.bezierCurveTo(s * 0.12, s * 0.56, s * 0.26, s * 0.80, cx, s * 0.94);
+        g.stroke();
+        g.restore();
+
+        map = new THREE.CanvasTexture(cv);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.needsUpdate = true;
+      }
+    }
+    sharedLeafMat = new THREE.MeshStandardMaterial({
+      map,
+      color: map ? "#ffffff" : "#56bc4a",
+      transparent: true,
+      alphaTest: 0.28,
+      side: THREE.DoubleSide,
+      roughness: 0.46,
+      metalness: 0.02,
+    });
+  }
+  return { geo: sharedLeafGeo, mat: sharedLeafMat };
+}
+
+type LeafParticle = {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  age: number;
+  life: number;
+  baseScale: number;
+  flutterPhase: number;
+};
 
 /* ---------- Verified Forward-Presentation Vine Poses (Maya Deg) ---------- */
 
@@ -193,7 +317,7 @@ export type BulbaProps = {
   watch?: () => THREE.Object3D | null | undefined;
 };
 
-type GiftMode = "none" | "single" | "pair" | "bouquet";
+type GiftMode = "heart" | "single" | "pair" | "bouquet";
 
 const _vTipL = new THREE.Vector3();
 const _vTipR = new THREE.Vector3();
@@ -237,18 +361,20 @@ export function bulbasaurCast(
   walker.rotation.y = props.facing;
   outer.add(walker);
 
+  // When not holding flowers or a bouquet, Bulbasaur forms his signature green Vine Heart (`♡`) after walking up!
   const giftMode: GiftMode = props.bunch
     ? "bouquet"
     : props.flower && props.flower2
       ? "pair"
       : props.flower
         ? "single"
-        : "none";
+        : "heart";
 
   const slotL = new THREE.Group();
   const slotR = new THREE.Group();
   const slotBouquet = new THREE.Group();
-  walker.add(slotL, slotR, slotBouquet);
+  const leafBurstGroup = new THREE.Group();
+  walker.add(slotL, slotR, slotBouquet, leafBurstGroup);
 
   if (props.flower) {
     const f1 = props.flower;
@@ -277,25 +403,110 @@ export function bulbasaurCast(
   slotR.visible = false;
   slotBouquet.visible = false;
 
+  // Botanical Razor-Leaf burst particles (popping up cleanly on tap — ZERO pink hearts!)
+  const leaves: LeafParticle[] = [];
+  let leafSeed = 17;
+  const nextRand = () => {
+    leafSeed = (leafSeed * 1664525 + 1013904223) >>> 0;
+    return leafSeed / 4294967296;
+  };
+
+  function spawnLeafBurst(): void {
+    const { geo, mat } = getLeafAssets();
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(geo, mat);
+      const angle = (i / count) * Math.PI * 2 + (nextRand() - 0.5) * 0.42;
+      const radius = 0.08 + nextRand() * 0.22;
+      mesh.position.set(
+        Math.cos(angle) * radius,
+        0.34 + nextRand() * 0.24,
+        Math.sin(angle) * radius,
+      );
+      mesh.rotation.set(nextRand() * Math.PI, nextRand() * Math.PI * 2, nextRand() * Math.PI);
+      const baseScale = 0.72 + nextRand() * 0.55;
+      mesh.scale.setScalar(0.01);
+      leafBurstGroup.add(mesh);
+
+      const radialSpeed = 0.42 + nextRand() * 0.62;
+      const liftSpeed = 1.05 + nextRand() * 0.85;
+      leaves.push({
+        mesh,
+        vel: new THREE.Vector3(
+          Math.cos(angle) * radialSpeed,
+          liftSpeed,
+          Math.sin(angle) * radialSpeed,
+        ),
+        rotVel: new THREE.Vector3(
+          (nextRand() - 0.5) * 7.5,
+          (nextRand() - 0.5) * 8.5,
+          (nextRand() - 0.5) * 7.5,
+        ),
+        age: 0,
+        life: 1.15 + nextRand() * 0.55,
+        baseScale,
+        flutterPhase: nextRand() * Math.PI * 2,
+      });
+    }
+  }
+
+  function stepLeaves(dt: number): void {
+    if (!leaves.length || dt <= 0) return;
+    for (let i = leaves.length - 1; i >= 0; i--) {
+      const p = leaves[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        leafBurstGroup.remove(p.mesh);
+        leaves.splice(i, 1);
+        continue;
+      }
+      const u = p.age / p.life;
+      // Air drag + gentle gravity + leaf flutter
+      const drag = Math.exp(-dt * 2.1);
+      p.vel.x *= drag;
+      p.vel.z *= drag;
+      p.vel.y = p.vel.y * Math.exp(-dt * 1.1) - 1.75 * dt;
+
+      const flutter = Math.sin(p.age * 9.5 + p.flutterPhase) * 0.16 * dt;
+      p.mesh.position.x += p.vel.x * dt + flutter;
+      p.mesh.position.y = Math.max(0.02, p.mesh.position.y + p.vel.y * dt);
+      p.mesh.position.z += p.vel.z * dt;
+
+      if (p.mesh.position.y <= 0.022) {
+        p.vel.y = 0;
+        p.vel.x *= 0.82;
+        p.vel.z *= 0.82;
+      }
+
+      p.mesh.rotation.x += p.rotVel.x * dt;
+      p.mesh.rotation.y += p.rotVel.y * dt;
+      p.mesh.rotation.z += p.rotVel.z * dt;
+
+      const popIn = Math.min(1, p.age / 0.11);
+      const fadeOut = u > 0.72 ? Math.max(0, 1 - (u - 0.72) / 0.28) : 1;
+      p.mesh.scale.setScalar(Math.max(0.001, p.baseScale * easeOutBack(popIn) * fadeOut));
+    }
+  }
+
   let rig: BulbaIkRig | null = null;
   let modelScale = BULBASAUR_HEIGHT / 1.284;
   let dead = false;
 
-  // Entrance & animation state:
-  // 4-Leg Walk + Cute Look-Around has 90 frames = 3 full 30-frame leg cycles.
-  // With walkDist = 0.74m (~4.4 leg cycles), he smoothly looks Left -> Right -> turns right at YOU!
+  // Entrance, reveal & tap-hop state
   const walkDist = motion ? (props.hasPartner ? 0.48 : 0.74) : 0;
-  const walkCyclesPerSec = 1.82; // 1 leg cycle = 30 frames of the 90f look-around clip
+  const walkCyclesPerSec = 1.82;
   const arrivalBlendDur = 0.42;
   const revealDur = 1.05;
+  const tapHopDur = 0.88;
 
   let startedAt: number | null = null;
   let lastT: number | null = null;
   let walkedDist = 0;
-  let walkLegCycles = 0; // 1.0 = 30 frames (one full 4-beat step cycle; 3.0 = full 90f look-around story)
+  let walkLegCycles = 0;
   let arrived = !motion || walkDist <= 0.001;
   let arrivedAge = motion ? 0 : 10;
   let stopWalkFrame = 78;
+  let tapAge = -1; // >= 0 while playing BulbaRig joyful hop reaction on tap!
 
   if (motion && walkDist > 0.001) {
     walker.position.set(
@@ -308,7 +519,9 @@ export function bulbasaurCast(
   function evaluateAndApply(t: number, dt: number): void {
     if (!rig) return;
 
-    // Keep Bulbasaur's green vines visible at ALL times (walking + revealing + idle)
+    stepLeaves(dt);
+
+    // Keep Bulbasaur's green vines visible at ALL times (walking + heart/gift reveal + idle)
     for (let i = 0; i < rig.vineMeshes.length; i++) {
       rig.vineMeshes[i].visible = true;
     }
@@ -316,11 +529,10 @@ export function bulbasaurCast(
     const groundPerCycle = WALK_STRIDE_MAYA_PER_CYCLE * modelScale;
     let pose: Record<string, NormalizedChannelDelta>;
     let revealT = 0;
+    let vineHeartBlend = 0;
 
     if (!arrived) {
       // Phase 1: Walk smoothly forward from distance using `4-Leg Walk + Cute Look-Around (90f)`!
-      // Legs advance strictly locked to groundPerCycle (0.0mm foot slip!), while the 90-frame look-around
-      // facial story plays Left -> Right -> looks right at YOU as he arrives!
       const remaining = Math.max(0, walkDist - walkedDist);
       const decelZone = 0.22;
       const speedMul = remaining < decelZone
@@ -348,16 +560,14 @@ export function bulbasaurCast(
         -Math.cos(props.facing) * backOffset,
       );
 
-      // Map leg cycle -> exact 30f step frame, while pacing the 90f look-around face story across 0..1 of walkDist
       const walkProgress = walkDist > 1e-4 ? Math.min(1, walkedDist / walkDist) : 1;
       const legSubFrame = (walkLegCycles * 30) % 30;
-      const storyFrame = walkProgress * 78; // F00 (curious) -> F16 (look L) -> F44 (look R) -> F78 (look at YOU + blink + smile!)
+      const storyFrame = walkProgress * 78;
       stopWalkFrame = storyFrame;
 
       const legPose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, legSubFrame);
       const storyPose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, storyFrame);
 
-      // Combine zero-slip leg IK from `legSubFrame` with the paced cute look-around head/eyes/face/ears from `storyFrame`!
       pose = {
         ...legPose,
         chest: storyPose.chest,
@@ -369,18 +579,17 @@ export function bulbasaurCast(
         earR: storyPose.earR,
       };
 
-      // Gently bias his visible cat-tail vines slightly rearward behind his bulb while hiding the gift
-      if (giftMode !== "none") {
+      // Bias visible vines gently behind bulb while hiding surprise flowers/bouquet
+      if (giftMode !== "heart") {
         pose.vineL1.rot = [pose.vineL1.rot[0], pose.vineL1.rot[1] + 18, pose.vineL1.rot[2]];
         pose.vineR1.rot = [pose.vineR1.rot[0], pose.vineR1.rot[1] - 18, pose.vineR1.rot[2]];
       }
       revealT = 0;
     } else {
-      // Phase 2 (Smooth Idle Blend + Vine Surprise Reveal) -> Phase 3 (Living Idle + Cute Emotions!)
+      // Phase 2 (Smooth Idle Blend + Vine Heart OR Gift Reveal) -> Phase 3 (Living Idle + Cute Emotions!)
       walker.position.set(0, 0, 0);
       arrivedAge += dt;
 
-      // Static thumbnail mode (`motion = false`) freezes on Frame 48 (warm looking-at-you :D smile!)
       const idleFrame = motion
         ? (arrivedAge * PRESET_CLIPS.idle.fps) % PRESET_CLIPS.idle.frameCount
         : 48;
@@ -389,7 +598,7 @@ export function bulbasaurCast(
       if (motion && arrivedAge < arrivalBlendDur) {
         const blendA = easeInOutCubic(arrivedAge / arrivalBlendDur);
         const walkPose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, stopWalkFrame);
-        if (giftMode !== "none") {
+        if (giftMode !== "heart") {
           walkPose.vineL1.rot = [walkPose.vineL1.rot[0], walkPose.vineL1.rot[1] + 18, walkPose.vineL1.rot[2]];
           walkPose.vineR1.rot = [walkPose.vineR1.rot[0], walkPose.vineR1.rot[1] - 18, walkPose.vineR1.rot[2]];
         }
@@ -398,53 +607,49 @@ export function bulbasaurCast(
         pose = idlePose;
       }
 
-      if (giftMode !== "none") {
-        revealT = motion ? easeInOutCubic(Math.min(1, arrivedAge / revealDur)) : 1;
+      revealT = motion ? easeInOutCubic(Math.min(1, arrivedAge / revealDur)) : 1;
 
-        // Cute gifting facial acting using BulbaRig's 60-bone FACE_PRESETS!
-        // 1) As the vines sweep the flower(s)/bouquet forward (0.15s..1.45s): beaming Happy/Joy :D gift smile!
-        // 2) Playful cheeky Wink moment right after presenting (~1.85s..2.55s) and periodically every ~7.5s!
-        // 3) Even between peaks, stays extra warm & happy while proudly offering his gift!
-        const baseExpr = pose.face?.expr ?? defaultFaceExpr();
-        let giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.34);
+      // Cute loving/gifting facial expressions using BulbaRig's 60-bone FACE_PRESETS!
+      const baseExpr = pose.face?.expr ?? defaultFaceExpr();
+      let giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.36);
 
-        if (motion) {
-          const revealJoy = bell01(arrivedAge, 0.78, 0.44);
-          if (revealJoy > 0.01) {
-            giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.happy.expr, Math.min(1, revealJoy * 0.92));
-            pose.head.rot = [
-              pose.head.rot[0] - 5.0 * revealJoy,
-              pose.head.rot[1],
-              pose.head.rot[2] + 5.5 * revealJoy,
-            ];
-            pose.earL.rot = [pose.earL.rot[0] - 8 * revealJoy, pose.earL.rot[1], pose.earL.rot[2] + 6 * revealJoy];
-            pose.earR.rot = [pose.earR.rot[0] - 8 * revealJoy, pose.earR.rot[1], pose.earR.rot[2] - 6 * revealJoy];
-          }
-
-          // Periodic adorable cheeky Wink after the gift is presented!
-          const postReveal = arrivedAge - 1.35;
-          if (postReveal > 0) {
-            const winkCycle = postReveal % 7.2;
-            const winkPeak = bell01(winkCycle, 0.85, 0.28);
-            if (winkPeak > 0.01) {
-              giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.wink.expr, winkPeak * 0.94);
-              pose.head.rot = [
-                pose.head.rot[0] - 3.5 * winkPeak,
-                pose.head.rot[1] + 4.0 * winkPeak,
-                pose.head.rot[2] + 7.0 * winkPeak,
-              ];
-            }
-          }
-        } else {
-          // Static thumbnail: pure warm Happy :D gift presentation expression
-          giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.75);
+      if (motion) {
+        const revealJoy = bell01(arrivedAge, 0.78, 0.44);
+        if (revealJoy > 0.01) {
+          giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.happy.expr, Math.min(1, revealJoy * 0.92));
+          pose.head.rot = [
+            pose.head.rot[0] - 5.0 * revealJoy,
+            pose.head.rot[1],
+            pose.head.rot[2] + 5.5 * revealJoy,
+          ];
+          pose.earL.rot = [pose.earL.rot[0] - 8 * revealJoy, pose.earL.rot[1], pose.earL.rot[2] + 6 * revealJoy];
+          pose.earR.rot = [pose.earR.rot[0] - 8 * revealJoy, pose.earR.rot[1], pose.earR.rot[2] - 6 * revealJoy];
         }
 
-        pose.face = { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], expr: giftExpr };
-        // Sync jaw rotation smoothly with mouthOpen so upper & lower lips match seamlessly
-        pose.jaw.rot = [Math.max(pose.jaw.rot[0], giftExpr.mouthOpen * 32), pose.jaw.rot[1], pose.jaw.rot[2]];
+        const postReveal = arrivedAge - 1.35;
+        if (postReveal > 0) {
+          const winkCycle = postReveal % 7.2;
+          const winkPeak = bell01(winkCycle, 0.85, 0.28);
+          if (winkPeak > 0.01) {
+            giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.wink.expr, winkPeak * 0.94);
+            pose.head.rot = [
+              pose.head.rot[0] - 3.5 * winkPeak,
+              pose.head.rot[1] + 4.0 * winkPeak,
+              pose.head.rot[2] + 7.0 * winkPeak,
+            ];
+          }
+        }
+      } else {
+        giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.75);
+      }
 
-        // Subtle organic breathing motion on the presented vine(s)
+      pose.face = { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], expr: giftExpr };
+      pose.jaw.rot = [Math.max(pose.jaw.rot[0], giftExpr.mouthOpen * 32), pose.jaw.rot[1], pose.jaw.rot[2]];
+
+      if (giftMode === "heart") {
+        // After walking up, smoothly lift both green vines into his symmetrical Vine Heart (`♡`) above his bulb!
+        vineHeartBlend = revealT;
+      } else {
         const breathePhase = motion ? arrivedAge * 2.1 : 0;
         const bY = Math.sin(breathePhase) * 2.4;
         const bZ = Math.cos(breathePhase * 0.85) * 3.2;
@@ -461,9 +666,47 @@ export function bulbasaurCast(
       }
     }
 
-    // Apply exact BulbaRig 2-bone IK + 60-bone Facial Rig + Gaussian vines
+    // Playful BulbaRig Hop + Joy reaction when user taps Bulbasaur (runs cleanly alongside leaf burst!)
+    if (tapAge >= 0 && motion) {
+      tapAge += dt;
+      if (tapAge >= tapHopDur) {
+        tapAge = -1;
+      } else {
+        const u = tapAge / tapHopDur; // 0..1
+        const jumpFrame = u * (PRESET_CLIPS.jump.frameCount - 1);
+        const jumpPose = evaluateRigClipAtFrame(PRESET_CLIPS.jump, jumpFrame);
+        // Smooth envelope in/out so tapping blends seamlessly with zero snap!
+        const env = Math.sin(Math.PI * Math.min(1, u * 1.05));
+        const hopWeight = Math.min(1, env * 1.15);
+
+        // Blend body, chest, head, ears, bulb & 4 IK paws from BulbaRig's exact `jump` clip
+        // (keeping Bulbasaur's vines presenting his flower/bouquet/heart uninterrupted!)
+        const blended = blendRigPoses(pose, jumpPose, hopWeight * 0.82);
+        blended.vineL1 = pose.vineL1;
+        blended.vineL2 = pose.vineL2;
+        blended.vineL3 = pose.vineL3;
+        blended.vineR1 = pose.vineR1;
+        blended.vineR2 = pose.vineR2;
+        blended.vineR3 = pose.vineR3;
+
+        // Ecstatic happy 😆 Joy face during tap hop!
+        const joyExpr = lerpFaceExpr(
+          pose.face?.expr ?? defaultFaceExpr(),
+          FACE_PRESETS.joy.expr,
+          Math.min(1, Math.sin(Math.PI * u) * 1.15),
+        );
+        blended.face = { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], expr: joyExpr };
+        blended.jaw.rot = [Math.max(blended.jaw.rot[0], joyExpr.mouthOpen * 34), 0, 0];
+        pose = blended;
+      }
+    }
+
+    // Apply exact BulbaRig 2-bone IK + 60-bone Facial Rig + Gaussian vines / Vine Heart!
     outer.updateMatrixWorld(true);
-    applyRigPose(rig, pose);
+    applyRigPose(rig, pose, null, {
+      vineHeartBlend,
+      vineHeartPulse: motion ? arrivedAge * 2.6 : 0,
+    });
     rig.group.updateMatrixWorld(true);
 
     // Sync surprise flower(s) / bouquet tightly onto live vine tip bones!
@@ -539,6 +782,14 @@ export function bulbasaurCast(
   return {
     object: outer,
     hitObject: walker,
+    poke() {
+      // Suppress pink hearts (-1) and pop lush painted green botanical Razor Leaves + joyful BulbaRig hop!
+      if (motion) {
+        spawnLeafBurst();
+        tapAge = 0;
+      }
+      return -1;
+    },
     update(t: number) {
       if (!rig) return;
       if (startedAt === null) {
@@ -554,6 +805,8 @@ export function bulbasaurCast(
     dispose() {
       dead = true;
       rig = null;
+      for (const p of leaves) leafBurstGroup.remove(p.mesh);
+      leaves.length = 0;
     },
   };
 }
