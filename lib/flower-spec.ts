@@ -35,36 +35,38 @@ export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
 export type { SpectrumMode };
 export type { Burst, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, Weather, WrapPattern, WrapShape };
-/** The characters that come when named. Snowman and Jirachi are staged the way the robots are (the same creature kind, "robot"). */
-export type Robot = "WALL-E" | "EVE" | "Snowman" | "Jirachi";
+/** The characters that come when named. Snowman, Jirachi, and Bulbasaur are staged the way the robots are (the same creature kind, "robot"). */
+export type Robot = "WALL-E" | "EVE" | "Snowman" | "Jirachi" | "Bulbasaur";
 /**
  * Where each named character stands, from the middle of their stage (x to the viewer's right, z toward the viewer),
- * and the room each needs. One alone stands in the middle; two take the left and right places; three or four stand
+ * and the room each needs. One alone stands in the middle; two take the left and right places; three or more stand
  * in a clean balanced row. Shared by the 3D cast, the arrangements that leave them a clearing, and the tests.
  */
 export function castPlaces(cast: Robot[]): { who: Robot; x: number; z: number; r: number }[] {
-  const order: Robot[] = ["WALL-E", "EVE", "Snowman", "Jirachi"], here = order.filter(r => cast.includes(r));
+  const order: Robot[] = ["WALL-E", "EVE", "Snowman", "Jirachi", "Bulbasaur"], here = order.filter(r => cast.includes(r));
   if (here.length === 1) return [{ who: here[0], x: 0, z: 0, r: 0.42 }];
   const left = { x: -0.62, z: -0.12, r: 0.42 }, right = { x: 0.45, z: 0.1, r: 0.38 };
   if (here.length === 2) return [{ who: here[0], ...left }, { who: here[1], ...right }];
   if (here.length === 3) {
     return [{ who: here[0], ...left }, { who: here[1], ...right }, { who: here[2], x: 1.4, z: -0.06, r: 0.4 }];
   }
-  return [
+  const base = [
     { who: here[0], ...left },
     { who: here[1], ...right },
     { who: here[2], x: 1.38, z: -0.06, r: 0.4 },
     { who: here[3], x: -1.48, z: -0.04, r: 0.4 },
   ];
+  if (here.length >= 5) base.push({ who: here[4], x: 2.18, z: -0.1, r: 0.4 });
+  return base;
 }
 /**
- * Snowman or Jirachi on their own beside a vase, a box or a bouquet on its stand stands to one side of it (in front
+ * Snowman, Jirachi, or Bulbasaur on their own beside a vase, a box or a bouquet on its stand stands to one side of it (in front
  * of glass they'd look as if they were inside it): how far from the cast's usual place. Null where they stand normally.
  */
 export function standAside(spec: Pick<FlowerSpec, "creatures" | "bare" | "setting">): { x: number; z: number } | null {
   const cast = spec.creatures.filter(c => c.kind === "robot");
   const aside: Setting[] = ["vase", "flowerbox", "heartbox", "bouquet", "photobouquet", "conebouquet", "conecup", "single", "spray"];
-  return cast.length === 1 && (cast[0].species === "Snowman" || cast[0].species === "Jirachi") && !spec.bare && aside.includes(spec.setting) ? { x: 0.52, z: -0.1 } : null;
+  return cast.length === 1 && (cast[0].species === "Snowman" || cast[0].species === "Jirachi" || cast[0].species === "Bulbasaur") && !spec.bare && aside.includes(spec.setting) ? { x: 0.52, z: -0.1 } : null;
 }
 /** Something one robot does, e.g. EVE flying. */
 export type RobotMove = { robot: Robot; move: Move };
@@ -271,6 +273,7 @@ const robotPair: Creature[] = [
   { kind: "robot", species: "EVE", color: "#f4f6f8", count: 1 },
   { kind: "robot", species: "Snowman", color: "#f4f8fb", count: 1 },
   { kind: "robot", species: "Jirachi", color: "#f6e388", count: 1 },
+  { kind: "robot", species: "Bulbasaur", color: "#57b99c", count: 1 },
 ];
 
 export const occasionMoods: Record<string, Mood> = {
@@ -846,7 +849,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   // Christmas stockings & mini tree). When WALL-E/EVE are named with attire/stocking words like "santa hat" or "santa cape"
   // (without explicitly asking for a wrapped Christmas gift box / Santa suit box), keep WALL-E & EVE as the hero stars
   // rather than replacing them with the Santa Suit gift box!
-  const hasMachines = [...creatures.values()].some(c => c.kind === "robot" && c.species !== "Snowman" && c.species !== "Jirachi");
+  const hasMachines = [...creatures.values()].some(c => c.kind === "robot" && c.species !== "Snowman" && c.species !== "Jirachi" && c.species !== "Bulbasaur");
   const lowerAll = text.toLowerCase();
   const askedHat = /\b(?:santa|christmas|xmas|holiday|festive)\s+hats?\b/i.test(lowerAll);
   const askedCape = /\b(?:(?:santa|christmas|xmas|holiday|festive|red|velvet|cotton)\s+)?(?:capes?|cloaks?)\b/i.test(lowerAll);
@@ -1198,7 +1201,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   //  - one stem, "a single" one included ("the snowman holding a single sunflower"), or whatever he's told to hold, give or
   //    smell (in a vase's or a meadow's flowers he'd have to climb to reach one, so he's handed his own);
   //  - and with a gift box, told to hold or give, he's the surprise inside it, flowers in hand.
-  const snowman = named.has("Snowman"), jirachi = named.has("Jirachi"), hands = (snowman || jirachi) && !named.has("WALL-E");
+  const snowman = named.has("Snowman"), jirachi = named.has("Jirachi"), bulbasaur = named.has("Bulbasaur"), hands = (snowman || jirachi || bulbasaur) && !named.has("WALL-E");
   const offered = told || matches.some(m => m.concept.group === "action" && (m.concept.id === "give" || m.concept.id === "sniff"));
   const onlyBouquet = settings.size > 0 && [...settings].every(s => s === "bouquet");
   // A place, a gift or a pop-up book asked for is a scene the characters join, never one they replace ("tulips in a pop-up
@@ -1212,6 +1215,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   const open = !staged && flowers.length <= 1 && (hands ? [...settings].every(s => s === "single") && (count ?? 1) === 1 : !settings.size && count === undefined && !dressed);
   const bare = named.size > 0 && !koiHere && (bunch || (open && (!unbox || (hands && named.size === 1 && offered))));
   const holder = named.has("WALL-E") ? "WALL-E" as const
+    : bulbasaur && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Bulbasaur" as const
     : jirachi && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Jirachi" as const
     : snowman && (bunch || (bare ? flowers.length > 0 || offered : offered)) ? "Snowman" as const
     : bare && (flowers.length || told) && named.has("EVE") ? "EVE" as const : undefined;
@@ -1255,11 +1259,11 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     if (k < 0) continue;
     // EVE and Jirachi both fly! And the snowman's own moves (warm hug, melting, sneezing…) belong to him (Jirachi also shares hug/sniff/kiss/clap!).
     const flyers: Robot[] = [...(named.has("EVE") ? ["EVE" as const] : []), ...(named.has("Jirachi") ? ["Jirachi" as const] : [])];
-    const jirachiSharedMoves: Move[] = ["hug", "sniff", "kiss", "clap"];
+    const sharedCharMoves: Move[] = ["hug", "sniff", "kiss", "clap", "bow", "give"];
     const who = move === "fly"
       ? (groupOf(k).filter(r => flyers.includes(r)).length ? groupOf(k).filter(r => flyers.includes(r)) : flyers)
       : snowmanMoves.includes(move)
-        ? groupOf(k).filter(r => r === "Snowman" || (r === "Jirachi" && jirachiSharedMoves.includes(move)))
+        ? groupOf(k).filter(r => r === "Snowman" || ((r === "Jirachi" || r === "Bulbasaur") && sharedCharMoves.includes(move)))
         : groupOf(k);
     for (const robot of who) if (!moves.some(x => x.robot === robot && x.move === move)) moves.push({ robot, move });
   }

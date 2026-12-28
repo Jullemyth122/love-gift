@@ -16,6 +16,7 @@ import { luminousHueFor } from "./luminous";
 import { undersea } from "./undersea";
 import { knitFor, snowmanCast } from "./snowman";
 import { JIRACHI_ROOM, jirachiCast, type JirachiFlightZone } from "./jirachi";
+import { BULBASAUR_ROOM, bulbasaurCast } from "./bulbasaur";
 import { wrappedPresents } from "@/lib/lexicon";
 import { CAT_SCALE, STROLL_REACH, WALKER_COATS, catCast, catLook } from "./cats";
 import { BLOCKY_HEIGHT, blockyCast, type BlockySkin } from "./blocky";
@@ -1333,10 +1334,11 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (robots.length) {
       // the snowman stands with the robots, each in the place castPlaces gives them: alone in the middle, beside one robot, or
       // at the end of the row when WALL-E and EVE are both there (they keep their own two places and their handoff).
-      const machines = robots.filter(r => r !== "Snowman" && r !== "Jirachi"), places = castPlaces(robots);
+      const machines = robots.filter(r => r !== "Snowman" && r !== "Jirachi" && r !== "Bulbasaur"), places = castPlaces(robots);
       const snowmanAt = places.find(p => p.who === "Snowman");
       const jirachiAt = places.find(p => p.who === "Jirachi");
-      const lone = machines.length === 1 && (snowmanAt || jirachiAt) ? places.find(p => p.who === machines[0]) : undefined;
+      const bulbasaurAt = places.find(p => p.who === "Bulbasaur");
+      const lone = machines.length === 1 && (snowmanAt || jirachiAt || bulbasaurAt) ? places.find(p => p.who === machines[0]) : undefined;
       const stand = new THREE.Group();
       let machineCast: Critter | null = null;
       // The models load in the background, and come in once their shaders have compiled (in the background too, or
@@ -1344,7 +1346,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (machines.length) {
         const doneMachines = trackLoad();
         machineCast = robotCast({
-          wallE: robots.includes("WALL-E"), eve: robots.includes("EVE"), flower: spec.holder && spec.holder !== "Snowman" && spec.holder !== "Jirachi" ? heldFlower(spec, kit) : null,
+          wallE: robots.includes("WALL-E"), eve: robots.includes("EVE"), flower: spec.holder && spec.holder !== "Snowman" && spec.holder !== "Jirachi" && spec.holder !== "Bulbasaur" ? heldFlower(spec, kit) : null,
           moves: spec.moves, room: spec.bare ? 1 : 0.6, facing: lone ? 0.3 : undefined, festive: spec.robotFestive,
         }, () => {
           const cast = machineCast?.object;
@@ -1364,13 +1366,13 @@ export function createGiftWorld(host: HTMLElement, options: {
         const friend = machineCast?.object;
         // At a Christmas present on his own, he stands on the snow beside it (not in front of it), turned a little
         // toward it, dressed in its colors, and shows it off.
-        const beside = spec.setting === "christmas" && !machines.length && !jirachiAt ? besidePresent(spec, arrangement.group, arrangement.stage ?? new THREE.Vector3())
+        const beside = spec.setting === "christmas" && !machines.length && !jirachiAt && !bulbasaurAt ? besidePresent(spec, arrangement.group, arrangement.stage ?? new THREE.Vector3())
           // (Beside a vase, a box or a bouquet on its stand, too: in front of the glass he'd look as if he were inside it.)
           : standAside(spec) ? { ...standAside(spec)!, gift: 0 } : null;
         const doneSnowman = trackLoad();
         const snowman = snowmanCast({
           flower: spec.holder === "Snowman" && !bunch ? heldFlower(spec, kit) : null, bunch,
-          moves: (spec.moves ?? []).filter(m => m.robot === "Snowman").map(m => m.move), facing: machines.length || jirachiAt ? -0.3 : beside ? beside.gift * 0.22 : 0,
+          moves: (spec.moves ?? []).filter(m => m.robot === "Snowman").map(m => m.move), facing: machines.length || jirachiAt || bulbasaurAt ? -0.3 : beside ? beside.gift * 0.22 : 0,
           flurry: spec.flurry, friend: () => friend, watch: () => flutter,
           knit: knitFor(spec.setting === "christmas" ? spec.present : undefined, spec.wrap?.hex, spec.ribbon?.hex), gift: beside ? beside.gift : 0,
         }, () => { doneSnowman(); if (!motion) render(); }, motion);
@@ -1431,10 +1433,35 @@ export function createGiftWorld(host: HTMLElement, options: {
           flyTarget = { point: jirachi.followTarget, anchor: jirachi.object, weight: jirachi.followWeight, restY: 0.5 };
         }
       }
+      if (bulbasaurAt) {
+        const bunch = spec.holder === "Bulbasaur" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
+        const hasPartner = Boolean(machines.length || snowmanAt || jirachiAt);
+        const friend = machineCast?.object ?? (hasPartner ? stand : undefined);
+        const beside = standAside(spec);
+        const doneBulba = trackLoad();
+        const bulba = bulbasaurCast({
+          flower: spec.holder === "Bulbasaur" && !bunch ? heldFlower(spec, kit) : null,
+          bunch,
+          moves: (spec.moves ?? []).filter(m => m.robot === "Bulbasaur").map(m => m.move),
+          facing: hasPartner ? -0.22 : beside ? -0.18 : 0,
+          friend: () => friend,
+          watch: () => flutter,
+        }, () => {
+          const obj = bulba.object;
+          const appear = () => { obj.visible = true; doneBulba(); if (!motion) render(); };
+          if (!obj.parent) return appear();
+          Promise.race([finish.precompile(obj), new Promise(done => setTimeout(done, 4000))]).then(appear, appear);
+        }, motion);
+        bulba.object.visible = false;
+        bulba.object.position.set(bulbasaurAt.x + (beside?.x ?? 0), 0, bulbasaurAt.z + (beside?.z ?? 0));
+        stand.add(bulba.object);
+        critters.push(bulba);
+        pokeables.push({ object: bulba.object, height: 0.72, critter: bulba });
+      }
       if (arrangement.stage) { stand.position.copy(arrangement.stage); arrangement.group.add(stand); }
       else {
         // Their room on the floor while the models load (a gift box placed now must clear them once they arrive).
-        if (!snowmanAt && !jirachiAt) {
+        if (!snowmanAt && !jirachiAt && !bulbasaurAt) {
           stand.position.set(robots.length > 1 ? -0.22 : -0.1, 0, 0.85);
           stand.userData.footprint = robots.length > 1 ? [{ x: -0.35, z: 0, r: 0.32 }, { x: 0.35, z: 0, r: 0.32 }] : [{ x: 0, z: 0, r: 0.34 }];
         } else {
@@ -1468,6 +1495,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (jirachiAt) {
         const beside = standAside(spec);
         stand.position.z += stepClear(arrangement.group, stand, [{ x: jirachiAt.x + (beside?.x ?? 0), z: jirachiAt.z + (beside?.z ?? 0), r: JIRACHI_ROOM }], 0.14, 1.02, 0.9, stand);
+      }
+      if (bulbasaurAt) {
+        const beside = standAside(spec);
+        stand.position.z += stepClear(arrangement.group, stand, [{ x: bulbasaurAt.x + (beside?.x ?? 0), z: bulbasaurAt.z + (beside?.z ?? 0), r: BULBASAUR_ROOM }], 0.04, 0.82, 0.9, stand);
       }
     }
     for (const c of spec.creatures) {

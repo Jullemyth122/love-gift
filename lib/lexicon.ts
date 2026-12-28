@@ -1059,6 +1059,8 @@ export const concepts: Concept[] = [
     "snowman with a scarf", "snowman in a scarf", "snowman with mittens", "taong niyebe", "taong yelo"]),
   // Jirachi (rigged 3D wish star companion): levitates gracefully, blinks/smiles, flows ribbons, and holds a single flower or bouquet.
   creature("robot", "Jirachi", "#f6e388", ["jirachi", "jirachi's", "wish pokemon", "wish star pokemon"]),
+  // Bulbasaur (rigged 143-bone 3D companion): expressive jaw & eyelids, breathing bulb, vine heart, and vine-held flowers/bouquets.
+  creature("robot", "Bulbasaur", "#57b99c", ["bulbasaur", "bulbasaur's", "balbasaur", "balbasaur's", "fushigidane"]),
 
   /* ---------- Motion ---------- */
   { group: "motion", id: "flowing", words: ["flowing", "flow", "flows", "drifting", "drift", "drifts", "swirling", "carried", "gliding", "sailing", "streaming", "tumbling"] },

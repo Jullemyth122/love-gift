@@ -510,6 +510,20 @@ export const guideGroups: SampleGroup[] = [
     ],
   },
   {
+    title: "Bulbasaur",
+    tip: "Name Bulbasaur (or Balbasaur) to summon the fully rigged 143-bone companion: blinking 3D eyelids, beaming smile, breathing back bulb, playful paw waves, and twin 18-joint vine whips that curl into an overhead heart, hold a single flower, or cradle a wrapped bouquet in any environment.",
+    prompts: [
+      "Bulbasaur in love with a vine heart",
+      "Bulbasaur holding a red rose",
+      "Bulbasaur with a bouquet of pink peonies",
+      "Bulbasaur in a sunny meadow of sunflowers",
+      "Bulbasaur by a lotus pond at sunset",
+      "Bulbasaur on the beach with ocean waves and pink roses",
+      "Bulbasaur under the aurora borealis with dandelions",
+      "Bulbasaur and Jirachi with pink tulips",
+    ],
+  },
+  {
     title: "Snowman",
     tip: "Name the snowman and he shuffles in on his drift of snow: bobble hat, striped scarf, mittens, coal eyes and a carrot nose. Say what he holds: one stem (“holding a sunflower”, “a single red rose”) or a little bouquet hugged in both mittens (“with a bouquet of tulips”, “holding seven roses”). Then say what he does: warm hugs, melting, sneezing (his head pops off), smelling the flower, blowing a kiss, taking a bow (his hat tips off), clapping, falling apart, giving — plus spinning, dancing, waving, jumping, and every feeling WALL-E and EVE have. He chats away the whole time. “In summer” gives him his own little snow cloud.",
     prompts: [

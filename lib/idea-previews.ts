@@ -41,8 +41,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "characters",
     label: "Characters & Pets",
-    description: "Jirachi, WALL-E & EVE, Snowman, cats & kittens, blocky friends, butterflies, birds & koi.",
-    groups: ["Jirachi", "WALL-E & EVE", "Painted WALL-E & EVE", "Feelings & faces", "Robots & friends", "Snowman", "Snowman in every scene", "Cats & kittens", "Blocky friends", "Creatures"],
+    description: "Jirachi, Bulbasaur, WALL-E & EVE, Snowman, cats & kittens, blocky friends, butterflies, birds & koi.",
+    groups: ["Jirachi", "Bulbasaur", "WALL-E & EVE", "Painted WALL-E & EVE", "Feelings & faces", "Robots & friends", "Snowman", "Snowman in every scene", "Cats & kittens", "Blocky friends", "Creatures"],
   },
   {
     id: "florist",

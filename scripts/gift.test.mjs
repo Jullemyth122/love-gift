@@ -1553,3 +1553,29 @@ test('Jirachi parses solo, holds single flowers or bouquets, flies, and joins ev
   assert.ok(flowerSpec(p).creatures.some(c=>c.species==='Jirachi'),p);
  }
 });
+
+test('Bulbasaur (and Balbasaur alias) parses solo, holds single flowers or bouquets, and joins every scene & character cast',()=>{
+ const single=flowerSpec('Bulbasaur holding a red rose');
+ assert.ok(single.creatures.some(c=>c.species==='Bulbasaur'));
+ assert.equal(single.holder,'Bulbasaur');
+ assert.equal(single.bare,true);
+ assert.equal(single.flowers[0].kind,'rose');
+
+ const alias=flowerSpec('Balbasaur with a bouquet of pink peonies');
+ assert.equal(alias.holder,'Bulbasaur');
+ assert.equal(alias.carry,'bunch');
+ assert.equal(alias.bare,true);
+ assert.equal(alias.flowers[0].kind,'peony');
+
+ const meadow=flowerSpec('Bulbasaur in a sunny meadow of sunflowers');
+ assert.equal(meadow.setting,'meadow');
+ assert.equal(meadow.bare,undefined);
+ assert.ok(meadow.creatures.some(c=>c.species==='Bulbasaur'));
+
+ const pair=flowerSpec('Bulbasaur and Jirachi with pink tulips');
+ assert.deepEqual(pair.creatures.filter(c=>c.kind==='robot').map(c=>c.species).sort(),['Bulbasaur','Jirachi']);
+
+ for(const p of guideGroups.find(g=>g.title==='Bulbasaur').prompts){
+  assert.ok(flowerSpec(p).creatures.some(c=>c.species==='Bulbasaur'),p);
+ }
+});
