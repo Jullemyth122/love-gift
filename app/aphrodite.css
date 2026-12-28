@@ -3564,11 +3564,36 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .nav-sent-btn.is-guest { display: none; }
 }
 @media (max-width: 560px) {
-  .nav-sent-btn { height: 36px; padding: 0 10px; font-size: 11.5px; gap: 5px; }
-  .nav-sent-label { display: none; }
-  .account-avatar-btn { height: 36px; padding: 2px 6px 2px 2px; }
-  .account-avatar-btn .account-avatar { width: 30px; height: 30px; }
-  .account-sent-popover { right: -42px; }
+  .nav-sent-btn { height: 34px; width: 34px; padding: 0; justify-content: center; position: relative; font-size: 11.5px; gap: 0; }
+  .nav-sent-label,
+  .nav-sent-caret { display: none; }
+  .nav-sent-badge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 9.5px; border: 1.5px solid #fff; }
+  .account-avatar-btn { height: 34px; width: 34px; padding: 2px; justify-content: center; gap: 0; }
+  .account-avatar-btn .account-avatar { width: 28px; height: 28px; }
+  .account-avatar-caret { display: none; }
+  .account-bar { gap: 4px; }
+  .nav-actions { gap: 4px; min-width: 0; flex-shrink: 1; }
+  .nav-lang { width: 34px; height: 34px; padding: 0; justify-content: center; gap: 0; }
+  .nav-lang-code { display: none; }
+  .account-sent-popover { right: -78px; }
+}
+@media (max-width: 480px) {
+  .page-width { width: calc(100% - 20px); }
+  .nav-shell { min-height: 48px; padding: 4px 5px 4px 10px; gap: 6px; }
+  .wordmark { font-size: 20px; gap: 6px; flex-shrink: 0; }
+  .brand-mark { width: 26px; height: 26px; }
+  .brand-dot { margin-left: -6px; }
+  .nav-cta { height: 34px; padding: 0 11px; font-size: 11.5px; }
+}
+@media (max-width: 360px) {
+  .wordmark { font-size: 18px; gap: 5px; }
+  .brand-mark { width: 23px; height: 23px; }
+  .brand-dot { margin-left: -5px; }
+  .nav-sent-btn,
+  .account-avatar-btn,
+  .nav-lang { width: 32px; height: 32px; }
+  .account-avatar-btn .account-avatar { width: 26px; height: 26px; }
+  .nav-cta { height: 32px; padding: 0 9px; font-size: 11px; }
 }
 
 /* ---------- Studio Composer: Fixed height on desktop, smooth internal scroll & collapsible cards ---------- */
