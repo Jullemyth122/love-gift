@@ -238,6 +238,283 @@ function buildWishSparkles() {
   return { group, update };
 }
 
+export type JirachiFlightZone = {
+  /** Max lateral X excursion from staging anchor (world units). */
+  rx: number;
+  /** Max backward (-Z) depth excursion into the scene. */
+  rzBack: number;
+  /** Max forward (+Z) excursion toward the viewer. */
+  rzFront: number;
+  /** Minimum hover altitude above local ground/stage. */
+  yMin: number;
+  /** Maximum soar altitude above local ground/stage. */
+  yMax: number;
+  /** Base cruise speed (world units / sec). */
+  speed: number;
+  /** Camera-follow strength (0 = stationary camera, 0.45–0.6 = partner framing, 1.0 = full cinematic follow). */
+  cameraFollow: number;
+};
+
+export type JirachiCritter = Critter & {
+  /** World-space point tracked by the smooth cinematic camera while Jirachi is flying. */
+  followTarget: THREE.Object3D;
+  /** True when this Jirachi is actively running its 3D curved flight simulation. */
+  isFlying: boolean;
+  /** Scene-adapted camera-follow strength (0..1). */
+  followWeight: number;
+};
+
+const DEFAULT_FLIGHT_ZONE: JirachiFlightZone = {
+  rx: 0.95,
+  rzBack: 0.9,
+  rzFront: 0.65,
+  yMin: 0.22,
+  yMax: 0.9,
+  speed: 0.68,
+  cameraFollow: 0.78,
+};
+
+/** Small fast deterministic PRNG (Mulberry32) for organic non-repeating flight curves. */
+function makeRng(seed: number) {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Shortest signed angular difference in [-PI, PI] so yaw steering never snaps or spins backwards. */
+function wrapAngle(rad: number): number {
+  let a = (rad + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+/** Centripetal Catmull-Rom interpolation (alpha = 0.5): C1-smooth, cusp-free, overshoot-free 3D curves. */
+function evalCentripetalCR(
+  p0: THREE.Vector3,
+  p1: THREE.Vector3,
+  p2: THREE.Vector3,
+  p3: THREE.Vector3,
+  u: number,
+  out: THREE.Vector3,
+) {
+  const d01 = Math.max(1e-4, Math.sqrt(p0.distanceTo(p1)));
+  const d12 = Math.max(1e-4, Math.sqrt(p1.distanceTo(p2)));
+  const d23 = Math.max(1e-4, Math.sqrt(p2.distanceTo(p3)));
+  const t0 = 0;
+  const t1 = d01;
+  const t2 = t1 + d12;
+  const t3 = t2 + d23;
+  const t = t1 + (t2 - t1) * u;
+
+  const l01 = (t1 - t) / (t1 - t0), r01 = (t - t0) / (t1 - t0);
+  const l12 = (t2 - t) / (t2 - t1), r12 = (t - t1) / (t2 - t1);
+  const l23 = (t3 - t) / (t3 - t2), r23 = (t - t2) / (t3 - t2);
+
+  const a1x = p0.x * l01 + p1.x * r01, a1y = p0.y * l01 + p1.y * r01, a1z = p0.z * l01 + p1.z * r01;
+  const a2x = p1.x * l12 + p2.x * r12, a2y = p1.y * l12 + p2.y * r12, a2z = p1.z * l12 + p2.z * r12;
+  const a3x = p2.x * l23 + p3.x * r23, a3y = p2.y * l23 + p3.y * r23, a3z = p2.z * l23 + p3.z * r23;
+
+  const lb1 = (t2 - t) / (t2 - t0), rb1 = (t - t0) / (t2 - t0);
+  const lb2 = (t3 - t) / (t3 - t1), rb2 = (t - t1) / (t3 - t1);
+
+  const b1x = a1x * lb1 + a2x * rb1, b1y = a1y * lb1 + a2y * rb1, b1z = a1z * lb1 + a2z * rb1;
+  const b2x = a2x * lb2 + a3x * rb2, b2y = a2y * lb2 + a3y * rb2, b2z = a2z * lb2 + a3z * rb2;
+
+  return out.set(b1x * l12 + b2x * r12, b1y * l12 + b2y * r12, b1z * l12 + b2z * r12);
+}
+
+/**
+ * Infinite procedural 3D curved flight generator.
+ * Chains randomized organic motifs — sweeping S-curves, spiral curls, meandering waves, and horizon swoops —
+ * strictly inside the scene's safe flight envelope so Jirachi never repeats a mechanical pattern.
+ */
+function createFlightSim(zone: JirachiFlightZone, seed: number, baseFacing: number) {
+  const rng = makeRng(seed);
+  const clampPoint = (x: number, y: number, z: number) =>
+    new THREE.Vector3(
+      THREE.MathUtils.clamp(x, -zone.rx, zone.rx),
+      THREE.MathUtils.clamp(y, zone.yMin, zone.yMax),
+      THREE.MathUtils.clamp(z, -zone.rzBack, zone.rzFront),
+    );
+  const randRange = (a: number, b: number) => a + rng() * (b - a);
+
+  const yMid = (zone.yMin + zone.yMax) * 0.5;
+  const ySpan = Math.max(0.12, (zone.yMax - zone.yMin) * 0.5);
+  const zMid = (zone.rzFront - zone.rzBack) * 0.5;
+  const zSpan = Math.max(0.15, (zone.rzFront + zone.rzBack) * 0.5);
+
+  const pts: THREE.Vector3[] = [];
+  let lastMotif = -1;
+
+  const pushSafe = (x: number, y: number, z: number) => {
+    const p = clampPoint(x, y, z);
+    const prev = pts[pts.length - 1];
+    const minSep = Math.max(0.24, Math.min(zone.rx, zSpan) * 0.36);
+    if (prev && prev.distanceTo(p) < minSep) {
+      const dx = p.x - prev.x || (rng() > 0.5 ? 1 : -1);
+      const dz = p.z - prev.z || (rng() > 0.5 ? 1 : -1);
+      const len = Math.hypot(dx, dz) || 1;
+      p.x = THREE.MathUtils.clamp(prev.x + (dx / len) * minSep, -zone.rx, zone.rx);
+      p.z = THREE.MathUtils.clamp(prev.z + (dz / len) * minSep, -zone.rzBack, zone.rzFront);
+    }
+    pts.push(p);
+  };
+
+  // Start gracefully centered right near the staging spot so frame 0 looks composed, then sweep smoothly out!
+  const initSide = rng() > 0.5 ? 1 : -1;
+  pts.push(clampPoint(-initSide * zone.rx * 0.28, yMid - ySpan * 0.12, zone.rzFront * 0.25));
+  pts.push(clampPoint(0, yMid - ySpan * 0.1, 0));
+  pushSafe(initSide * zone.rx * 0.45, yMid + ySpan * 0.22, -zone.rzBack * 0.22);
+
+  const appendMotif = () => {
+    const cur = pts[pts.length - 1];
+    // Pick one of 4 organic curved motifs without repeating the same motif twice in a row
+    let motif = Math.floor(rng() * 4);
+    if (motif === lastMotif) motif = (motif + 1 + Math.floor(rng() * 3)) % 4;
+    lastMotif = motif;
+
+    if (motif === 0) {
+      // Sweeping S-curve across X & Z with graceful climb & dip
+      const side = cur.x >= 0 ? -1 : 1;
+      const zA = randRange(-zone.rzBack * 0.82, zone.rzFront * 0.45);
+      const zB = randRange(-zone.rzBack * 0.72, zone.rzFront * 0.85);
+      pushSafe(side * zone.rx * randRange(0.45, 0.92), randRange(zone.yMin + ySpan * 0.4, zone.yMax), zA);
+      pushSafe(-side * zone.rx * randRange(0.35, 0.85), randRange(zone.yMin + 0.04, yMid + ySpan * 0.25), (zA + zB) * 0.5);
+      pushSafe(side * zone.rx * randRange(0.25, 0.78), randRange(yMid - ySpan * 0.15, zone.yMax * 0.94), zB);
+    } else if (motif === 1) {
+      // Graceful spiral / curl loop in XZ with rising or descending helix
+      const dir = rng() > 0.5 ? 1 : -1;
+      const loopR = Math.min(zone.rx, zSpan) * randRange(0.42, 0.72);
+      const cx = THREE.MathUtils.clamp(cur.x * 0.45 + randRange(-zone.rx * 0.35, zone.rx * 0.35), -zone.rx + loopR, zone.rx - loopR);
+      const cz = THREE.MathUtils.clamp(zMid + randRange(-zSpan * 0.3, zSpan * 0.3), -zone.rzBack + loopR, zone.rzFront - loopR);
+      const startA = Math.atan2(cur.z - cz, cur.x - cx);
+      const climbDir = cur.y > yMid ? -1 : 1;
+      for (let i = 1; i <= 4; i++) {
+        const a = startA + dir * (i * Math.PI * 0.52);
+        const rShrink = loopR * (1 - i * 0.09);
+        const yStep = THREE.MathUtils.clamp(cur.y + climbDir * ySpan * (i * 0.26), zone.yMin + 0.04, zone.yMax);
+        pushSafe(cx + Math.cos(a) * rShrink, yStep, cz + Math.sin(a) * rShrink);
+      }
+    } else if (motif === 2) {
+      // Playful meandering curved wave weaving in X, Y & Z
+      const stepSign = cur.x > 0 ? -1 : 1;
+      const startX = cur.x;
+      const targetX = stepSign * zone.rx * randRange(0.55, 0.92);
+      for (let i = 1; i <= 3; i++) {
+        const f = i / 3;
+        const wiggle = (i % 2 === 1 ? 1 : -1) * zSpan * randRange(0.38, 0.68);
+        const wx = THREE.MathUtils.lerp(startX, targetX, f);
+        const wz = THREE.MathUtils.clamp(zMid + wiggle, -zone.rzBack * 0.88, zone.rzFront * 0.88);
+        const wy = i === 2 ? randRange(zone.yMin + 0.04, yMid) : randRange(yMid, zone.yMax);
+        pushSafe(wx, wy, wz);
+      }
+    } else {
+      // Scenic horizon swoop: glide deeper into -Z sky, then swoop joyfully forward toward viewer!
+      const sideA = cur.x >= 0 ? -1 : 1;
+      pushSafe(sideA * zone.rx * randRange(0.35, 0.85), randRange(yMid + ySpan * 0.25, zone.yMax), -zone.rzBack * randRange(0.68, 0.96));
+      pushSafe(-sideA * zone.rx * randRange(0.25, 0.72), randRange(yMid + ySpan * 0.1, zone.yMax * 0.95), -zone.rzBack * randRange(0.35, 0.75));
+      pushSafe(randRange(-zone.rx * 0.55, zone.rx * 0.55), randRange(zone.yMin + 0.06, yMid + ySpan * 0.1), zone.rzFront * randRange(0.55, 0.92));
+    }
+  };
+
+  while (pts.length < 8) appendMotif();
+
+  let u = 0;
+  let segLen = Math.max(0.25, pts[1].distanceTo(pts[2]));
+  let curYaw = baseFacing;
+  let curRoll = 0;
+  let curPitch = 0.08;
+  let curSpeed = zone.speed;
+
+  const pos = pts[1].clone();
+  const prevSample = new THREE.Vector3();
+  const nextSample = new THREE.Vector3();
+  const vel = new THREE.Vector3(0, 0, 1);
+  const acc = new THREE.Vector3();
+
+  const sampleAt = (uVal: number, out: THREE.Vector3) => {
+    if (uVal < 0) {
+      evalCentripetalCR(pts[0], pts[1], pts[2], pts[3], 0, out);
+      return out;
+    }
+    if (uVal > 1) {
+      evalCentripetalCR(pts[1], pts[2], pts[3], pts[4], Math.min(1, uVal - 1), out);
+      return out;
+    }
+    return evalCentripetalCR(pts[0], pts[1], pts[2], pts[3], uVal, out);
+  };
+
+  const step = (dt: number, t: number) => {
+    // Gentle organic speed breathing: glides smoothly slower on tight curls, brisker on open arcs
+    const speedPulse = 0.86 + 0.22 * Math.sin(t * 0.73) + 0.1 * Math.cos(t * 1.29);
+    const desiredSpeed = zone.speed * speedPulse;
+    curSpeed += (desiredSpeed - curSpeed) * (1 - Math.exp(-dt * 3.5));
+
+    if (dt > 0) {
+      u += (curSpeed * dt) / Math.max(0.22, segLen);
+      while (u >= 1) {
+        u -= 1;
+        pts.shift();
+        while (pts.length < 8) appendMotif();
+        segLen = Math.max(0.25, pts[1].distanceTo(pts[2]));
+      }
+    }
+
+    evalCentripetalCR(pts[0], pts[1], pts[2], pts[3], u, pos);
+    const eps = 0.03;
+    sampleAt(u - eps, prevSample);
+    sampleAt(u + eps, nextSample);
+
+    // Smooth central-difference tangent velocity & curvature acceleration
+    vel.subVectors(nextSample, prevSample).multiplyScalar(segLen / (2 * eps));
+    const speedMag = vel.length();
+    if (speedMag > 1e-4) vel.divideScalar(speedMag);
+    else vel.set(0, 0, 1);
+
+    // Second derivative for true aerodynamic turn banking
+    acc.copy(nextSample).add(prevSample).addScaledVector(pos, -2).multiplyScalar(1 / (eps * eps));
+
+    // Heading yaw: steer gracefully into curves while keeping Jirachi warmly expressive toward the viewer!
+    const travelYaw = Math.atan2(vel.x, vel.z);
+    // When swooping near the front or gliding sideways, bias softly toward the camera so Jirachi's face shines;
+    // when soaring across a sweeping turn or loop, turn naturally into the flight curve!
+    const frontFactor = THREE.MathUtils.smoothstep(pos.z, -zone.rzBack * 0.2, zone.rzFront * 0.7);
+    const rawRel = wrapAngle(travelYaw - baseFacing);
+    // Keep yaw fluid across the full ±135° arc on deep sweeps, softening gently to ±65° when up front
+    const maxYaw = THREE.MathUtils.lerp(2.25, 1.12, frontFactor * 0.65);
+    const clampedTargetYaw = baseFacing + THREE.MathUtils.clamp(rawRel, -maxYaw, maxYaw);
+
+    const yawEase = dt > 0 ? 1 - Math.exp(-dt * 4.2) : 1;
+    curYaw += wrapAngle(clampedTargetYaw - curYaw) * yawEase;
+
+    // Aerodynamic banking into turns (signed horizontal curvature)
+    const horizCross = vel.x * acc.z - vel.z * acc.x;
+    const targetRoll = THREE.MathUtils.clamp(-horizCross * 0.16, -0.36, 0.36);
+    const rollEase = dt > 0 ? 1 - Math.exp(-dt * 5.2) : 1;
+    curRoll += (targetRoll - curRoll) * rollEase;
+
+    // Climb/dive forward lean
+    const targetPitch = THREE.MathUtils.clamp(0.14 - vel.y * 0.34, -0.2, 0.34);
+    const pitchEase = dt > 0 ? 1 - Math.exp(-dt * 4.8) : 1;
+    curPitch += (targetPitch - curPitch) * pitchEase;
+
+    return {
+      pos,
+      yaw: curYaw,
+      roll: curRoll,
+      pitch: curPitch,
+      speedNorm: THREE.MathUtils.clamp(curSpeed / Math.max(0.2, zone.speed), 0.5, 1.5),
+      bank: curRoll,
+    };
+  };
+
+  return { step };
+}
+
 /* ---------- Staging & Live Animation ---------- */
 
 export function jirachiCast(cast: {
@@ -247,8 +524,15 @@ export function jirachiCast(cast: {
   facing?: number;
   friend?: () => THREE.Object3D | null | undefined;
   watch?: () => THREE.Object3D | null | undefined;
-}, onReady?: () => void, motion = true): Critter {
+  /** Scene-adapted 3D flight envelope for randomized organic curved flight & smooth camera follow. */
+  flightZone?: JirachiFlightZone;
+  /** Optional scene seed offset so each scene variation gets its own unique flight curve. */
+  seed?: number;
+}, onReady?: () => void, motion = true): JirachiCritter {
   const group = new THREE.Group();
+  const followTarget = new THREE.Object3D();
+  followTarget.position.set(0, HOVER_Y + 0.34, 0);
+  group.add(followTarget);
   const sparkles = buildWishSparkles();
   group.add(sparkles.group);
 
@@ -283,11 +567,19 @@ export function jirachiCast(cast: {
   const sniffing = actions.includes("sniff");
   const kissing = actions.includes("kiss");
 
+  const flightZone = cast.flightZone ?? DEFAULT_FLIGHT_ZONE;
+  const flightSeed = motion
+    ? (((Math.random() * 0x7fffffff) | 0) ^ ((cast.seed ?? 17) * 2654435761)) >>> 0
+    : ((cast.seed ?? 17) * 2654435761 + 1337) >>> 0;
+  const facing = cast.facing ?? 0;
+  const flightSim = flying ? createFlightSim(flightZone, flightSeed, facing) : null;
+  const hoverPhase = (flightSeed % 997) * 0.013;
+
   let rig: JirachiRig | null = null;
   let disposed = false;
   let born = -1;
+  let prevT = -1;
   let pokeStart = -99;
-  const facing = cast.facing ?? 0;
 
   // Bone groups resolved once the GLB finishes loading
   let bWaist: BoneRec | undefined;
@@ -356,29 +648,37 @@ export function jirachiCast(cast: {
   const handRWorld = new THREE.Vector3();
   const handRQuat = new THREE.Quaternion();
   const groupInvQ = new THREE.Quaternion();
+  const holdOffset = new THREE.Vector3();
+  const holdEuler = new THREE.Euler();
+  const holdTiltQ = new THREE.Quaternion();
 
-  const animateFrame = (e: number, t: number) => {
+  const animateFrame = (e: number, t: number, dt: number) => {
     if (!rig) return;
     const pokeAge = t - pokeStart;
     const pokeEnv = pokeAge >= 0 && pokeAge < 2.4 ? Math.sin((pokeAge / 2.4) * Math.PI) : 0;
 
-    // 1. Floating body motion (smooth levitation, joyful flying loop, or playful dance spin)
+    // 1. Organic floating & curved 3D flight motion (non-repeating Catmull-Rom spline when flying,
+    //    multi-harmonic organic drift when hovering so movement NEVER feels robotic!)
     const entry = smooth(0, 0.9, e);
-    let hoverX = Math.sin(t * 0.9) * 0.035;
-    let hoverY = HOVER_Y + Math.sin(t * 2.05) * 0.048 + (1 - entry) * 0.25 + pokeEnv * 0.14;
-    let hoverZ = Math.cos(t * 0.72) * 0.025;
-    let bodyYaw = facing + Math.sin(t * 0.65) * 0.09;
-    let bodyTiltZ = Math.sin(t * 1.15) * 0.065;
-    let bodyPitchX = Math.sin(t * 1.55) * 0.045;
+    let hoverX = Math.sin(t * 0.71 + hoverPhase) * 0.03 + Math.cos(t * 1.13 + hoverPhase * 1.7) * 0.016;
+    let hoverY = HOVER_Y + Math.sin(t * 1.87 + hoverPhase) * 0.044 + Math.cos(t * 0.93) * 0.014 + (1 - entry) * 0.25 + pokeEnv * 0.14;
+    let hoverZ = Math.cos(t * 0.59 + hoverPhase * 0.8) * 0.024 + Math.sin(t * 1.07) * 0.012;
+    let bodyYaw = facing + Math.sin(t * 0.61 + hoverPhase) * 0.09;
+    let bodyTiltZ = Math.sin(t * 1.09 + hoverPhase) * 0.065;
+    let bodyPitchX = Math.sin(t * 1.49 + hoverPhase) * 0.045;
+    let flightSpeedNorm = 0;
+    let flightBank = 0;
 
-    if (flying) {
-      const fa = t * 1.15 + (cast.friend ? 1.8 : 0);
-      hoverX = Math.sin(fa) * (cast.friend ? 0.20 : 0.30);
-      hoverY = HOVER_Y + 0.22 + Math.sin(fa * 2) * 0.10 + pokeEnv * 0.12;
-      hoverZ = Math.sin(fa * 2) * 0.10;
-      bodyYaw = facing + Math.cos(fa) * 0.32;
-      bodyTiltZ = -Math.cos(fa) * 0.18;
-      bodyPitchX = 0.12 + Math.sin(fa * 2) * 0.06;
+    if (flightSim) {
+      const f = flightSim.step(dt, t);
+      hoverX = f.pos.x;
+      hoverY = f.pos.y + Math.sin(t * 2.3 + hoverPhase) * 0.028 + pokeEnv * 0.12;
+      hoverZ = f.pos.z;
+      bodyYaw = f.yaw;
+      bodyTiltZ = f.roll;
+      bodyPitchX = f.pitch;
+      flightSpeedNorm = f.speedNorm;
+      flightBank = f.bank;
     } else if (dancing) {
       hoverX = Math.sin(t * 2.4) * 0.08;
       hoverY = HOVER_Y + 0.04 + Math.abs(Math.sin(t * 3.2)) * 0.08 + pokeEnv * 0.1;
@@ -390,9 +690,11 @@ export function jirachiCast(cast: {
     }
 
     rig.root.position.set(hoverX, hoverY, hoverZ);
+    rig.root.rotation.order = "YXZ";
     rig.root.rotation.set(bodyPitchX, bodyYaw, bodyTiltZ);
+    followTarget.position.set(hoverX, hoverY + 0.34, hoverZ);
     sparkles.group.position.set(hoverX, hoverY - HOVER_Y, hoverZ);
-    sparkles.update(t, (flying ? 0.6 : 0) + pokeEnv);
+    sparkles.update(t, (flying ? 0.55 + flightSpeedNorm * 0.35 : 0) + pokeEnv);
 
     // 2. Reset all animated bones to rest before applying clean additive model-space rotations
     for (const b of rig.bones.values()) resetBone(b);
@@ -453,20 +755,22 @@ export function jirachiCast(cast: {
       turnBone(b, RIGHT, Math.cos(t * 2.1 - i * 0.45 + 0.4) * 0.09);
     });
 
-    // 7. 6-joint billowing back streamer ribbons (LFeelerA1..6 & RFeelerA1..6)
-    const ribbonAmp = flying ? 0.24 : dancing ? 0.2 : 0.14;
-    const ribbonFreq = flying ? 4.2 : 2.7;
+    // 7. 6-joint billowing back streamer ribbons (LFeelerA1..6 & RFeelerA1..6) reacting to flight speed & banking!
+    const ribbonAmp = flying ? 0.2 + flightSpeedNorm * 0.08 : dancing ? 0.2 : 0.14;
+    const ribbonFreq = flying ? 3.8 + flightSpeedNorm * 0.9 : 2.7;
+    const streamLift = flying ? -0.18 - flightSpeedNorm * 0.1 : -0.14;
+    const bankTrail = flightBank * 0.32;
     bLRibbon.forEach((b, i) => {
       const wave = Math.sin(t * ribbonFreq - i * 0.62);
       const sway = Math.cos(t * (ribbonFreq * 0.72) - i * 0.55);
-      turnBone(b, RIGHT, (i === 0 ? -0.14 : 0) + wave * (ribbonAmp * (0.65 + i * 0.16)));
-      turnBone(b, UP, (i === 0 ? 0.18 : 0) + sway * (0.08 + i * 0.025));
+      turnBone(b, RIGHT, (i === 0 ? streamLift : 0) + wave * (ribbonAmp * (0.65 + i * 0.16)));
+      turnBone(b, UP, (i === 0 ? 0.18 : 0) + bankTrail * (0.4 + i * 0.12) + sway * (0.08 + i * 0.025));
     });
     bRRibbon.forEach((b, i) => {
       const wave = Math.sin(t * ribbonFreq - i * 0.62 + 0.85);
       const sway = Math.cos(t * (ribbonFreq * 0.72) - i * 0.55 + 0.85);
-      turnBone(b, RIGHT, (i === 0 ? -0.14 : 0) + wave * (ribbonAmp * (0.65 + i * 0.16)));
-      turnBone(b, UP, (i === 0 ? -0.18 : 0) - sway * (0.08 + i * 0.025));
+      turnBone(b, RIGHT, (i === 0 ? streamLift : 0) + wave * (ribbonAmp * (0.65 + i * 0.16)));
+      turnBone(b, UP, (i === 0 ? -0.18 : 0) + bankTrail * (0.4 + i * 0.12) - sway * (0.08 + i * 0.025));
     });
 
     // 8. Arms & Hands (Left arm = +X, Right arm = -X)
@@ -576,32 +880,32 @@ export function jirachiCast(cast: {
     setUv(rig.mouthTex, MOUTH_FRAMES[mouth]);
     setUv(rig.bellyTex, BELLY_FRAMES[belly]);
 
-    // 10. Lock held single flower OR bouquet directly onto Jirachi's live hand bone(s)!
+    // 10. Lock held single flower OR bouquet directly onto Jirachi's live hand bone(s) in Jirachi's rotated frame!
     if (holding) {
       group.updateWorldMatrix(true, true);
       group.getWorldQuaternion(groupInvQ).invert();
       if (holding === "stem" && bRHand) {
         bRHand.o.getWorldPosition(handRWorld);
         bRHand.o.getWorldQuaternion(handRQuat);
-        // Sit the stem naturally inside Jirachi's right hand, slightly outward (-X) & forward (+Z) so the bloom clears its face!
+        // Offset in Jirachi's own rotated frame so the stem stays cleanly gripped at EVERY 3D turn & bank angle!
         group.worldToLocal(tmpV.copy(handRWorld));
-        tmpV.x -= 0.055;
-        tmpV.z += 0.055;
-        tmpV.y -= 0.025;
-        stemHolder.position.copy(tmpV);
-        // Lean slightly outward (+Z tilts +Y toward -X) so rose/tulip/sunflower never overlaps Jirachi's right eye
-        stemHolder.rotation.set(0.14 + Math.sin(t * 1.8) * 0.04, 0, 0.28 + Math.cos(t * 1.5) * 0.04);
+        holdOffset.set(-0.055, -0.025, 0.055).applyQuaternion(rig.root.quaternion);
+        stemHolder.position.copy(tmpV).add(holdOffset);
+        holdEuler.set(0.14 + Math.sin(t * 1.8) * 0.04, 0, 0.28 + Math.cos(t * 1.5) * 0.04, "YXZ");
+        holdTiltQ.setFromEuler(holdEuler);
+        stemHolder.quaternion.copy(rig.root.quaternion).multiply(holdTiltQ);
         stemHolder.visible = true;
       } else if (holding === "bunch" && bLHand && bRHand) {
         bLHand.o.getWorldPosition(handLWorld);
         bRHand.o.getWorldPosition(handRWorld);
         tmpV2.copy(handLWorld).add(handRWorld).multiplyScalar(0.5);
         group.worldToLocal(tmpV.copy(tmpV2));
-        // Tuck the bouquet cleanly between both hands, slightly forward so blooms show lushly without clipping the smile
-        tmpV.z += 0.095;
-        tmpV.y -= 0.04;
-        bunchHolder.position.copy(tmpV);
-        bunchHolder.rotation.set(0.24 + Math.sin(t * 1.65) * 0.04, bodyYaw * 0.35, bodyTiltZ * 0.6);
+        // Tuck the bouquet cleanly between both hands in Jirachi's local frame so it turns seamlessly during flight
+        holdOffset.set(0, -0.04, 0.095).applyQuaternion(rig.root.quaternion);
+        bunchHolder.position.copy(tmpV).add(holdOffset);
+        holdEuler.set(0.24 + Math.sin(t * 1.65) * 0.04, 0, 0, "YXZ");
+        holdTiltQ.setFromEuler(holdEuler);
+        bunchHolder.quaternion.copy(rig.root.quaternion).multiply(holdTiltQ);
         bunchHolder.visible = true;
         cast.bunch?.animate?.(t);
       }
@@ -613,7 +917,7 @@ export function jirachiCast(cast: {
     rig = buildRig(tpl);
     bindBones(rig);
     group.add(rig.root);
-    animateFrame(motion ? 0 : 2.2, motion ? 0 : 2.2);
+    animateFrame(motion ? 0 : 2.2, motion ? 0 : 2.2, 0);
     onReady?.();
   }).catch(() => {
     onReady?.();
@@ -621,8 +925,10 @@ export function jirachiCast(cast: {
 
   const update = (t: number) => {
     if (born < 0) born = t;
-    if (motion) animateFrame(t - born, t);
-    else animateFrame(2.2, 2.2);
+    const dt = prevT < 0 ? 0 : Math.min(0.05, Math.max(0, t - prevT));
+    prevT = t;
+    if (motion) animateFrame(t - born, t, dt);
+    else animateFrame(2.2, 2.2, 0);
   };
 
   const poke = () => {
@@ -634,6 +940,9 @@ export function jirachiCast(cast: {
 
   return {
     object: group,
+    followTarget,
+    isFlying: flying,
+    followWeight: flying ? flightZone.cameraFollow : 0,
     update(t: number) {
       if (pokePending) {
         pokeStart = t;

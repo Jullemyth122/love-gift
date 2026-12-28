@@ -15,7 +15,7 @@ import { buildPapercraftSantaSleighOverlay } from "./papercraft/papercraftChrist
 import { luminousHueFor } from "./luminous";
 import { undersea } from "./undersea";
 import { knitFor, snowmanCast } from "./snowman";
-import { JIRACHI_ROOM, jirachiCast } from "./jirachi";
+import { JIRACHI_ROOM, jirachiCast, type JirachiFlightZone } from "./jirachi";
 import { wrappedPresents } from "@/lib/lexicon";
 import { CAT_SCALE, STROLL_REACH, WALKER_COATS, catCast, catLook } from "./cats";
 import { BLOCKY_HEIGHT, blockyCast, type BlockySkin } from "./blocky";
@@ -846,6 +846,12 @@ export function createGiftWorld(host: HTMLElement, options: {
   let tiltY = 0, tiltNow = 0;
   let camDistance = 8;
   const corner = new THREE.Vector3(), centerFix = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
+  // Smooth cinematic camera-follow state for flying characters (e.g. Jirachi soaring along organic 3D curves).
+  const baseCamPos = new THREE.Vector3(), baseCamLook = new THREE.Vector3();
+  const flyWorldPos = new THREE.Vector3(), flyAnchorPos = new THREE.Vector3(), flyDelta = new THREE.Vector3(), flyLookPos = new THREE.Vector3();
+  const camFollow = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+  let flyTarget: { point: THREE.Object3D; anchor: THREE.Object3D; weight: number; restY: number } | null = null;
+  let flyFocusDist = 8, flyFocusBlend = 0;
   /** How far the camera may slide from center, in world units: enough to look around, never so far the scene leaves the screen. */
   const panLimit = () => {
     const ps = current?.cameraLimits?.panScale ?? 1;
@@ -950,6 +956,9 @@ export function createGiftWorld(host: HTMLElement, options: {
       camera.lookAt(lookAt.x + pan.x * 0.35, lookAt.y + pan.y * 0.35, lookAt.z);
     }
     camera.updateMatrixWorld();
+    // Save base framed camera pose & look target so smooth flight tracking applies cleanly on the exact same frame!
+    baseCamPos.copy(camera.position);
+    baseCamLook.copy(camera.position).addScaledVector(camera.getWorldDirection(centerFix), reachNow);
     // …and centered in it: the picture slides left by half the covered width.
     if (insetNow > 1 && width && height) camera.setViewOffset(width, height, insetNow / 2, 0, width, height);
     // Haze begins just past the far side of the subject, measured from where the camera really is.
@@ -972,6 +981,9 @@ export function createGiftWorld(host: HTMLElement, options: {
     for (const group of [floorGroup, companions]) { disposeArrangement(group, kit); group.clear(); }
     layers = []; critters = [];
     pokeables = []; pokeHearts = []; lovers = [];
+    flyTarget = null;
+    camFollow.x = camFollow.y = camFollow.z = camFollow.vx = camFollow.vy = camFollow.vz = 0;
+    flyFocusBlend = 0;
     for (const w of wobbles) w.o.rotation.z = w.base;
     wobbles = [];
     clearSections();
@@ -1370,14 +1382,38 @@ export function createGiftWorld(host: HTMLElement, options: {
         const bunch = spec.holder === "Jirachi" && spec.carry === "bunch" ? carriedBouquet(spec, kit) : null;
         const friend = machineCast?.object;
         const beside = standAside(spec);
+        const hasPartner = Boolean(machines.length || snowmanAt);
+        // Adapt Jirachi's randomized 3D curved flight envelope & camera-follow strength directly from the incoming scene!
+        const isOpenField = !spec.popup && (spec.setting === "meadow" || spec.surface === "beach" || (spec.bare && robotsOutdoors(spec)));
+        const isLandscape = Boolean(
+          spec.setting === "pond" || spec.setting === "waterfall" || spec.setting === "lanternhill"
+          || spec.setting === "holidaytree" || spec.setting === "diorama" || spec.setting === "christmas"
+          || spec.setting === "underwater",
+        );
+        // Clear taller flower blooms when flying over a meadow/garden (!spec.bare), while skimming close to grass in bare open fields
+        const minAlt = spec.bare ? 0.24 : 0.54;
+        const maxAlt = spec.bare ? 1.12 : 1.38;
+        const flightZone: JirachiFlightZone = isOpenField
+          ? (hasPartner
+            ? { rx: 1.25, rzBack: 1.35, rzFront: 0.78, yMin: minAlt, yMax: maxAlt - 0.14, speed: 0.72, cameraFollow: 0.58 }
+            : { rx: 1.85, rzBack: 2.15, rzFront: 1.05, yMin: minAlt, yMax: maxAlt, speed: 0.84, cameraFollow: 1.0 })
+          : isLandscape
+            ? (hasPartner
+              ? { rx: 0.85, rzBack: 0.82, rzFront: 0.62, yMin: Math.max(0.32, minAlt), yMax: maxAlt - 0.18, speed: 0.62, cameraFollow: 0.45 }
+              : { rx: 1.18, rzBack: 1.18, rzFront: 0.78, yMin: Math.max(0.32, minAlt), yMax: maxAlt - 0.08, speed: 0.68, cameraFollow: 0.78 })
+            : spec.bare && !hasPartner
+              ? { rx: 1.08, rzBack: 1.05, rzFront: 0.72, yMin: 0.22, yMax: 0.92, speed: 0.7, cameraFollow: 0.85 }
+              : { rx: 0.78, rzBack: 0.68, rzFront: 0.55, yMin: Math.max(0.34, minAlt * 0.85), yMax: maxAlt - 0.16, speed: 0.6, cameraFollow: 0.5 };
         const doneJirachi = trackLoad();
         const jirachi = jirachiCast({
           flower: spec.holder === "Jirachi" && !bunch ? heldFlower(spec, kit) : null,
           bunch,
           moves: (spec.moves ?? []).filter(m => m.robot === "Jirachi").map(m => m.move),
-          facing: machines.length || snowmanAt ? -0.25 : beside ? -0.18 : 0,
+          facing: hasPartner ? -0.25 : beside ? -0.18 : 0,
           friend: () => friend,
           watch: () => flutter,
+          flightZone,
+          seed: spec.seed,
         }, () => {
           const obj = jirachi.object;
           const appear = () => { obj.visible = true; doneJirachi(); if (!motion) render(); };
@@ -1389,6 +1425,9 @@ export function createGiftWorld(host: HTMLElement, options: {
         stand.add(jirachi.object);
         critters.push(jirachi);
         pokeables.push({ object: jirachi.object, height: 0.92 });
+        if (jirachi.isFlying && jirachi.followWeight > 0) {
+          flyTarget = { point: jirachi.followTarget, anchor: jirachi.object, weight: jirachi.followWeight, restY: 0.5 };
+        }
       }
       if (arrangement.stage) { stand.position.copy(arrangement.stage); arrangement.group.add(stand); }
       else {
@@ -3069,9 +3108,12 @@ export function createGiftWorld(host: HTMLElement, options: {
     const focusBlend = heldDofBlend;
     const baseDofRange = Math.max(baseRange, collageSpan);
     const baseDofAperture = cinemaLook ? (collage ? 1.16 : (cinemaLook === "film" ? 1.75 : 1.62)) : auroraHeroDof ? 1.62 : 1;
+    const activeCamFocus = flyFocusBlend > 0.001
+      ? THREE.MathUtils.lerp(camDistance, flyFocusDist, flyFocusBlend)
+      : camDistance;
     const smoothFocus = rawHeldFocus !== null
-      ? THREE.MathUtils.lerp(camDistance, heldDofFocus, focusBlend)
-      : THREE.MathUtils.lerp(camDistance, heldDofFocus, focusBlend);
+      ? THREE.MathUtils.lerp(activeCamFocus, heldDofFocus, focusBlend)
+      : THREE.MathUtils.lerp(activeCamFocus, heldDofFocus, focusBlend);
     finish.render(clock, {
       night, glow: current?.glow, ink: ink ?? (wash ? { strength: 0.3, color: inkColor.set("#6b5440"), fadeNear: 14, fadeFar: 30, paper: (scene.fog as THREE.Fog).color } : undefined),
       light: sky.uniforms.glow.value, wash,
@@ -3664,6 +3706,45 @@ export function createGiftWorld(host: HTMLElement, options: {
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
     if (collage && !collageInside && !collageAround) placeCollage();
     for (const critter of critters) critter.update(t);
+    // Same-frame critically damped 3D camera follow for flying Jirachi (X, Y & Z) — zero 1-frame phase lag or jitter!
+    if (flyTarget && motion) {
+      floorGroup.updateMatrixWorld(true);
+      pivot.updateMatrixWorld(true);
+      flyTarget.point.getWorldPosition(flyWorldPos);
+      flyTarget.anchor.getWorldPosition(flyAnchorPos);
+      flyDelta.set(
+        flyWorldPos.x - flyAnchorPos.x,
+        (flyWorldPos.y - flyAnchorPos.y) - flyTarget.restY,
+        flyWorldPos.z - flyAnchorPos.z,
+      );
+      for (let left = dt; left > 1e-4;) {
+        const h = Math.min(left, 1 / 120), w = 2.6;
+        camFollow.vx += (w * w * (flyDelta.x - camFollow.x) - 2 * w * camFollow.vx) * h; camFollow.x += camFollow.vx * h;
+        camFollow.vy += (w * w * (flyDelta.y - camFollow.y) - 2 * w * camFollow.vy) * h; camFollow.y += camFollow.vy * h;
+        camFollow.vz += (w * w * (flyDelta.z - camFollow.z) - 2 * w * camFollow.vz) * h; camFollow.z += camFollow.vz * h;
+        left -= h;
+      }
+      const fw = flyTarget.weight;
+      camera.position.set(
+        baseCamPos.x + camFollow.x * (0.6 * fw),
+        Math.max(floor + 0.34, baseCamPos.y + camFollow.y * (0.46 * fw)),
+        baseCamPos.z + camFollow.z * (0.68 * fw),
+      );
+      flyLookPos.set(
+        baseCamLook.x + camFollow.x * (0.84 * fw),
+        baseCamLook.y + camFollow.y * (0.68 * fw),
+        baseCamLook.z + camFollow.z * (0.74 * fw),
+      );
+      camera.lookAt(flyLookPos);
+      camera.updateMatrixWorld();
+      const liveFlyDist = camera.position.distanceTo(flyWorldPos);
+      flyFocusBlend += (1 - flyFocusBlend) * (1 - Math.exp(-dt * 4));
+      flyFocusDist = flyFocusBlend < 0.02
+        ? liveFlyDist
+        : flyFocusDist + (liveFlyDist - flyFocusDist) * (1 - Math.exp(-dt * 8));
+    } else if (flyFocusBlend > 0.001) {
+      flyFocusBlend = Math.max(0, flyFocusBlend - dt * 3);
+    }
     // Lock ocean/beach specular glitter strictly to the live world-space sun or moon disc in the sky at every orbit angle!
     if (placeSetSun) {
       liveSunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y).normalize();
