@@ -1,26 +1,31 @@
-// Bulbasaur: 147-bone Pokémon character driven by the Aphrodite // Bulbasaur IK Rig engine
-// (2-Bone Analytical Leg IK + 3-zone Gaussian cat-tail S-curve vines + saved BulbaRig clips).
+// Bulbasaur: 147-bone Pokémon character driven by the Aphrodite // Bulbasaur IK + 60-Bone Facial Rig engine
+// (2-Bone Analytical Leg IK + 60-bone Facial Expression Engine + 3-zone Gaussian cat-tail S-curve vines).
 //
 // Current choreography:
 //  1. Starts back in the scene and walks smoothly forward toward the viewer using BulbaRig's exact
-//     `4-Leg Walk (30f Smooth)` 4-beat quadruped IK cycle (zero foot-skating, 3 paws planted at all times).
+//     `4-Leg Walk + Cute Look-Around (90f)` cycle — looking curiously Left -> Right -> locking onto YOU
+//     with a cute head tilt, soft blink, and warm happy smile (zero foot-skating, 3 grounded paws).
 //  2. Both green vines stay clearly visible swaying gracefully behind his bulb while walking, while any
 //     held flower, pair of flowers, or wrapped bouquet stays completely hidden behind his back (spoiler-proof
 //     even while the user orbits left/right/up/down).
-//  3. On arrival, smoothly blends into `Idle Breathe (30f)` as his visible vines sweep around his flanks
-//     and forward to reveal & present 1 flower (left vine), 2 flowers (one per vine), or a bouquet (both vines).
+//  3. On arrival, smoothly blends into `Idle Breathe + Blink & Smile (60f)` while his visible vines sweep
+//     around his flanks to present 1 flower (left vine), 2 flowers (one per vine), or a bouquet (both vines),
+//     beaming with a delighted Happy/Joy :D gift smile and playful cheeky wink!
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Move } from "@/lib/flower-spec";
 import { loadModel, share } from "./robots";
 import type { Critter } from "./creatures";
 import {
+  FACE_PRESETS,
   PRESET_CLIPS,
   WALK_STRIDE_MAYA_PER_CYCLE,
   applyRigPose,
   blendRigPoses,
+  defaultFaceExpr,
   evaluateRigClipAtFrame,
   initBulbaIkRig,
+  lerpFaceExpr,
   type BulbaIkRig,
   type NormalizedChannelDelta,
   type Vec3Tuple,
@@ -119,21 +124,6 @@ function mirrorVineTriplet(t: VineTriplet): VineTriplet {
 const VINE_R_PAIR = mirrorVineTriplet(VINE_L_PAIR);
 const VINE_R_BOUQUET = mirrorVineTriplet(VINE_L_BOUQUET);
 
-const UPPER_EYELIDS_L = [
-  "L_eyelid_4_BndJ",
-  "L_eyelid_5_BndJ",
-  "L_eyelid_6_BndJ",
-  "L_eyelid_7_BndJ",
-  "L_eyelid_8_BndJ",
-];
-const UPPER_EYELIDS_R = [
-  "R_eyelid_4_BndJ",
-  "R_eyelid_5_BndJ",
-  "R_eyelid_6_BndJ",
-  "R_eyelid_7_BndJ",
-  "R_eyelid_8_BndJ",
-];
-
 function easeInOutCubic(x: number): number {
   const c = Math.max(0, Math.min(1, x));
   return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
@@ -144,6 +134,11 @@ function easeOutBack(x: number): number {
   const c1 = 1.35;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
+}
+
+function bell01(x: number, center: number, width: number): number {
+  const d = (x - center) / width;
+  return Math.exp(-0.5 * d * d);
 }
 
 function lerpTuple(a: Vec3Tuple, b: Vec3Tuple, t: number): Vec3Tuple {
@@ -225,7 +220,6 @@ function readVineTipInWalker(
   bone18.getWorldQuaternion(_qTmp);
   const dir = side === "L" ? _vDirL : _vDirR;
   dir.set(side === "L" ? 1 : -1, 0, 0).applyQuaternion(_qTmp).normalize();
-  // Advance along the leaf tip scaled by rig world scale
   rig.group.getWorldScale(_vMid);
   outPos.addScaledVector(dir, tipAdvanceMaya * Math.max(0.01, _vMid.y));
   _invWalker.copy(walker.matrixWorld).invert();
@@ -251,17 +245,14 @@ export function bulbasaurCast(
         ? "single"
         : "none";
 
-  // Dedicated gift slots parented to `walker` (positioned every frame from live vine tip bones)
   const slotL = new THREE.Group();
   const slotR = new THREE.Group();
   const slotBouquet = new THREE.Group();
   walker.add(slotL, slotR, slotBouquet);
 
-  // Prepare flower / bouquet meshes inside their slots
   if (props.flower) {
     const f1 = props.flower;
     f1.scale.setScalar(0.62);
-    // Shift stem so the vine tip grips cleanly around the middle of the stem well clear of the floor
     f1.position.set(0, -0.14, 0);
     f1.rotation.set(0.14, 0.12, -0.10);
     slotL.add(f1);
@@ -277,13 +268,11 @@ export function bulbasaurCast(
     const b = props.bunch.object;
     const bScale = 1.65;
     b.scale.setScalar(bScale);
-    // Align the bouquet's tied ribbon waist right onto the origin of slotBouquet
     b.position.set(0, -props.bunch.tie * bScale, 0);
     b.rotation.set(0.20, 0, 0);
     slotBouquet.add(b);
   }
 
-  // Start hidden during walk-up (spoiler-proof behind Bulbasaur's back!)
   slotL.visible = false;
   slotR.visible = false;
   slotBouquet.visible = false;
@@ -292,19 +281,21 @@ export function bulbasaurCast(
   let modelScale = BULBASAUR_HEIGHT / 1.284;
   let dead = false;
 
-  // Entrance & animation state
-  const walkDist = motion ? (props.hasPartner ? 0.46 : 0.74) : 0;
-  const walkCyclesPerSec = 1.85; // ~55.5 fps on 30f smooth walk -> snappy, joyful ~2.4s approach
+  // Entrance & animation state:
+  // 4-Leg Walk + Cute Look-Around has 90 frames = 3 full 30-frame leg cycles.
+  // With walkDist = 0.74m (~4.4 leg cycles), he smoothly looks Left -> Right -> turns right at YOU!
+  const walkDist = motion ? (props.hasPartner ? 0.48 : 0.74) : 0;
+  const walkCyclesPerSec = 1.82; // 1 leg cycle = 30 frames of the 90f look-around clip
   const arrivalBlendDur = 0.42;
   const revealDur = 1.05;
 
   let startedAt: number | null = null;
   let lastT: number | null = null;
   let walkedDist = 0;
-  let walkCyclePhase = 0; // in cycles (0..1 per 30 frames)
+  let walkLegCycles = 0; // 1.0 = 30 frames (one full 4-beat step cycle; 3.0 = full 90f look-around story)
   let arrived = !motion || walkDist <= 0.001;
-  let arrivedAge = motion ? 0 : 10; // static mode starts fully revealed!
-  let stopWalkFrame = 0;
+  let arrivedAge = motion ? 0 : 10;
+  let stopWalkFrame = 78;
 
   if (motion && walkDist > 0.001) {
     walker.position.set(
@@ -312,24 +303,6 @@ export function bulbasaurCast(
       0,
       -Math.cos(props.facing) * walkDist,
     );
-  }
-
-  function applyEyelidBlink(r: BulbaIkRig, t: number): void {
-    const cycle = t % 4.1;
-    let blink = 0;
-    if (cycle > 3.88 && cycle < 4.04) {
-      blink = Math.sin(((cycle - 3.88) / 0.16) * Math.PI);
-    }
-    if (blink <= 0.001) return;
-    const drop = -0.085 * blink;
-    for (let i = 0; i < UPPER_EYELIDS_L.length; i++) {
-      const bL = r.bones[UPPER_EYELIDS_L[i]];
-      const restL = r.boneMap[UPPER_EYELIDS_L[i]];
-      if (bL && restL) bL.position.y = restL.restPos[1] + drop;
-      const bR = r.bones[UPPER_EYELIDS_R[i]];
-      const restR = r.boneMap[UPPER_EYELIDS_R[i]];
-      if (bR && restR) bR.position.y = restR.restPos[1] + drop;
-    }
   }
 
   function evaluateAndApply(t: number, dt: number): void {
@@ -345,11 +318,13 @@ export function bulbasaurCast(
     let revealT = 0;
 
     if (!arrived) {
-      // Phase 1: Walk smoothly forward from distance using exact BulbaRig 4-Leg Walk IK!
+      // Phase 1: Walk smoothly forward from distance using `4-Leg Walk + Cute Look-Around (90f)`!
+      // Legs advance strictly locked to groundPerCycle (0.0mm foot slip!), while the 90-frame look-around
+      // facial story plays Left -> Right -> looks right at YOU as he arrives!
       const remaining = Math.max(0, walkDist - walkedDist);
       const decelZone = 0.22;
       const speedMul = remaining < decelZone
-        ? Math.max(0.22, Math.sin((remaining / decelZone) * (Math.PI * 0.5)))
+        ? Math.max(0.24, Math.sin((remaining / decelZone) * (Math.PI * 0.5)))
         : 1.0;
 
       const dCycles = walkCyclesPerSec * speedMul * dt;
@@ -357,14 +332,13 @@ export function bulbasaurCast(
 
       if (walkedDist + dDist >= walkDist) {
         const frac = dDist > 1e-6 ? (walkDist - walkedDist) / dDist : 1;
-        walkCyclePhase += dCycles * frac;
+        walkLegCycles += dCycles * frac;
         walkedDist = walkDist;
         arrived = true;
         arrivedAge = 0;
-        stopWalkFrame = (walkCyclePhase * PRESET_CLIPS.walk.frameCount) % PRESET_CLIPS.walk.frameCount;
       } else {
         walkedDist += dDist;
-        walkCyclePhase += dCycles;
+        walkLegCycles += dCycles;
       }
 
       const backOffset = walkDist - walkedDist;
@@ -374,24 +348,42 @@ export function bulbasaurCast(
         -Math.cos(props.facing) * backOffset,
       );
 
-      const walkFrame = (walkCyclePhase * PRESET_CLIPS.walk.frameCount) % PRESET_CLIPS.walk.frameCount;
-      pose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, walkFrame);
+      // Map leg cycle -> exact 30f step frame, while pacing the 90f look-around face story across 0..1 of walkDist
+      const walkProgress = walkDist > 1e-4 ? Math.min(1, walkedDist / walkDist) : 1;
+      const legSubFrame = (walkLegCycles * 30) % 30;
+      const storyFrame = walkProgress * 78; // F00 (curious) -> F16 (look L) -> F44 (look R) -> F78 (look at YOU + blink + smile!)
+      stopWalkFrame = storyFrame;
 
-      // When hiding a surprise gift during walk-up, gently bias his visible cat-tail vines slightly
-      // rearward behind his round green bulb so they sway playfully while hiding the secret!
+      const legPose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, legSubFrame);
+      const storyPose = evaluateRigClipAtFrame(PRESET_CLIPS.walk, storyFrame);
+
+      // Combine zero-slip leg IK from `legSubFrame` with the paced cute look-around head/eyes/face/ears from `storyFrame`!
+      pose = {
+        ...legPose,
+        chest: storyPose.chest,
+        head: storyPose.head,
+        jaw: storyPose.jaw,
+        face: storyPose.face,
+        eyes: storyPose.eyes,
+        earL: storyPose.earL,
+        earR: storyPose.earR,
+      };
+
+      // Gently bias his visible cat-tail vines slightly rearward behind his bulb while hiding the gift
       if (giftMode !== "none") {
         pose.vineL1.rot = [pose.vineL1.rot[0], pose.vineL1.rot[1] + 18, pose.vineL1.rot[2]];
         pose.vineR1.rot = [pose.vineR1.rot[0], pose.vineR1.rot[1] - 18, pose.vineR1.rot[2]];
       }
       revealT = 0;
     } else {
-      // Arrived at z = 0: Phase 2 (Smooth Idle Blend + Vine Reveal) -> Phase 3 (Living Idle)
+      // Phase 2 (Smooth Idle Blend + Vine Surprise Reveal) -> Phase 3 (Living Idle + Cute Emotions!)
       walker.position.set(0, 0, 0);
       arrivedAge += dt;
 
+      // Static thumbnail mode (`motion = false`) freezes on Frame 48 (warm looking-at-you :D smile!)
       const idleFrame = motion
         ? (arrivedAge * PRESET_CLIPS.idle.fps) % PRESET_CLIPS.idle.frameCount
-        : 6;
+        : 48;
       const idlePose = evaluateRigClipAtFrame(PRESET_CLIPS.idle, idleFrame);
 
       if (motion && arrivedAge < arrivalBlendDur) {
@@ -409,14 +401,48 @@ export function bulbasaurCast(
       if (giftMode !== "none") {
         revealT = motion ? easeInOutCubic(Math.min(1, arrivedAge / revealDur)) : 1;
 
-        // Cute cheerful head perk & smile as the vines sweep the surprise flowers forward!
-        const cheer = motion ? Math.sin(Math.PI * Math.min(1, arrivedAge / revealDur)) : 0;
-        if (cheer > 0.001) {
-          pose.head.rot = [pose.head.rot[0] - 5.5 * cheer, pose.head.rot[1], pose.head.rot[2]];
-          pose.jaw.rot = [pose.jaw.rot[0] + 9.0 * cheer, pose.jaw.rot[1], pose.jaw.rot[2]];
-          pose.earL.rot = [pose.earL.rot[0] - 8.0 * cheer, pose.earL.rot[1], pose.earL.rot[2] + 5 * cheer];
-          pose.earR.rot = [pose.earR.rot[0] - 8.0 * cheer, pose.earR.rot[1], pose.earR.rot[2] - 5 * cheer];
+        // Cute gifting facial acting using BulbaRig's 60-bone FACE_PRESETS!
+        // 1) As the vines sweep the flower(s)/bouquet forward (0.15s..1.45s): beaming Happy/Joy :D gift smile!
+        // 2) Playful cheeky Wink moment right after presenting (~1.85s..2.55s) and periodically every ~7.5s!
+        // 3) Even between peaks, stays extra warm & happy while proudly offering his gift!
+        const baseExpr = pose.face?.expr ?? defaultFaceExpr();
+        let giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.34);
+
+        if (motion) {
+          const revealJoy = bell01(arrivedAge, 0.78, 0.44);
+          if (revealJoy > 0.01) {
+            giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.happy.expr, Math.min(1, revealJoy * 0.92));
+            pose.head.rot = [
+              pose.head.rot[0] - 5.0 * revealJoy,
+              pose.head.rot[1],
+              pose.head.rot[2] + 5.5 * revealJoy,
+            ];
+            pose.earL.rot = [pose.earL.rot[0] - 8 * revealJoy, pose.earL.rot[1], pose.earL.rot[2] + 6 * revealJoy];
+            pose.earR.rot = [pose.earR.rot[0] - 8 * revealJoy, pose.earR.rot[1], pose.earR.rot[2] - 6 * revealJoy];
+          }
+
+          // Periodic adorable cheeky Wink after the gift is presented!
+          const postReveal = arrivedAge - 1.35;
+          if (postReveal > 0) {
+            const winkCycle = postReveal % 7.2;
+            const winkPeak = bell01(winkCycle, 0.85, 0.28);
+            if (winkPeak > 0.01) {
+              giftExpr = lerpFaceExpr(giftExpr, FACE_PRESETS.wink.expr, winkPeak * 0.94);
+              pose.head.rot = [
+                pose.head.rot[0] - 3.5 * winkPeak,
+                pose.head.rot[1] + 4.0 * winkPeak,
+                pose.head.rot[2] + 7.0 * winkPeak,
+              ];
+            }
+          }
+        } else {
+          // Static thumbnail: pure warm Happy :D gift presentation expression
+          giftExpr = lerpFaceExpr(baseExpr, FACE_PRESETS.happy.expr, 0.75);
         }
+
+        pose.face = { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], expr: giftExpr };
+        // Sync jaw rotation smoothly with mouthOpen so upper & lower lips match seamlessly
+        pose.jaw.rot = [Math.max(pose.jaw.rot[0], giftExpr.mouthOpen * 32), pose.jaw.rot[1], pose.jaw.rot[2]];
 
         // Subtle organic breathing motion on the presented vine(s)
         const breathePhase = motion ? arrivedAge * 2.1 : 0;
@@ -435,15 +461,12 @@ export function bulbasaurCast(
       }
     }
 
-    // Apply exact BulbaRig 2-bone IK + Gaussian vines
+    // Apply exact BulbaRig 2-bone IK + 60-bone Facial Rig + Gaussian vines
     outer.updateMatrixWorld(true);
     applyRigPose(rig, pose);
-    if (motion) applyEyelidBlink(rig, t);
     rig.group.updateMatrixWorld(true);
 
     // Sync surprise flower(s) / bouquet tightly onto live vine tip bones!
-    // During Phase 1 (walk-up) and early Phase 2 (before vines clear his flanks), the gift stays
-    // strictly hidden behind his back so even orbiting left/right cannot spoil the surprise!
     const emerge = revealT <= 0.28 ? 0 : easeOutBack(Math.min(1, (revealT - 0.28) / 0.46));
 
     if (giftMode === "single" && props.flower) {
@@ -493,7 +516,6 @@ export function bulbasaurCast(
     }
   }
 
-  // Load Bulbasaur GLB asynchronously and bind the BulbaRig IK skeleton
   loadBulbasaurTemplate()
     .then(tpl => {
       if (dead) return;
@@ -507,8 +529,6 @@ export function bulbasaurCast(
       walker.add(rigWrapper);
 
       rig = initBulbaIkRig(rigWrapper);
-
-      // Apply initial pose immediately so the very first rendered frame is 100% posed & grounded!
       evaluateAndApply(0, 0);
       onReady();
     })

@@ -1,10 +1,13 @@
-// Exact TypeScript port of the Aphrodite // Bulbasaur IK Rig engine (C:\CreativeWeb\BulbaRig).
+// Exact TypeScript port of the Aphrodite // Bulbasaur IK + 60-Bone Facial Rig engine (C:\CreativeWeb\BulbaRig).
 // Provides:
 //  - Stretch-proof 2-Bone Analytical Leg IK (runs in character local space so walking, orbiting, and
 //    scaling to BULBASAUR_HEIGHT match BulbaRig 1:1 with zero limb stretch and zero foot slip)
+//  - Full 60-bone Facial Expression Engine (Jaw, Tongue, Dewlap, 16 Lips, Cheeks, 36 spherical-hugging
+//    Eyelids, Eyeball Aim, Iris & Pupil Dilation) + 7 1-click FACE_PRESETS
 //  - Silky 3-zone Gaussian cat-tail S-curve whip vines (bones 1..3 clear the bulb outward; 4..18 curve cleanly)
-//  - C1-continuous Catmull-Rom keyframe clip evaluator + smooth pose blending
-//  - All saved BulbaRig PRESET_CLIPS (walk, idle, rapidLeap, jump, vineWhip, roar, rest) ready for reuse
+//  - C1-continuous Catmull-Rom keyframe clip evaluator (including smooth facial expression interpolation)
+//  - All saved BulbaRig PRESET_CLIPS (`walk` 90f Cute Look-Around, `idle` 60f Blink & Smile, `rapidLeap`,
+//    `jump`, `vineWhip`, `roar`, `rest`)
 import * as THREE from "three";
 
 const DEG2RAD = Math.PI / 180;
@@ -12,16 +15,28 @@ const RAD2DEG = 180 / Math.PI;
 
 export type Vec3Tuple = [number, number, number];
 
+export type FaceExpr = {
+  mouthOpen: number;
+  smile: number;
+  blinkL: number;
+  blinkR: number;
+  happyEye: number;
+  brow: number;
+  pupil: number;
+};
+
 export type RigChannelDelta = {
   pos?: Vec3Tuple;
   rot?: Vec3Tuple;
   scale?: Vec3Tuple;
+  expr?: Partial<FaceExpr>;
 };
 
 export type NormalizedChannelDelta = {
   pos: Vec3Tuple;
   rot: Vec3Tuple;
   scale: Vec3Tuple;
+  expr?: FaceExpr;
 };
 
 export type RigPose = Record<string, RigChannelDelta>;
@@ -52,7 +67,7 @@ export type LegIkChainDef = {
 export type RigControlDef = {
   id: string;
   label: string;
-  type: "body" | "ik" | "fk";
+  type: "body" | "ik" | "fk" | "face";
   restPos?: Vec3Tuple;
   anchorBone?: string;
   mirrorId?: string;
@@ -123,6 +138,8 @@ export const RIG_CONTROLS: RigControlDef[] = [
   { id: "chest", label: "Chest / Spine", type: "fk", anchorBone: "spine_2_BndJ" },
   { id: "head", label: "Head", type: "fk", anchorBone: "head_BndJ" },
   { id: "jaw", label: "Jaw / Mouth", type: "fk", anchorBone: "jaw_BndJ" },
+  { id: "face", label: "Face / Emoji", type: "face", anchorBone: "C_up_lip_BndJ" },
+  { id: "eyes", label: "Eyes Look", type: "fk", anchorBone: "L_eye_BndJ" },
   { id: "bulb", label: "Back Bulb", type: "fk", anchorBone: "big_vine_2_BndJ" },
   { id: "earL", label: "Ear L", type: "fk", mirrorId: "earR", anchorBone: "L_ear_BndJ" },
   { id: "earR", label: "Ear R", type: "fk", mirrorId: "earL", anchorBone: "R_ear_BndJ" },
@@ -137,6 +154,57 @@ export const RIG_CONTROLS: RigControlDef[] = [
 export const RIG_CONTROL_MAP: Record<string, RigControlDef> = Object.fromEntries(
   RIG_CONTROLS.map(c => [c.id, c]),
 );
+
+export const FACE_PRESETS: Record<
+  "neutral" | "happy" | "joy" | "fierce" | "impact" | "surprised" | "wink",
+  { label: string; expr: FaceExpr }
+> = {
+  neutral: {
+    label: "Neutral",
+    expr: { mouthOpen: 0.0, smile: 0.1, blinkL: 0.0, blinkR: 0.0, happyEye: 0.0, brow: 0.0, pupil: 1.0 },
+  },
+  happy: {
+    label: "Happy",
+    expr: { mouthOpen: 0.55, smile: 0.9, blinkL: 0.12, blinkR: 0.12, happyEye: 0.72, brow: -0.25, pupil: 1.18 },
+  },
+  joy: {
+    label: "Joy",
+    expr: { mouthOpen: 0.85, smile: 1.0, blinkL: 0.55, blinkR: 0.55, happyEye: 1.0, brow: -0.35, pupil: 1.25 },
+  },
+  fierce: {
+    label: "Fierce",
+    expr: { mouthOpen: 0.72, smile: -0.75, blinkL: 0.18, blinkR: 0.18, happyEye: 0.15, brow: 0.95, pupil: 0.78 },
+  },
+  impact: {
+    label: "Impact",
+    expr: { mouthOpen: 0.18, smile: -0.45, blinkL: 0.88, blinkR: 0.88, happyEye: 0.78, brow: 0.65, pupil: 0.85 },
+  },
+  surprised: {
+    label: "Whoa",
+    expr: { mouthOpen: 0.78, smile: -0.15, blinkL: 0.0, blinkR: 0.0, happyEye: 0.0, brow: -0.9, pupil: 0.72 },
+  },
+  wink: {
+    label: "Wink",
+    expr: { mouthOpen: 0.42, smile: 0.88, blinkL: 0.92, blinkR: 0.06, happyEye: 0.65, brow: -0.2, pupil: 1.15 },
+  },
+};
+
+export function defaultFaceExpr(): FaceExpr {
+  return { mouthOpen: 0, smile: 0, blinkL: 0, blinkR: 0, happyEye: 0, brow: 0, pupil: 1 };
+}
+
+export function lerpFaceExpr(a: FaceExpr, b: FaceExpr, t: number): FaceExpr {
+  const u = Math.max(0, Math.min(1, t));
+  return {
+    mouthOpen: a.mouthOpen + (b.mouthOpen - a.mouthOpen) * u,
+    smile: a.smile + (b.smile - a.smile) * u,
+    blinkL: a.blinkL + (b.blinkL - a.blinkL) * u,
+    blinkR: a.blinkR + (b.blinkR - a.blinkR) * u,
+    happyEye: a.happyEye + (b.happyEye - a.happyEye) * u,
+    brow: a.brow + (b.brow - a.brow) * u,
+    pupil: a.pupil + (b.pupil - a.pupil) * u,
+  };
+}
 
 // Precomputed 3-zone Gaussian weights for vine bones 4..18 (computed once, zero per-frame alloc)
 const VINE_ZONE_WEIGHTS: [number[], number[], number[]] = (() => {
@@ -159,6 +227,28 @@ const VINE_ZONE_WEIGHTS: [number[], number[], number[]] = (() => {
 const VINE_SIDES: ReadonlyArray<readonly [[string, string, string], string, 1 | -1]> = [
   [["vineL1", "vineL2", "vineL3"], "L_vine_rib_", 1],
   [["vineR1", "vineR2", "vineR3"], "R_vine_rib_", -1],
+];
+
+const UPPER_EYELID_WEIGHTS: ReadonlyArray<readonly [number, number, number]> = [
+  [3, 0.32, -0.85],
+  [4, 0.68, -0.80],
+  [5, 0.94, -0.50],
+  [6, 1.00, -0.12],
+  [7, 0.96, 0.18],
+  [8, 0.78, 0.28],
+  [9, 0.48, 0.15],
+  [10, 0.20, 0.05],
+];
+
+const LOWER_EYELID_WEIGHTS: ReadonlyArray<readonly [number, number]> = [
+  [11, 0.20],
+  [12, 0.45],
+  [13, 0.72],
+  [14, 0.92],
+  [15, 1.00],
+  [16, 1.00],
+  [17, 0.88],
+  [18, 0.52],
 ];
 
 // Reusable scratch math objects (zero GC allocations during animation frames)
@@ -268,10 +358,108 @@ function setBoneScale(rig: BulbaIkRig, boneId: string, sx: number, sy: number, s
 }
 
 /**
+ * Drives Bulbasaur's 60+ real Maya facial bind bones (jaw, 16 lips, tongue, dewlap,
+ * cheeks, 36 spherical-hugging eyelids, eyeballs, iris, pupils) cleanly in unison.
+ */
+function applyFacialExpression(
+  rig: BulbaIkRig,
+  faceDelta?: RigChannelDelta,
+  jawDelta?: RigChannelDelta,
+  eyesDelta?: RigChannelDelta,
+): void {
+  const expr: FaceExpr = { ...defaultFaceExpr(), ...(faceDelta?.expr || {}) };
+  const manualJawDeg = jawDelta?.rot?.[0] || 0;
+  const open = Math.max(0, Math.min(1.25, expr.mouthOpen + Math.max(0, manualJawDeg) / 42));
+  const smile = Math.max(-1, Math.min(1, expr.smile));
+  const brow = Math.max(-1, Math.min(1, expr.brow));
+  const happyEye = Math.max(0, Math.min(1, expr.happyEye));
+  const pupil = Math.max(0.55, Math.min(1.45, expr.pupil || 1));
+
+  // 1. Jaw + Tongue + Dewlap
+  const jawDeg = Math.max(manualJawDeg, open * 40);
+  addBoneRot(rig, "jaw_BndJ", jawDeg, jawDelta?.rot?.[1] || 0, jawDelta?.rot?.[2] || 0);
+  if (jawDelta?.scale && (jawDelta.scale[0] !== 1 || jawDelta.scale[1] !== 1 || jawDelta.scale[2] !== 1)) {
+    setBoneScale(rig, "jaw_BndJ", jawDelta.scale[0], jawDelta.scale[1], jawDelta.scale[2]);
+  }
+  addBoneRot(rig, "thongue_1_BndJ", -jawDeg * 0.28, 0, 0);
+  addBoneRot(rig, "thongue_2_BndJ", jawDeg * 0.32 + open * 10, 0, 0);
+  addBoneRot(rig, "thongue_3_BndJ", open * 12, 0, 0);
+  addBonePos(rig, "dewlap_BndJ", 0, -open * 0.055, -open * 0.025);
+
+  // 2. All 16 lip bones + cheeks
+  const dropCenter = open * 0.185;
+  const backShift = open * 0.045;
+  const upLift = open * 0.036 + Math.max(0, -smile) * 0.028;
+  const cornerUp = smile * 0.068;
+  const cornerOut = smile * 0.036;
+  const cornerBack = -smile * 0.032;
+
+  addBonePos(rig, "C_down_lip_BndJ", 0, -dropCenter, -backShift);
+  const sides: ReadonlyArray<readonly ["L" | "R", 1 | -1]> = [["L", 1], ["R", -1]];
+  for (let i = 0; i < sides.length; i++) {
+    const [side, s] = sides[i];
+    addBonePos(rig, `${side}_A_down_lip_BndJ`, s * cornerOut * 0.2, -dropCenter * 0.86 + cornerUp * 0.12, -backShift * 0.85);
+    addBonePos(rig, `${side}_B_down_lip_BndJ`, s * cornerOut * 0.55, -dropCenter * 0.56 + cornerUp * 0.45, -backShift * 0.5 + cornerBack * 0.4);
+    addBonePos(rig, `${side}_C_down_lip_BndJ`, s * cornerOut, -dropCenter * 0.22 + cornerUp, cornerBack);
+
+    addBonePos(rig, `${side}_A_up_lip_BndJ`, s * cornerOut * 0.15, upLift * 0.9 + Math.max(0, smile) * 0.015, open * 0.012);
+    addBonePos(rig, `${side}_B_up_lip_BndJ`, s * cornerOut * 0.5, upLift * 0.65 + cornerUp * 0.48, cornerBack * 0.35);
+    addBonePos(rig, `${side}_C_up_lip_BndJ`, s * cornerOut, upLift * 0.25 + cornerUp, cornerBack);
+    addBonePos(rig, `${side}_up_lip_BndJ`, s * cornerOut * 1.05, cornerUp * 1.05, cornerBack * 1.05);
+
+    const cheekLift = Math.max(0, smile) * 0.055 + happyEye * 0.032;
+    addBonePos(rig, `${side}_cheek_BndJ`, s * cheekLift * 0.45, cheekLift, cheekLift * 0.2);
+  }
+  addBonePos(rig, "C_up_lip_BndJ", 0, upLift, open * 0.016);
+
+  // 3. All 36 spherical-hugging eyelid bones
+  const blinkSides: ReadonlyArray<readonly ["L" | "R", 1 | -1, number]> = [
+    ["L", 1, Math.max(0, Math.min(1, expr.blinkL))],
+    ["R", -1, Math.max(0, Math.min(1, expr.blinkR))],
+  ];
+  for (let bIdx = 0; bIdx < blinkSides.length; bIdx++) {
+    const [side, s, blink] = blinkSides[bIdx];
+    const lowerRatio = Math.min(0.85, blink * 0.42 + happyEye * 0.58);
+    const upperDropMax = 0.135 - lowerRatio * 0.042;
+
+    for (let u = 0; u < UPPER_EYELID_WEIGHTS.length; u++) {
+      const [idx, w, slant] = UPPER_EYELID_WEIGHTS[u];
+      const blinkDrop = -blink * upperDropMax * w;
+      const browDelta = brow >= 0 ? brow * 0.048 * slant : -brow * 0.042 * w;
+      const dy = blinkDrop + browDelta;
+      const bulge = Math.sin(Math.min(1, Math.abs(dy) / 0.13) * Math.PI) * 0.042 * w;
+      const dz = bulge + Math.max(0, -dy) * 0.26;
+      const dx = s * bulge * 0.42;
+      addBonePos(rig, `${side}_eyelid_${idx}_BndJ`, dx, dy, dz);
+    }
+
+    for (let l = 0; l < LOWER_EYELID_WEIGHTS.length; l++) {
+      const [idx, w] = LOWER_EYELID_WEIGHTS[l];
+      const dy = lowerRatio * 0.088 * w;
+      const bulge = Math.sin(Math.min(1, dy / 0.09) * Math.PI) * 0.032 * w;
+      const dz = bulge + dy * 0.28;
+      const dx = s * bulge * 0.35;
+      addBonePos(rig, `${side}_eyelid_${idx}_BndJ`, dx, dy, dz);
+    }
+  }
+
+  // 4. Eyeball aim + pupil & iris dilation
+  const eyeRx = Math.max(-10, Math.min(10, eyesDelta?.rot?.[0] || 0));
+  const eyeRy = Math.max(-11, Math.min(11, eyesDelta?.rot?.[1] || 0));
+  const eyeScale = eyesDelta?.scale ? eyesDelta.scale[0] : 1;
+  const finalPupil = Math.max(0.65, Math.min(1.32, pupil * eyeScale));
+
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? "L" : "R";
+    addBoneRot(rig, `${side}_eye_BndJ`, eyeRx, eyeRy, 0);
+    setBoneScale(rig, `${side}_eye_pupil_BndJ`, finalPupil, finalPupil, 1);
+    setBoneScale(rig, `${side}_eye_iris_BndJ`, 0.94 + 0.06 * finalPupil, 0.94 + 0.06 * finalPupil, 1);
+  }
+}
+
+/**
  * Pure rotation-only 2-bone analytical IK solver for a single leg chain.
- * Accepts `targetLocalPos` in `rig.group` character-local space (native Maya units) and transforms
- * into world space cleanly so scaling, walking along Z, and camera orbiting all produce exact
- * 1:1 BulbaRig bone angles with ZERO limb stretch and ZERO paw tilt drift.
+ * Runs in character local space (native Maya units) and transforms cleanly into world space.
  */
 export function solveTwoBoneLegIK(
   rig: BulbaIkRig,
@@ -284,7 +472,6 @@ export function solveTwoBoneLegIK(
   const end = rig.bones[chainDef.end];
   if (!upper || !mid || !end || !upper.parent || !mid.parent || !end.parent) return;
 
-  // 1. Reset leg chain to bind rotation (never translate leg bones)
   upper.quaternion.identity();
   mid.quaternion.identity();
   end.quaternion.identity();
@@ -298,7 +485,6 @@ export function solveTwoBoneLegIK(
   const L2 = _vB.distanceTo(_vC);
   if (L1 < 1e-4 || L2 < 1e-4) return;
 
-  // Convert character-local target into world space (inherits rig scale, walk position & orbit yaw!)
   _vT.copy(targetLocalPos).applyMatrix4(rig.group.matrixWorld);
   rig.group.getWorldScale(_vScale);
   const worldScale = Math.max(0.01, _vScale.y);
@@ -320,7 +506,6 @@ export function solveTwoBoneLegIK(
   const cosAlpha = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist)));
   const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
 
-  // Rotate pole vector by spine_1 world orientation (follows character facing + orbit automatically)
   _vPole.set(chainDef.pole[0], chainDef.pole[1], chainDef.pole[2]);
   if (rig.bones.spine_1_BndJ) {
     rig.bones.spine_1_BndJ.getWorldQuaternion(_qWorld);
@@ -342,7 +527,6 @@ export function solveTwoBoneLegIK(
     .addScaledVector(_vDir, L1 * cosAlpha)
     .addScaledVector(_vBend, L1 * sinAlpha);
 
-  // 2. Solve upper bone rotation
   _vRestUpper.subVectors(_vB, _vA).normalize();
   _vTargetUpper.subVectors(_vBGoal, _vA).normalize();
   _qDelta.setFromUnitVectors(_vRestUpper, _vTargetUpper);
@@ -352,7 +536,6 @@ export function solveTwoBoneLegIK(
   upper.quaternion.copy(_qParentInv).multiply(_qDelta).multiply(_qParentWorld);
   upper.updateMatrixWorld(true);
 
-  // 3. Solve mid bone (elbow / knee) rotation
   mid.getWorldPosition(_vB);
   end.getWorldPosition(_vC);
   _vCurLower.subVectors(_vC, _vB).normalize();
@@ -364,8 +547,7 @@ export function solveTwoBoneLegIK(
   mid.quaternion.copy(_qParentInv).multiply(_qDelta).multiply(_qParentWorld);
   mid.updateMatrixWorld(true);
 
-  // 4. Auto-level paw parallel to ground in rig.group local space + user paw tilt
-  end.parent!.getWorldQuaternion(_qParentWorld);
+  end.parent.getWorldQuaternion(_qParentWorld);
   _qParentInv.copy(_qParentWorld).invert();
   rig.group.getWorldQuaternion(_qGroupWorld);
 
@@ -384,13 +566,13 @@ export function solveTwoBoneLegIK(
 }
 
 /**
- * Apply high-level BulbaRig IK Controls pose (and optional raw FK bone overrides)
+ * Apply high-level BulbaRig IK + Facial Controls pose (and optional raw FK overrides)
  * to all 147 Bulbasaur bones cleanly with ZERO limb stretching.
  */
 export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPose | null = null): void {
   resetRigToBindPose(rig);
 
-  // 1. Body COG (translates, rotates, squashes/stretches torso while IK feet stay planted)
+  // 1. Body COG + weighty belly jiggle
   const body = pose.body;
   if (body) {
     const bp = body.pos || [0, 0, 0];
@@ -401,9 +583,11 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     if (bs[0] !== 1 || bs[1] !== 1 || bs[2] !== 1) {
       setBoneScale(rig, "spine_1_BndJ", bs[0], bs[1], bs[2]);
     }
+    const bellyDrop = bp[1] < 0 ? bp[1] * 0.32 : bp[1] * 0.04;
+    addBonePos(rig, "belly_BndJ", 0, bellyDrop, 0);
   }
 
-  // 2. Chest / Upper Spine (smoothly distributed across spine_2 & spine_3)
+  // 2. Chest / Upper Spine
   const chest = pose.chest;
   if (chest) {
     if (chest.rot) {
@@ -425,18 +609,8 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     }
   }
 
-  // 4. Jaw (with natural subtle tongue follow)
-  const jaw = pose.jaw;
-  if (jaw) {
-    if (jaw.rot) {
-      addBoneRot(rig, "jaw_BndJ", jaw.rot[0], jaw.rot[1], jaw.rot[2]);
-      addBoneRot(rig, "thongue_1_BndJ", -jaw.rot[0] * 0.25, 0, 0);
-      addBoneRot(rig, "thongue_2_BndJ", jaw.rot[0] * 0.3, 0, 0);
-    }
-    if (jaw.scale && (jaw.scale[0] !== 1 || jaw.scale[1] !== 1 || jaw.scale[2] !== 1)) {
-      setBoneScale(rig, "jaw_BndJ", jaw.scale[0], jaw.scale[1], jaw.scale[2]);
-    }
-  }
+  // 4. Full 60-bone Facial Expression Engine (Jaw, 16 Lips, Tongue, Dewlap, Cheeks, 36 Eyelids, Eyes & Pupils)
+  applyFacialExpression(rig, pose.face, pose.jaw, pose.eyes);
 
   // 5. Ears
   if (pose.earL?.rot) addBoneRot(rig, "L_ear_BndJ", pose.earL.rot[0], pose.earL.rot[1], pose.earL.rot[2]);
@@ -444,7 +618,7 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
   if (pose.earR?.rot) addBoneRot(rig, "R_ear_BndJ", pose.earR.rot[0], pose.earR.rot[1], pose.earR.rot[2]);
   if (pose.earR?.scale) setBoneScale(rig, "R_ear_BndJ", pose.earR.scale[0], pose.earR.scale[1], pose.earR.scale[2]);
 
-  // 6. Back Bulb (smooth cascade across big_vine_1..3 + squash/stretch)
+  // 6. Back Bulb
   const bulb = pose.bulb;
   if (bulb) {
     const br = bulb.rot || [0, 0, 0];
@@ -455,8 +629,7 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     setBoneScale(rig, "big_vine_1_BndJ", bs[0], bs[1], bs[2]);
   }
 
-  // 7. Whip Vines:
-  //    Bones 1..3 clear the bulb outward cleanly; bones 4..18 distribute 3 smooth Gaussian zones.
+  // 7. Whip Vines (3-zone Gaussian cat-tail S-curves strictly outside bulb)
   for (let s = 0; s < VINE_SIDES.length; s++) {
     const [ids, prefix, side] = VINE_SIDES[s];
     const r0 = pose[ids[0]]?.rot || [0, 0, 0];
@@ -479,7 +652,7 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     }
   }
 
-  // 8. Optional raw FK bone deltas
+  // 8. Optional raw FK overrides
   if (rawOverrides) {
     for (const [boneId, d] of Object.entries(rawOverrides)) {
       if (!rig.bones[boneId] || !d) continue;
@@ -491,7 +664,7 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
     }
   }
 
-  // 9. Solve 2-Bone Analytical Leg IK for all 4 legs in character local space
+  // 9. Solve 2-Bone Analytical Leg IK for all 4 legs
   rig.group.updateMatrixWorld(true);
   const legIds: LegChainId[] = ["pawFL", "pawFR", "pawBL", "pawBR"];
   for (let i = 0; i < legIds.length; i++) {
@@ -512,18 +685,32 @@ export function applyRigPose(rig: BulbaIkRig, pose: RigPose, rawOverrides: RigPo
   }
 }
 
-/* ---------- Catmull-Rom Clip Evaluator & Pose Blender ---------- */
+/* ---------- Catmull-Rom Clip Evaluator & Pose Blender (with Facial Expr) ---------- */
+
+const EXPR_KEYS: ReadonlyArray<keyof FaceExpr> = [
+  "mouthOpen",
+  "smile",
+  "blinkL",
+  "blinkR",
+  "happyEye",
+  "brow",
+  "pupil",
+];
 
 export function zeroDelta(): NormalizedChannelDelta {
   return { rot: [0, 0, 0], pos: [0, 0, 0], scale: [1, 1, 1] };
 }
 
 export function normalizeDelta(delta?: RigChannelDelta | null): NormalizedChannelDelta {
-  return {
+  const out: NormalizedChannelDelta = {
     rot: delta?.rot ? [delta.rot[0] ?? 0, delta.rot[1] ?? 0, delta.rot[2] ?? 0] : [0, 0, 0],
     pos: delta?.pos ? [delta.pos[0] ?? 0, delta.pos[1] ?? 0, delta.pos[2] ?? 0] : [0, 0, 0],
     scale: delta?.scale ? [delta.scale[0] ?? 1, delta.scale[1] ?? 1, delta.scale[2] ?? 1] : [1, 1, 1],
   };
+  if (delta?.expr) {
+    out.expr = { ...defaultFaceExpr(), ...delta.expr };
+  }
+  return out;
 }
 
 function smoothstep01(t: number): number {
@@ -559,7 +746,35 @@ function lerp3(a: Vec3Tuple, b: Vec3Tuple, t: number): Vec3Tuple {
   ];
 }
 
-// Cache sorted keyframe indices per clip/channel so runtime evaluation is O(log N) with zero sorting
+function interpExpr(
+  e0: FaceExpr | undefined,
+  e1: FaceExpr | undefined,
+  e2: FaceExpr | undefined,
+  e3: FaceExpr | undefined,
+  t: number,
+  useCatmull: boolean,
+): FaceExpr | undefined {
+  if (!e1 && !e2) return undefined;
+  const def = defaultFaceExpr();
+  const a1: FaceExpr = e1 ? { ...def, ...e1 } : def;
+  const a2: FaceExpr = e2 ? { ...def, ...e2 } : def;
+  const res = defaultFaceExpr();
+  if (useCatmull && e0 && e3) {
+    const a0: FaceExpr = { ...def, ...e0 };
+    const a3: FaceExpr = { ...def, ...e3 };
+    for (let i = 0; i < EXPR_KEYS.length; i++) {
+      const k = EXPR_KEYS[i];
+      res[k] = catmullRom1(a0[k], a1[k], a2[k], a3[k], t);
+    }
+  } else {
+    for (let i = 0; i < EXPR_KEYS.length; i++) {
+      const k = EXPR_KEYS[i];
+      res[k] = a1[k] + (a2[k] - a1[k]) * t;
+    }
+  }
+  return res;
+}
+
 const channelFrameCache = new WeakMap<RigClip, Map<string, number[]>>();
 
 function getChannelKeyFrames(clip: RigClip, id: string): number[] {
@@ -646,19 +861,25 @@ export function evaluateChannelAtFrame(clip: RigClip, channelId: string, frameFl
     const i3 = loop ? (i2 + 1) % n : Math.min(n - 1, i2 + 1);
     const p0 = normalizeDelta(kf[frames[i0]][channelId]);
     const p3 = normalizeDelta(kf[frames[i3]][channelId]);
-    return {
+    const out: NormalizedChannelDelta = {
       rot: catmullRom3(p0.rot, a.rot, b.rot, p3.rot, t),
       pos: catmullRom3(p0.pos, a.pos, b.pos, p3.pos, t),
       scale: catmullRom3(p0.scale, a.scale, b.scale, p3.scale, t),
     };
+    const expr = interpExpr(p0.expr, a.expr, b.expr, p3.expr, t, true);
+    if (expr) out.expr = expr;
+    return out;
   }
 
   const u = interp === "smooth" ? smoothstep01(t) : t;
-  return {
+  const out: NormalizedChannelDelta = {
     rot: lerp3(a.rot, b.rot, u),
     pos: lerp3(a.pos, b.pos, u),
     scale: lerp3(a.scale, b.scale, u),
   };
+  const expr = interpExpr(undefined, a.expr, b.expr, undefined, u, false);
+  if (expr) out.expr = expr;
+  return out;
 }
 
 export function evaluateRigClipAtFrame(clip: RigClip, frameFloat: number): Record<string, NormalizedChannelDelta> {
@@ -670,7 +891,7 @@ export function evaluateRigClipAtFrame(clip: RigClip, frameFloat: number): Recor
   return rigPose;
 }
 
-/** Smoothly blend two evaluated IK rig poses (`alpha = 0` -> poseA, `alpha = 1` -> poseB). */
+/** Smoothly blend two evaluated IK + Facial poses (`alpha = 0` -> poseA, `alpha = 1` -> poseB). */
 export function blendRigPoses(
   poseA: Record<string, NormalizedChannelDelta>,
   poseB: Record<string, NormalizedChannelDelta>,
@@ -682,25 +903,38 @@ export function blendRigPoses(
     const id = RIG_CONTROLS[i].id;
     const a = poseA[id] ?? zeroDelta();
     const b = poseB[id] ?? zeroDelta();
-    out[id] = {
+    const blended: NormalizedChannelDelta = {
       pos: lerp3(a.pos, b.pos, t),
       rot: lerp3(a.rot, b.rot, t),
       scale: lerp3(a.scale, b.scale, t),
     };
+    if (a.expr || b.expr) {
+      blended.expr = lerpFaceExpr(a.expr ?? defaultFaceExpr(), b.expr ?? defaultFaceExpr(), t);
+    }
+    out[id] = blended;
   }
   return out;
 }
 
-/* ---------- Exact Saved BulbaRig PRESET_CLIPS ---------- */
+/* ---------- Exact Saved BulbaRig PRESET_CLIPS (with 60-Bone Facial Acting!) ---------- */
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Exact ground travel per full walk cycle in native Maya units (`2 * avgStride / stanceFrac`). */
+/** Exact ground travel per single 30-frame 4-beat leg cycle in native Maya units. */
 export const WALK_STRIDE_MAYA_PER_CYCLE = (2 * 0.107) / (1 - 0.32);
 
-function buildSmooth30FrameWalkClip(): RigClip {
-  const frameCount = 30;
+/**
+ * 90-frame (3.0s @ 30fps) 4-beat quadruped walk with living facial acting:
+ *  - Legs execute 3 seamless 30-frame lateral-sequence walk cycles (BL -> FL -> BR -> FR)
+ *  - F00..28: Curious gentle smile, slowly looking LEFT
+ *  - F29..58: Smoothly looks around to the RIGHT
+ *  - F59..89: Turns to look right AT YOU with a cute head tilt, soft blink, and warm happy :D smile!
+ */
+function buildSmooth90FrameCuteWalkClip(): RigClip {
+  const stepFrames = 30;
+  const cycles = 3;
+  const frameCount = stepFrames * cycles; // 90 frames @ 30fps = 3.0s
   const swingFrac = 0.32;
   const strideFront = 0.112;
   const strideBack = 0.102;
@@ -714,11 +948,19 @@ function buildSmooth30FrameWalkClip(): RigClip {
     pawFR: { phase: 0.75, stride: strideFront, lift: liftFront, side: -1 },
   };
 
+  const bell = (f: number, c: number, w: number) => {
+    let d = Math.abs(f - c);
+    d = Math.min(d, frameCount - d);
+    return Math.exp(-0.5 * (d / w) * (d / w));
+  };
+
   const keyframes: Record<number, RigPose> = {};
 
   for (let f = 0; f < frameCount; f++) {
-    const t = f / frameCount;
+    const t = (f % stepFrames) / stepFrames;
     const tau = Math.PI * 2 * t;
+    const tStory = f / frameCount;
+    const storyTau = Math.PI * 2 * tStory;
     const frameData: RigPose = {};
 
     for (const [pawId, cfg] of Object.entries(pawPhases) as Array<[LegChainId, typeof pawPhases.pawBL]>) {
@@ -758,16 +1000,56 @@ function buildSmooth30FrameWalkClip(): RigClip {
       rot: [r1(bodyRx), r1(bodyRy), r1(bodyRz)],
     };
 
+    const lookLeft = bell(f, 16, 11);
+    const lookRight = bell(f, 44, 11);
+    const lookAtYou = bell(f, 75, 11);
+
+    const headLookYaw = 17 * lookLeft - 17 * lookRight;
+    const headCuteTilt = 7.5 * lookAtYou + 3 * lookLeft - 3 * lookRight;
+    const headLookPitch = -6.5 * lookAtYou - 2 * lookLeft - 1.5 * lookRight;
+
     frameData.chest = {
-      rot: [r1(-1.4 * Math.sin(2 * tau)), r1(-3.0 * Math.cos(tau)), r1(-1.8 * Math.sin(tau))],
+      rot: [
+        r1(-1.4 * Math.sin(2 * tau)),
+        r1(-3.0 * Math.cos(tau) + headLookYaw * 0.25),
+        r1(-1.8 * Math.sin(tau)),
+      ],
     };
 
     frameData.head = {
       rot: [
-        r1(-2.5 + 3.2 * Math.sin(2 * tau - 0.55)),
-        r1(-1.8 * Math.cos(tau - 0.3)),
-        r1(-1.4 * Math.sin(tau)),
+        r1(-2.5 + 3.0 * Math.sin(2 * tau - 0.55) + headLookPitch),
+        r1(-1.5 * Math.cos(tau - 0.3) + headLookYaw),
+        r1(-1.2 * Math.sin(tau) + headCuteTilt),
       ],
+    };
+
+    const eyeYaw = 9.0 * lookLeft - 9.0 * lookRight;
+    const eyePitch = -3.5 * lookAtYou + 1.5 * Math.sin(storyTau);
+    frameData.eyes = { rot: [r1(eyePitch), r1(eyeYaw), 0] };
+
+    const cuteBlink = bell(f, 70, 2.2);
+    const casualBlink = bell(f, 30, 1.6);
+    const blinkAmt = Math.min(0.94, cuteBlink * 0.94 + casualBlink * 0.85);
+
+    const cuteSmilePeak = bell(f, 78, 7.5);
+    const mouthOpen = 0.08 + 0.07 * (lookLeft + lookRight) + 0.42 * cuteSmilePeak * (1 - 0.5 * cuteBlink);
+    const smile = 0.38 + 0.18 * (lookLeft + lookRight) + 0.56 * cuteSmilePeak;
+    const happyEye = 0.12 + 0.65 * cuteSmilePeak + 0.22 * cuteBlink;
+    const brow = -0.15 * (lookLeft + lookRight) - 0.28 * cuteSmilePeak;
+    const pupil = 1.04 + 0.20 * lookAtYou;
+
+    frameData.jaw = { rot: [r1(mouthOpen * 34), 0, 0] };
+    frameData.face = {
+      expr: {
+        mouthOpen: r3(mouthOpen),
+        smile: r3(Math.min(1, smile)),
+        blinkL: r3(blinkAmt),
+        blinkR: r3(blinkAmt),
+        happyEye: r3(Math.min(1, happyEye)),
+        brow: r3(brow),
+        pupil: r3(pupil),
+      },
     };
 
     frameData.bulb = {
@@ -783,24 +1065,24 @@ function buildSmooth30FrameWalkClip(): RigClip {
       ],
     };
 
-    const earBounce = r1(-4.0 * Math.sin(2 * tau - 0.8));
-    frameData.earL = { rot: [earBounce, 0, r1(2.5 * Math.sin(tau))] };
-    frameData.earR = { rot: [earBounce, 0, r1(2.5 * Math.sin(tau))] };
+    const earBounce = -4.0 * Math.sin(2 * tau - 0.8) - 6.0 * cuteSmilePeak;
+    frameData.earL = { rot: [r1(earBounce - 5 * lookLeft), 0, r1(2.5 * Math.sin(tau) + 6 * cuteSmilePeak)] };
+    frameData.earR = { rot: [r1(earBounce - 5 * lookRight), 0, r1(2.5 * Math.sin(tau) - 6 * cuteSmilePeak)] };
 
-    frameData.vineL1 = { rot: [0, r1(44 + 10 * Math.sin(tau)), r1(58 + 12 * Math.sin(tau - 0.15))] };
+    frameData.vineL1 = { rot: [0, r1(44 + 10 * Math.sin(tau)), r1(58 + 12 * Math.sin(tau - 0.15) + 8 * cuteSmilePeak)] };
     frameData.vineL2 = { rot: [0, r1(-26 + 18 * Math.sin(tau - 1.15)), r1(-116 + 20 * Math.sin(tau - 1.25))] };
-    frameData.vineL3 = { rot: [0, r1(28 + 24 * Math.sin(tau - 2.3)), r1(118 + 26 * Math.sin(tau - 2.35))] };
+    frameData.vineL3 = { rot: [0, r1(28 + 24 * Math.sin(tau - 2.3)), r1(118 + 26 * Math.sin(tau - 2.35) + 12 * cuteSmilePeak)] };
 
     const tauR = tau + Math.PI;
-    frameData.vineR1 = { rot: [0, r1(-44 - 10 * Math.sin(tauR)), r1(-58 - 12 * Math.sin(tauR - 0.15))] };
+    frameData.vineR1 = { rot: [0, r1(-44 - 10 * Math.sin(tauR)), r1(-58 - 12 * Math.sin(tauR - 0.15) - 8 * cuteSmilePeak)] };
     frameData.vineR2 = { rot: [0, r1(26 - 18 * Math.sin(tauR - 1.15)), r1(116 - 20 * Math.sin(tauR - 1.25))] };
-    frameData.vineR3 = { rot: [0, r1(-28 - 24 * Math.sin(tauR - 2.3)), r1(-118 - 26 * Math.sin(tauR - 2.35))] };
+    frameData.vineR3 = { rot: [0, r1(-28 - 24 * Math.sin(tauR - 2.3)), r1(-118 - 26 * Math.sin(tauR - 2.35) - 12 * cuteSmilePeak)] };
 
     keyframes[f] = frameData;
   }
 
   return {
-    name: "4-Leg Walk (30f Smooth)",
+    name: "4-Leg Walk + Cute Look-Around (90f)",
     fps: 30,
     frameCount,
     interpolation: "smooth",
@@ -813,12 +1095,10 @@ function buildSmooth30FrameWalkClip(): RigClip {
 
 function buildRapidLeapingRun20sClip(): RigClip {
   const fps = 12;
-  const leapFrames = 10;
-  const leapCount = 24;
-  const frameCount = leapFrames * leapCount;
-
-  const laneCycle = [0.0, 0.82, -0.82, 0.22, 0.92, -0.76];
-  const getLaneX = (idx: number) => laneCycle[((idx % laneCycle.length) + laneCycle.length) % laneCycle.length];
+  const cycleFrames = 20;
+  const cycleCount = 12;
+  const frameCount = cycleFrames * cycleCount;
+  const lateralAmp = 0.84;
 
   const PAW_REST: Record<LegChainId, [number, number]> = {
     pawFL: [0.3893, 0.3942],
@@ -827,49 +1107,45 @@ function buildRapidLeapingRun20sClip(): RigClip {
     pawBR: [-0.3885, -0.4313],
   };
 
-  const evalZigZagPaw = (
+  const groundedAirCurve = (s2: number) => {
+    const t = Math.max(0, (s2 - 0.16) / 0.84);
+    const s = t * t * (3 - 2 * t);
+    return Math.pow(s, 0.78);
+  };
+
+  const evalWeightedLeapPaw = (
     pawKey: LegChainId,
-    u: number,
-    phaseStart: number,
-    airFrac: number,
+    theta: number,
+    phaseLag: number,
     stride: number,
     lift: number,
     isFront: boolean,
-    x0: number,
-    x1: number,
-    yaw0Deg: number,
-    yaw1Deg: number,
+    bodyYawRad: number,
+    impactSquash: number,
   ) => {
     const [rx, rz] = PAW_REST[pawKey];
-    const p = ((u - phaseStart) % 1 + 1) % 1;
-    let dy = 0;
-    let localDz = 0;
-    let pitch = 0;
-    let laneMix = 0;
+    const side = rx >= 0 ? 1 : -1;
+    const th = theta - phaseLag;
+    const s = Math.sin(th);
+    const c = Math.cos(th);
+    const air = groundedAirCurve(s * s);
+    const flatC = Math.sign(c) * Math.pow(Math.abs(c), 0.74);
+    const pawCenterX = lateralAmp * flatC;
+    const splayX = side * 0.032 * impactSquash;
+    const localDz = isFront
+      ? stride * (2 * air - 1) - 0.035 * Math.sin(2 * th)
+      : -stride * (2 * air - 1) + 0.035 * Math.sin(2 * th);
+    const dy = lift * air;
+    const pitch = isFront
+      ? 24 * air - 12 * Math.sin(2 * th) * air
+      : 28 * air + 10 * Math.sin(2 * th) * air;
 
-    if (p < airFrac) {
-      const s = p / airFrac;
-      const smoothS = s * s * (3 - 2 * s);
-      laneMix = smoothS;
-      localDz = -stride + 2 * stride * smoothS;
-      dy = lift * Math.sin(Math.PI * s);
-      pitch = isFront
-        ? 22 * Math.sin(Math.PI * s) - 10 * Math.sin(Math.PI * 2 * s)
-        : 26 * Math.sin(Math.PI * s);
-    } else {
-      const s = (p - airFrac) / (1 - airFrac);
-      laneMix = u < phaseStart ? 0 : 1;
-      localDz = stride - 2 * stride * s;
-    }
-
-    const curX = x0 + (x1 - x0) * laneMix;
-    const curYawRad = ((yaw0Deg + (yaw1Deg - yaw0Deg) * laneMix) * Math.PI) / 180;
-    const cosY = Math.cos(curYawRad);
-    const sinY = Math.sin(curYawRad);
-
+    const cosY = Math.cos(bodyYawRad);
+    const sinY = Math.sin(bodyYawRad);
+    const locX = rx + splayX;
     const locZ = rz + localDz;
-    const worldX = curX + rx * cosY + locZ * sinY;
-    const worldZ = -rx * sinY + locZ * cosY;
+    const worldX = pawCenterX + locX * cosY + locZ * sinY;
+    const worldZ = -locX * sinY + locZ * cosY;
 
     return { dx: worldX - rx, dy, dz: worldZ - rz, pitch };
   };
@@ -877,109 +1153,93 @@ function buildRapidLeapingRun20sClip(): RigClip {
   const keyframes: Record<number, RigPose> = {};
 
   for (let f = 0; f < frameCount; f++) {
-    const leapIdx = Math.floor(f / leapFrames);
-    const u = (f % leapFrames) / leapFrames;
-    const tau = Math.PI * 2 * u;
+    const cycleIdx = Math.floor(f / cycleFrames);
+    const localF = f % cycleFrames;
+    const theta = (Math.PI * 2 * localF) / cycleFrames;
+    const s = Math.sin(theta);
+    const c = Math.cos(theta);
+    const s2 = Math.sin(2 * theta);
+    const air = groundedAirCurve(s * s);
+    const landWeight = Math.pow(Math.abs(c), 2.8);
 
-    const xPrev = getLaneX(leapIdx - 1);
-    const xStart = getLaneX(leapIdx);
-    const xEnd = getLaneX(leapIdx + 1);
-    const xNext = getLaneX(leapIdx + 2);
+    const bodyX = lateralAmp * Math.sign(c) * Math.pow(Math.abs(c), 0.74);
+    const bodyY = 0.44 * air - 0.155 * landWeight;
+    const bodyZ = 0.07 * air - 0.045 * landWeight;
+    const bodyPitch = -19 * s2 * (0.45 + 0.55 * air) + 8 * landWeight;
+    const bodyYaw = -26 * s;
+    const bodyRoll = 13 * s;
+    const squash = 0.065 * air - 0.105 * landWeight;
+    const bodyYawRad = (bodyYaw * Math.PI) / 180;
 
-    const dxLeap = xEnd - xStart;
-    const dxPrev = xStart - xPrev;
-    const dxNext = xNext - xEnd;
-    const jumpWidth = Math.abs(dxLeap);
-    const powerWave = 0.92 + Math.min(0.32, jumpWidth * 0.22);
+    const fl = evalWeightedLeapPaw("pawFL", theta, -0.10, 0.14, 0.35, true, bodyYawRad, landWeight);
+    const fr = evalWeightedLeapPaw("pawFR", theta, -0.06, 0.14, 0.35, true, bodyYawRad, landWeight);
+    const bl = evalWeightedLeapPaw("pawBL", theta, 0.10, 0.13, 0.32, false, bodyYawRad, landWeight);
+    const br = evalWeightedLeapPaw("pawBR", theta, 0.14, 0.13, 0.32, false, bodyYawRad, landWeight);
 
-    const yawFor = (dx: number) => Math.max(-28, Math.min(28, dx * 16));
-    const yawFrom = yawFor(dxPrev);
-    const yawFlight = yawFor(dxLeap);
-    const yawNext = yawFor(dxNext);
+    const headLead = -12 * Math.sin(theta + 0.42);
+    const chestPitch = -bodyPitch * 0.3 + 5 * landWeight;
+    const headPitch = -bodyPitch * 0.55 - 2 + 9 * landWeight;
+    const earSweep = -10 - 20 * air + 14 * landWeight;
+    const bulbPitch = 12 * Math.sin(2 * theta - 0.75) + 8 * landWeight;
+    const bulbLagRoll = -12 * Math.sin(theta - 0.42);
+    const bulbStretch = 1 + squash * 1.85;
+    const bulbWide = 1 - squash * 1.45;
 
-    const airEnd = 0.58;
-    let bodyX = xStart;
-    let bodyY = 0;
-    let bodyZ = 0;
-    let bodyPitch = 0;
-    let bodyYaw = yawFlight;
-    let bodyRoll = 0;
-    let squash = 0;
-    let lateralVel = 0;
+    const isWinkCycle = cycleIdx === 2 || cycleIdx === 8;
+    const isJoyCycle = cycleIdx === 3 || cycleIdx === 9;
+    const isWhoaCycle = cycleIdx === 4 || cycleIdx === 10;
+    const isFierceCycle = cycleIdx === 5 || cycleIdx === 11;
 
-    if (u < airEnd) {
-      const s = u / airEnd;
-      const smoothS = s * s * (3 - 2 * s);
-      bodyX = xStart + dxLeap * smoothS;
-      const peakH = 0.36 * powerWave;
-      bodyY = 4 * peakH * s * (1 - s);
-      bodyPitch = -17 * Math.cos(Math.PI * s);
-      bodyZ = 0.06 * Math.sin(Math.PI * s);
-      bodyYaw = yawFrom * (1 - smoothS) + yawFlight * smoothS;
-      bodyRoll = Math.max(-16, Math.min(16, -dxLeap * 9.5 * Math.sin(Math.PI * s)));
-      squash = 0.045 * Math.sin(Math.PI * s);
-      lateralVel = dxLeap * Math.sin(Math.PI * s);
-    } else {
-      const s = (u - airEnd) / (1 - airEnd);
-      const settle = Math.sin(Math.PI * s);
-      bodyX = xEnd + dxLeap * 0.03 * Math.sin(Math.PI * s) * (1 - s);
-      bodyY = -0.12 * settle;
-      bodyPitch = 14 * Math.cos(Math.PI * s) * settle + 6 * settle;
-      bodyZ = -0.03 * settle;
-      const smoothS = s * s * (3 - 2 * s);
-      bodyYaw = yawFlight * (1 - smoothS) + yawNext * smoothS;
-      bodyRoll = Math.max(-12, Math.min(12, -dxNext * 5.5 * Math.pow(s, 1.6)));
-      squash = -0.055 * settle;
-      lateralVel = dxLeap * 0.25 * (1 - s);
-    }
+    const mouthOpen = 0.12 * landWeight + (isFierceCycle ? 0.84 : isJoyCycle ? 0.86 : isWhoaCycle ? 0.78 : 0.66) * air;
+    const smile = -0.28 * landWeight + (isFierceCycle ? -0.58 : isWhoaCycle ? -0.10 : isJoyCycle ? 1.0 : 0.92) * air;
+    const blinkL = 0.84 * landWeight + (isWinkCycle ? 0.90 * air : isJoyCycle ? 0.52 * air : 0.06 * air);
+    const blinkR = 0.84 * landWeight + (isJoyCycle ? 0.52 * air : isFierceCycle ? 0.16 * air : 0.06 * air);
+    const happyEye = 0.74 * landWeight + (isFierceCycle ? 0.14 : isWhoaCycle ? 0.0 : isJoyCycle ? 0.95 : 0.68) * air;
+    const brow = 0.60 * landWeight + (isFierceCycle ? 0.92 : isWhoaCycle ? -0.88 : -0.26) * air;
+    const pupil = 0.84 * landWeight + (isFierceCycle ? 0.78 : isWhoaCycle ? 0.72 : 1.24) * air;
 
-    const liftFront = 0.31 * powerWave;
-    const liftBack = 0.28 * powerWave;
-    const fl = evalZigZagPaw("pawFL", u, 0.0, 0.58, 0.16, liftFront, true, xStart, xEnd, yawFrom, yawFlight);
-    const fr = evalZigZagPaw("pawFR", u, 0.04, 0.58, 0.16, liftFront, true, xStart, xEnd, yawFrom, yawFlight);
-    const bl = evalZigZagPaw("pawBL", u, 0.10, 0.55, 0.15, liftBack, false, xStart, xEnd, yawFrom, yawFlight);
-    const br = evalZigZagPaw("pawBR", u, 0.14, 0.55, 0.15, liftBack, false, xStart, xEnd, yawFrom, yawFlight);
+    const eyeYaw = -8.5 * Math.sin(theta + 0.35);
+    const eyePitch = -4.5 * Math.sin(2 * theta) + 4 * landWeight;
 
-    const headLeadYaw = u < airEnd
-      ? (yawFlight - bodyYaw) * 0.9 + Math.max(-14, Math.min(14, dxLeap * 6))
-      : (yawNext - bodyYaw) * 1.1;
-    const chestPitch = -bodyPitch * 0.36;
-    const headPitch = -bodyPitch * 0.62 - 4;
-    const earSweep = -12 - 14 * Math.max(0, Math.sin(tau));
-    const jawOpen = 6 + 14 * Math.max(0, Math.sin(tau - 0.25));
+    const vineTrail = 16 * Math.sin(theta - 0.35);
+    const vineL1Y = 50 + 8 * Math.sin(2 * theta - 0.3) + vineTrail * 0.55;
+    const vineL1Z = 58 + 16 * Math.sin(2 * theta - 0.7) - 6 * Math.sin(theta - 0.3) - 10 * landWeight;
+    const vineL2Y = -24 + 14 * Math.sin(2 * theta - 1.1) + vineTrail * 0.95;
+    const vineL2Z = -114 + 22 * Math.sin(2 * theta - 1.5);
+    const vineL3Y = 26 + 18 * Math.sin(2 * theta - 2.0) + vineTrail * 1.25;
+    const vineL3Z = 116 + 24 * Math.sin(2 * theta - 2.3);
 
-    const bulbPitch = 8 * Math.sin(tau - 1.1);
-    const bulbLagRoll = Math.max(-14, Math.min(14, lateralVel * 7.5));
-    const bulbStretch = 1 + squash * 1.45;
-    const bulbWide = 1 - squash * 1.15;
-
-    const vineTrail = Math.max(-18, Math.min(18, -lateralVel * 11));
-    const vineL1Y = 50 + 8 * Math.sin(tau - 0.35) + vineTrail * 0.55;
-    const vineL1Z = 58 + 14 * Math.sin(tau - 0.85) + Math.max(-10, Math.min(10, lateralVel * 6));
-    const vineL2Y = -24 + 14 * Math.sin(tau - 1.35) + vineTrail * 0.95;
-    const vineL2Z = -114 + 20 * Math.sin(tau - 1.75);
-    const vineL3Y = 26 + 18 * Math.sin(tau - 2.35) + vineTrail * 1.25;
-    const vineL3Z = 116 + 22 * Math.sin(tau - 2.65);
-
-    const vineR1Y = -50 - 8 * Math.sin(tau + 0.35) + vineTrail * 0.55;
-    const vineR1Z = -58 - 14 * Math.sin(tau - 0.55) + Math.max(-10, Math.min(10, lateralVel * 6));
-    const vineR2Y = 24 - 14 * Math.sin(tau - 0.95) + vineTrail * 0.95;
-    const vineR2Z = 114 - 20 * Math.sin(tau - 1.45);
-    const vineR3Y = -26 - 18 * Math.sin(tau - 1.95) + vineTrail * 1.25;
-    const vineR3Z = -116 - 22 * Math.sin(tau - 2.35);
+    const vineR1Y = -50 - 8 * Math.sin(2 * theta + 0.2) + vineTrail * 0.55;
+    const vineR1Z = -58 - 16 * Math.sin(2 * theta - 0.4) - 6 * Math.sin(theta - 0.3) + 10 * landWeight;
+    const vineR2Y = 24 - 14 * Math.sin(2 * theta - 0.8) + vineTrail * 0.95;
+    const vineR2Z = 114 - 22 * Math.sin(2 * theta - 1.2);
+    const vineR3Y = -26 - 18 * Math.sin(2 * theta - 1.7) + vineTrail * 1.25;
+    const vineR3Z = -116 - 24 * Math.sin(2 * theta - 2.0);
 
     keyframes[f] = {
       body: {
         pos: [r3(bodyX), r3(bodyY), r3(bodyZ)],
         rot: [r1(bodyPitch), r1(bodyYaw), r1(bodyRoll)],
-        scale: [r3(1 - squash * 0.7), r3(1 + squash), r3(1 - squash * 0.5)],
+        scale: [r3(1 - squash * 0.85), r3(1 + squash), r3(1 - squash * 0.65)],
       },
-      chest: { rot: [r1(chestPitch), r1(headLeadYaw * 0.35), r1(-bodyRoll * 0.25)] },
-      head: { rot: [r1(headPitch), r1(headLeadYaw * 0.65), r1(-bodyRoll * 0.55)] },
-      jaw: { rot: [r1(jawOpen), 0, 0] },
-      earL: { rot: [r1(earSweep), 0, r1(-6 - earSweep * 0.2 + bulbLagRoll * 0.3)] },
-      earR: { rot: [r1(earSweep), 0, r1(6 + earSweep * 0.2 + bulbLagRoll * 0.3)] },
-      bulb: { rot: [r1(bulbPitch), r1(-headLeadYaw * 0.3), r1(bulbLagRoll)], scale: [r3(bulbWide), r3(bulbStretch), r3(bulbWide)] },
+      chest: { rot: [r1(chestPitch), r1(headLead * 0.35), r1(-bodyRoll * 0.25)] },
+      head: { rot: [r1(headPitch), r1(headLead * 0.75), r1(-bodyRoll * 0.5)] },
+      jaw: { rot: [r1(mouthOpen * 38), 0, 0] },
+      face: {
+        expr: {
+          mouthOpen: r3(mouthOpen),
+          smile: r3(smile),
+          blinkL: r3(blinkL),
+          blinkR: r3(blinkR),
+          happyEye: r3(happyEye),
+          brow: r3(brow),
+          pupil: r3(pupil),
+        },
+      },
+      eyes: { rot: [r1(eyePitch), r1(eyeYaw), 0] },
+      earL: { rot: [r1(earSweep), 0, r1(-6 - earSweep * 0.22 + bulbLagRoll * 0.3)] },
+      earR: { rot: [r1(earSweep), 0, r1(6 + earSweep * 0.22 + bulbLagRoll * 0.3)] },
+      bulb: { rot: [r1(bulbPitch), r1(-headLead * 0.3), r1(bulbLagRoll)], scale: [r3(bulbWide), r3(bulbStretch), r3(bulbWide)] },
       pawFL: { pos: [r3(fl.dx), r3(fl.dy), r3(fl.dz)], rot: [r1(fl.pitch), 0, 0] },
       pawFR: { pos: [r3(fr.dx), r3(fr.dy), r3(fr.dz)], rot: [r1(fr.pitch), 0, 0] },
       pawBL: { pos: [r3(bl.dx), r3(bl.dy), r3(bl.dz)], rot: [r1(bl.pitch), 0, 0] },
@@ -994,13 +1254,13 @@ function buildRapidLeapingRun20sClip(): RigClip {
   }
 
   return {
-    name: "Zig-Zag Leaping Run (20s / 240f)",
+    name: "Left-Right Expressive Leap (20s / 240f)",
     fps,
     frameCount,
     interpolation: "smooth",
     loop: true,
     showVines: true,
-    trackSpeed: 3.2,
+    trackSpeed: 3.0,
     keyframes,
   };
 }
@@ -1009,12 +1269,12 @@ export const PRESET_CLIPS: Record<
   "walk" | "idle" | "rapidLeap" | "jump" | "vineWhip" | "roar" | "rest",
   RigClip
 > = {
-  walk: buildSmooth30FrameWalkClip(),
+  walk: buildSmooth90FrameCuteWalkClip(),
   rapidLeap: buildRapidLeapingRun20sClip(),
   idle: {
-    name: "Idle Breathe (30f)",
+    name: "Idle Breathe + Blink & Smile (60f)",
     fps: 24,
-    frameCount: 30,
+    frameCount: 60,
     interpolation: "smooth",
     loop: true,
     showVines: true,
@@ -1022,8 +1282,10 @@ export const PRESET_CLIPS: Record<
       0: {
         body: { pos: [0, -0.015, 0], rot: [0, 0, 0] },
         chest: { rot: [0, 0, 0] },
-        head: { rot: [2, 0, 0] },
-        jaw: { rot: [2, 0, 0] },
+        head: { rot: [1, 0, 0] },
+        jaw: { rot: [4, 0, 0] },
+        eyes: { rot: [0, 0, 0] },
+        face: { expr: { mouthOpen: 0.12, smile: 0.45, blinkL: 0, blinkR: 0, happyEye: 0.18, brow: -0.1, pupil: 1.05 } },
         bulb: { rot: [0, 0, 0], scale: [1, 1, 1] },
         earL: { rot: [0, 0, 0] },
         earR: { rot: [0, 0, 0] },
@@ -1034,12 +1296,14 @@ export const PRESET_CLIPS: Record<
         vineR2: { rot: [0, 24, 112] },
         vineR3: { rot: [0, -26, -114] },
       },
-      10: {
+      15: {
         body: { pos: [0, 0.012, 0], rot: [-2.5, 1.5, 0] },
-        chest: { rot: [-2, 1.5, 0] },
-        head: { rot: [-3, 4, 1.5] },
+        chest: { rot: [-2, 2.5, 0] },
+        head: { rot: [-3, 12, 3] },
+        eyes: { rot: [-1, 8, 0] },
+        face: { expr: { mouthOpen: 0.22, smile: 0.58, blinkL: 0.04, blinkR: 0.04, happyEye: 0.24, brow: -0.18, pupil: 1.08 } },
         bulb: { rot: [-4, 0, 2], scale: [1.03, 1.04, 1.03] },
-        earL: { rot: [-8, 0, 6] },
+        earL: { rot: [-10, 0, 6] },
         vineL1: { rot: [0, 52, 66] },
         vineL2: { rot: [0, -38, -128] },
         vineL3: { rot: [0, 44, 132] },
@@ -1047,14 +1311,23 @@ export const PRESET_CLIPS: Record<
         vineR2: { rot: [0, 14, 98] },
         vineR3: { rot: [0, -14, -98] },
       },
-      20: {
-        body: { pos: [0, -0.032, 0], rot: [2, -1, 0] },
-        chest: { rot: [2, -1, 0] },
-        head: { rot: [4, -4, -1.5] },
-        jaw: { rot: [7, 0, 0] },
+      26: {
+        head: { rot: [1, 2, 2] },
+        eyes: { rot: [0, 1, 0] },
+        face: { expr: { mouthOpen: 0.14, smile: 0.55, blinkL: 0.05, blinkR: 0.05, happyEye: 0.25, brow: -0.1, pupil: 1.08 } },
+      },
+      29: {
+        face: { expr: { mouthOpen: 0.10, smile: 0.65, blinkL: 0.92, blinkR: 0.92, happyEye: 0.65, brow: -0.15, pupil: 1.12 } },
+      },
+      33: {
+        body: { pos: [0, -0.030, 0], rot: [2, -1, 0] },
+        chest: { rot: [2, -2, 0] },
+        head: { rot: [2, -11, -3] },
+        eyes: { rot: [1, -8, 0] },
+        face: { expr: { mouthOpen: 0.20, smile: 0.55, blinkL: 0.05, blinkR: 0.05, happyEye: 0.22, brow: -0.15, pupil: 1.08 } },
         bulb: { rot: [3.5, 0, -2], scale: [1.02, 0.96, 1.02] },
         earL: { rot: [0, 0, 0] },
-        earR: { rot: [-9, 0, -7] },
+        earR: { rot: [-10, 0, -7] },
         vineL1: { rot: [0, 34, 46] },
         vineL2: { rot: [0, -14, -98] },
         vineL3: { rot: [0, 14, 98] },
@@ -1062,13 +1335,19 @@ export const PRESET_CLIPS: Record<
         vineR2: { rot: [0, 38, 128] },
         vineR3: { rot: [0, -44, -132] },
       },
-      25: {
-        earR: { rot: [0, 0, 0] },
+      48: {
+        body: { pos: [0, 0.008, 0], rot: [-1.5, 0, 0] },
+        head: { rot: [-5, 0, 6] },
+        eyes: { rot: [-3, 0, 0] },
+        jaw: { rot: [20, 0, 0] },
+        face: { expr: { mouthOpen: 0.56, smile: 0.95, blinkL: 0.10, blinkR: 0.10, happyEye: 0.72, brow: -0.28, pupil: 1.22 } },
+        earL: { rot: [-8, 0, 8] },
+        earR: { rot: [-8, 0, -8] },
       },
     },
   },
   jump: {
-    name: "Hop / Jump (30f)",
+    name: "Hop / Jump + Joy & Impact (30f)",
     fps: 30,
     frameCount: 30,
     interpolation: "smooth",
@@ -1081,52 +1360,60 @@ export const PRESET_CLIPS: Record<
         pawFR: { pos: [0, 0, 0], rot: [0, 0, 0] },
         pawBL: { pos: [0, 0, 0], rot: [0, 0, 0] },
         pawBR: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        head: { rot: [0, 0, 0] },
-        jaw: { rot: [0, 0, 0] },
+        head: { rot: [-3, 0, 0] },
+        jaw: { rot: [4, 0, 0] },
+        eyes: { rot: [-4, 0, 0] },
+        face: { expr: { mouthOpen: 0.15, smile: 0.55, blinkL: 0, blinkR: 0, happyEye: 0.2, brow: -0.2, pupil: 1.08 } },
         bulb: { rot: [0, 0, 0], scale: [1, 1, 1] },
       },
       7: {
-        body: { pos: [0, -0.145, -0.04], rot: [8, 0, 0] },
+        body: { pos: [0, -0.145, -0.04], rot: [8, 0, 0], scale: [1.08, 0.88, 1.07] },
         chest: { rot: [6, 0, 0] },
-        head: { rot: [-16, 0, 0] },
+        head: { rot: [-14, 0, 0] },
+        eyes: { rot: [-6, 0, 0] },
+        face: { expr: { mouthOpen: 0.10, smile: -0.35, blinkL: 0.75, blinkR: 0.75, happyEye: 0.65, brow: 0.7, pupil: 0.84 } },
         earL: { rot: [-16, 0, -10] },
         earR: { rot: [-16, 0, 10] },
-        bulb: { rot: [8, 0, 0], scale: [1.1, 0.86, 1.1] },
-        pawFL: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawFR: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawBL: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawBR: { pos: [0, 0, 0], rot: [0, 0, 0] },
+        bulb: { rot: [8, 0, 0], scale: [1.14, 0.82, 1.14] },
+        pawFL: { pos: [0.02, 0, 0], rot: [0, 0, 0] },
+        pawFR: { pos: [-0.02, 0, 0], rot: [0, 0, 0] },
+        pawBL: { pos: [0.02, 0, 0], rot: [0, 0, 0] },
+        pawBR: { pos: [-0.02, 0, 0], rot: [0, 0, 0] },
       },
       15: {
-        body: { pos: [0, 0.42, 0.05], rot: [-12, 0, 0] },
+        body: { pos: [0, 0.44, 0.05], rot: [-12, 0, 0], scale: [0.94, 1.07, 0.96] },
         chest: { rot: [-6, 0, 0] },
-        head: { rot: [8, 0, 0] },
-        jaw: { rot: [22, 0, 0] },
+        head: { rot: [6, 0, 0] },
+        jaw: { rot: [32, 0, 0] },
+        eyes: { rot: [3, 0, 0] },
+        face: { expr: { mouthOpen: 0.82, smile: 1.0, blinkL: 0.42, blinkR: 0.42, happyEye: 0.92, brow: -0.35, pupil: 1.24 } },
         earL: { rot: [-24, 0, -12] },
         earR: { rot: [-24, 0, 12] },
-        bulb: { rot: [-10, 0, 0], scale: [0.92, 1.12, 0.92] },
-        pawFL: { pos: [0, 0.34, 0.12], rot: [24, 0, 0] },
-        pawFR: { pos: [0, 0.34, 0.12], rot: [24, 0, 0] },
-        pawBL: { pos: [0, 0.30, -0.14], rot: [32, 0, 0] },
-        pawBR: { pos: [0, 0.30, -0.14], rot: [32, 0, 0] },
+        bulb: { rot: [-10, 0, 0], scale: [0.9, 1.14, 0.9] },
+        pawFL: { pos: [0, 0.36, 0.12], rot: [24, 0, 0] },
+        pawFR: { pos: [0, 0.36, 0.12], rot: [24, 0, 0] },
+        pawBL: { pos: [0, 0.32, -0.14], rot: [32, 0, 0] },
+        pawBR: { pos: [0, 0.32, -0.14], rot: [32, 0, 0] },
       },
       23: {
-        body: { pos: [0, -0.15, 0.03], rot: [10, 0, 0] },
+        body: { pos: [0, -0.155, 0.03], rot: [10, 0, 0], scale: [1.11, 0.84, 1.09] },
         chest: { rot: [8, 0, 0] },
-        head: { rot: [-12, 0, 0] },
-        jaw: { rot: [0, 0, 0] },
-        earL: { rot: [10, 0, 8] },
-        earR: { rot: [10, 0, -8] },
-        bulb: { rot: [12, 0, 0], scale: [1.12, 0.85, 1.12] },
-        pawFL: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawFR: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawBL: { pos: [0, 0, 0], rot: [0, 0, 0] },
-        pawBR: { pos: [0, 0, 0], rot: [0, 0, 0] },
+        head: { rot: [-10, 0, 0] },
+        jaw: { rot: [4, 0, 0] },
+        eyes: { rot: [4, 0, 0] },
+        face: { expr: { mouthOpen: 0.14, smile: -0.40, blinkL: 0.88, blinkR: 0.88, happyEye: 0.80, brow: 0.65, pupil: 0.82 } },
+        earL: { rot: [12, 0, 8] },
+        earR: { rot: [12, 0, -8] },
+        bulb: { rot: [12, 0, 0], scale: [1.16, 0.80, 1.16] },
+        pawFL: { pos: [0.03, 0, 0], rot: [0, 0, 0] },
+        pawFR: { pos: [-0.03, 0, 0], rot: [0, 0, 0] },
+        pawBL: { pos: [0.03, 0, 0], rot: [0, 0, 0] },
+        pawBR: { pos: [-0.03, 0, 0], rot: [0, 0, 0] },
       },
     },
   },
   vineWhip: {
-    name: "Vine Whip (30f)",
+    name: "Vine Whip + Fierce & Wink (30f)",
     fps: 30,
     frameCount: 30,
     interpolation: "smooth",
@@ -1137,48 +1424,57 @@ export const PRESET_CLIPS: Record<
         body: { pos: [0, -0.02, 0], rot: [0, 0, 0] },
         head: { rot: [-4, 0, 0] },
         jaw: { rot: [6, 0, 0] },
-        vineL1: { rot: [0, 62, 66] },
-        vineL2: { rot: [0, -72, -104] },
-        vineL3: { rot: [0, 68, 96] },
-        vineR1: { rot: [0, -62, -66] },
-        vineR2: { rot: [0, 72, 104] },
-        vineR3: { rot: [0, -68, -96] },
+        eyes: { rot: [0, 0, 0] },
+        face: { expr: { mouthOpen: 0.18, smile: -0.15, blinkL: 0.08, blinkR: 0.08, happyEye: 0.1, brow: 0.45, pupil: 0.92 } },
+        vineL1: { rot: [0, 48, 60] },
+        vineL2: { rot: [0, -32, -110] },
+        vineL3: { rot: [0, 34, 110] },
+        vineR1: { rot: [0, -48, -60] },
+        vineR2: { rot: [0, 32, 110] },
+        vineR3: { rot: [0, -34, -110] },
       },
       8: {
         body: { pos: [0, -0.09, -0.05], rot: [-6, 10, 0] },
         chest: { rot: [-8, 10, 0] },
         head: { rot: [4, -10, 0] },
         jaw: { rot: [28, 0, 0] },
+        eyes: { rot: [0, -6, 0] },
+        face: { expr: { mouthOpen: 0.65, smile: -0.65, blinkL: 0.18, blinkR: 0.18, happyEye: 0.15, brow: 0.92, pupil: 0.78 } },
         bulb: { rot: [-12, 0, 0], scale: [1.06, 0.92, 1.06] },
-        vineL1: { rot: [0, 95, 92] },
-        vineL2: { rot: [0, -45, -135] },
-        vineL3: { rot: [0, -85, -80] },
-        vineR1: { rot: [0, -95, -92] },
-        vineR2: { rot: [0, 45, 135] },
-        vineR3: { rot: [0, 85, 80] },
+        vineL1: { rot: [0, 72, 76] },
+        vineL2: { rot: [0, -24, -124] },
+        vineL3: { rot: [0, -42, 85] },
+        vineR1: { rot: [0, -72, -76] },
+        vineR2: { rot: [0, 24, 124] },
+        vineR3: { rot: [0, 42, -85] },
       },
       16: {
         body: { pos: [0, -0.04, 0.07], rot: [8, -8, 0] },
         chest: { rot: [10, -8, 0] },
         head: { rot: [-8, 8, 0] },
         jaw: { rot: [36, 0, 0] },
+        eyes: { rot: [0, 5, 0] },
+        face: { expr: { mouthOpen: 0.88, smile: -0.75, blinkL: 0.15, blinkR: 0.15, happyEye: 0.18, brow: 1.0, pupil: 0.74 } },
         bulb: { rot: [12, 0, 0], scale: [0.95, 1.08, 0.95] },
-        vineL1: { rot: [0, -65, 42] },
-        vineL2: { rot: [0, -52, -78] },
-        vineL3: { rot: [0, 84, 65] },
-        vineR1: { rot: [0, 65, -42] },
-        vineR2: { rot: [0, 52, 78] },
-        vineR3: { rot: [0, -84, -65] },
+        vineL1: { rot: [0, -52, 42] },
+        vineL2: { rot: [0, -45, -76] },
+        vineL3: { rot: [0, 68, 65] },
+        vineR1: { rot: [0, 52, -42] },
+        vineR2: { rot: [0, 45, 76] },
+        vineR3: { rot: [0, -68, -65] },
       },
       23: {
         body: { pos: [0, 0, 0.01], rot: [2, 0, 0] },
-        jaw: { rot: [10, 0, 0] },
-        vineL1: { rot: [0, 28, 60] },
-        vineL2: { rot: [0, -90, -110] },
-        vineL3: { rot: [0, 95, 110] },
-        vineR1: { rot: [0, -28, -60] },
-        vineR2: { rot: [0, 90, 110] },
-        vineR3: { rot: [0, -95, -110] },
+        head: { rot: [-3, 0, 5] },
+        jaw: { rot: [14, 0, 0] },
+        eyes: { rot: [0, 0, 0] },
+        face: { expr: { mouthOpen: 0.38, smile: 0.88, blinkL: 0.90, blinkR: 0.06, happyEye: 0.62, brow: -0.18, pupil: 1.15 } },
+        vineL1: { rot: [0, 28, 56] },
+        vineL2: { rot: [0, -56, -108] },
+        vineL3: { rot: [0, 62, 108] },
+        vineR1: { rot: [0, -28, -56] },
+        vineR2: { rot: [0, 56, 108] },
+        vineR3: { rot: [0, -62, -108] },
       },
     },
   },
@@ -1194,30 +1490,38 @@ export const PRESET_CLIPS: Record<
         body: { pos: [0, -0.01, 0], rot: [0, 0, 0] },
         head: { rot: [0, 0, 0] },
         jaw: { rot: [0, 0, 0] },
+        eyes: { rot: [0, 0, 0] },
+        face: { expr: { mouthOpen: 0.05, smile: -0.1, blinkL: 0, blinkR: 0, happyEye: 0.05, brow: 0.35, pupil: 0.92 } },
       },
       7: {
-        body: { pos: [0, -0.09, -0.02], rot: [7, 0, 0] },
+        body: { pos: [0, -0.10, -0.02], rot: [7, 0, 0], scale: [1.06, 0.91, 1.05] },
         chest: { rot: [8, 0, 0] },
         head: { rot: [12, 0, 0] },
+        eyes: { rot: [3, 0, 0] },
+        face: { expr: { mouthOpen: 0.08, smile: -0.45, blinkL: 0.78, blinkR: 0.78, happyEye: 0.62, brow: 0.88, pupil: 0.78 } },
         earL: { rot: [-14, 0, -12] },
         earR: { rot: [-14, 0, 12] },
-        bulb: { scale: [1.07, 0.91, 1.07] },
+        bulb: { scale: [1.09, 0.88, 1.09] },
       },
       15: {
-        body: { pos: [0, 0.03, -0.02], rot: [-10, 0, 0] },
+        body: { pos: [0, 0.04, -0.02], rot: [-10, 0, 0], scale: [0.96, 1.06, 0.98] },
         chest: { rot: [-12, 0, 0] },
-        head: { rot: [-26, 0, 0] },
+        head: { rot: [-24, 0, 0] },
         jaw: { rot: [42, 0, 0] },
+        eyes: { rot: [-4, 0, 0] },
+        face: { expr: { mouthOpen: 1.0, smile: -0.72, blinkL: 0.12, blinkR: 0.12, happyEye: 0.15, brow: 1.0, pupil: 0.72 } },
         earL: { rot: [-26, 0, -18] },
         earR: { rot: [-26, 0, 18] },
-        bulb: { rot: [-10, 0, 0], scale: [1.12, 1.1, 1.12] },
+        bulb: { rot: [-10, 0, 0], scale: [1.14, 1.12, 1.14] },
         pawFL: { pos: [0, 0.09, 0.05], rot: [14, 0, 0] },
         pawFR: { pos: [0, 0.09, 0.05], rot: [14, 0, 0] },
       },
-      21: {
+      22: {
         body: { pos: [0, -0.05, 0], rot: [-4, 0, 0] },
-        head: { rot: [-18, -6, 4] },
-        jaw: { rot: [34, 0, 0] },
+        head: { rot: [-12, -5, 4] },
+        jaw: { rot: [22, 0, 0] },
+        eyes: { rot: [0, 3, 0] },
+        face: { expr: { mouthOpen: 0.45, smile: 0.72, blinkL: 0.55, blinkR: 0.55, happyEye: 0.55, brow: 0.15, pupil: 1.08 } },
         pawFL: { pos: [0, 0, 0], rot: [0, 0, 0] },
         pawFR: { pos: [0, 0, 0], rot: [0, 0, 0] },
       },
@@ -1230,6 +1534,10 @@ export const PRESET_CLIPS: Record<
     interpolation: "smooth",
     loop: true,
     showVines: false,
-    keyframes: { 0: {} },
+    keyframes: {
+      0: {
+        face: { expr: { mouthOpen: 0, smile: 0.1, blinkL: 0, blinkR: 0, happyEye: 0, brow: 0, pupil: 1 } },
+      },
+    },
   },
 };
