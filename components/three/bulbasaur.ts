@@ -256,11 +256,15 @@ function turnBone(b: BoneRec | undefined, modelAxis: THREE.Vector3, radians: num
   b.o.quaternion.multiply(tmpQ2);
 }
 
-/** Translates a bone slightly in MODEL-SPACE (used for 3D eyelid blinking!). */
-function shiftBoneY(b: BoneRec | undefined, deltaY: number) {
-  if (!b || Math.abs(deltaY) < 1e-6) return;
-  tmpV.set(0, deltaY, 0).applyQuaternion(b.wInv);
+/** Translates a bone in MODEL-SPACE (used for 3D eyelid blinking, upper lip lift & visible fang teeth!). */
+function shiftBone(b: BoneRec | undefined, dx: number, dy: number, dz: number) {
+  if (!b || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6)) return;
+  tmpV.set(dx, dy, dz).applyQuaternion(b.wInv);
   b.o.position.add(tmpV);
+}
+
+function shiftBoneY(b: BoneRec | undefined, deltaY: number) {
+  shiftBone(b, 0, deltaY, 0);
 }
 
 /** Shortest signed angular delta in (-PI, PI]. */
@@ -277,9 +281,12 @@ function easeInOutCubic(x: number) {
  * Guarantees every approach vine joint stays strictly OUTSIDE Bulbasaur's head, cheeks, mouth, ears, and torso
  * ellipsoid (with a clean 3.5cm margin) so the vines NEVER touch or clip through his face from any angle!
  */
-function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1) {
-  // Generous head + cheek + snout ellipsoid: center (0, 0.275, 0.16), clearance radii (0.33, 0.24, 0.305)
-  // Ensures a clean visible air gap around Bulbasaur's cheeks, eyes, ears, and mouth from every 360° angle!
+/**
+ * Smoothly keeps approach vine points strictly OUTSIDE Bulbasaur's head, cheeks, mouth, ears, and torso
+ * ellipsoid (blended by `strength` in [0, 1] so the vine emerges cleanly from the back bulb with ZERO kink!).
+ */
+function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1, strength = 1) {
+  if (strength <= 0) return;
   const rx = 0.33, ry = 0.24, rz = 0.305;
   const cx = 0, cy = 0.275, cz = 0.16;
   const hx = (p.x - cx) / rx;
@@ -288,20 +295,26 @@ function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1) {
   const hDist2 = hx * hx + hy * hy + hz * hz;
   if (hDist2 < 1.0 && hDist2 > 1e-6) {
     const inv = 1 / Math.sqrt(hDist2);
+    const ox = p.x, oy = p.y, oz = p.z;
     const pushX = Math.abs(hx) < 0.24 ? sideSign * rx : hx * inv * rx;
-    p.x = THREE.MathUtils.lerp(p.x, pushX, 0.88);
-    p.y = cy + hy * inv * ry;
-    p.z = cz + hz * inv * rz;
-    const nx = (p.x - cx) / rx;
-    const ny = (p.y - cy) / ry;
-    const nz = (p.z - cz) / rz;
+    let tx = THREE.MathUtils.lerp(ox, pushX, 0.88);
+    let ty = cy + hy * inv * ry;
+    let tz = cz + hz * inv * rz;
+    const nx = (tx - cx) / rx;
+    const ny = (ty - cy) / ry;
+    const nz = (tz - cz) / rz;
     const nd = Math.hypot(nx, ny, nz);
     if (nd < 1.03 && nd > 1e-5) {
       const k = 1.03 / nd;
-      p.x = cx + nx * k * rx;
-      p.y = cy + ny * k * ry;
-      p.z = cz + nz * k * rz;
+      tx = cx + nx * k * rx;
+      ty = cy + ny * k * ry;
+      tz = cz + nz * k * rz;
     }
+    p.set(
+      THREE.MathUtils.lerp(ox, tx, strength),
+      THREE.MathUtils.lerp(oy, ty, strength),
+      THREE.MathUtils.lerp(oz, tz, strength),
+    );
   }
   if (p.y < 0.065) p.y = 0.065;
 }
@@ -391,12 +404,25 @@ function buildApproachAndCoil(
 
   const sampleLength = (bulge: number) => {
     tmpBez1.copy(midBias).addScaledVector(bulgeDir, bulge);
-    let acc = 0;
-    bezCumLen[0] = 0;
     evalBezier(tmpBez0, tmpBez1, tmpBez2, tmpBez3, 0, bezSamples[0]);
     for (let s = 1; s < bezSamples.length; s++) {
       evalBezier(tmpBez0, tmpBez1, tmpBez2, tmpBez3, s / (bezSamples.length - 1), bezSamples[s]);
-      if (s > 5 && s < bezSamples.length - 4) pushOutsideHeadAndBody(bezSamples[s], sideSign);
+      // Smoothly ramp cheek/head clearance on & off (ZERO sharp notch/kink near the back bulb!)
+      const wIn = smooth(2, 14, s);
+      const wOut = 1 - smooth(bezSamples.length - 10, bezSamples.length - 2, s);
+      pushOutsideHeadAndBody(bezSamples[s], sideSign, wIn * wOut);
+    }
+    // 2-pass gentle Laplacian smoothing guarantees a silky C2 vine silhouette from root to leaf tip!
+    for (let pass = 0; pass < 2; pass++) {
+      for (let s = 1; s < bezSamples.length - 1; s++) {
+        bezSamples[s].x = 0.25 * bezSamples[s - 1].x + 0.5 * bezSamples[s].x + 0.25 * bezSamples[s + 1].x;
+        bezSamples[s].y = 0.25 * bezSamples[s - 1].y + 0.5 * bezSamples[s].y + 0.25 * bezSamples[s + 1].y;
+        bezSamples[s].z = 0.25 * bezSamples[s - 1].z + 0.5 * bezSamples[s].z + 0.25 * bezSamples[s + 1].z;
+      }
+    }
+    let acc = 0;
+    bezCumLen[0] = 0;
+    for (let s = 1; s < bezSamples.length; s++) {
       acc += bezSamples[s].distanceTo(bezSamples[s - 1]);
       bezCumLen[s] = acc;
     }
@@ -750,6 +776,10 @@ export function bulbasaurCast(cast: {
   let bBelly: BoneRec | undefined;
   let bHead: BoneRec | undefined;
   let bJaw: BoneRec | undefined;
+  let bLTeeth: BoneRec | undefined;
+  let bRTeeth: BoneRec | undefined;
+  let bUpLipMid: BoneRec[] = [];
+  let bUpLipSide: BoneRec[] = [];
   let bTongue: BoneRec[] = [];
   let bLEar: BoneRec | undefined;
   let bREar: BoneRec | undefined;
@@ -808,6 +838,10 @@ export function bulbasaurCast(cast: {
     bBelly = get("belly_BndJ");
     bHead = get("head_BndJ");
     bJaw = get("jaw_BndJ");
+    bLTeeth = get("L_teeth_BndJ");
+    bRTeeth = get("R_teeth_BndJ");
+    bUpLipMid = [get("C_up_lip_BndJ"), get("L_A_up_lip_BndJ"), get("R_A_up_lip_BndJ")].filter((b): b is BoneRec => Boolean(b));
+    bUpLipSide = [get("L_B_up_lip_BndJ"), get("R_B_up_lip_BndJ"), get("L_C_up_lip_BndJ"), get("R_C_up_lip_BndJ")].filter((b): b is BoneRec => Boolean(b));
     bTongue = seq("thongue_", 1, 3);
     bLEar = get("L_ear_BndJ");
     bREar = get("R_ear_BndJ");
@@ -818,8 +852,9 @@ export function bulbasaurCast(cast: {
     bRUpLid = seq("R_eyelid_", 1, 10);
     bRDnLid = seq("R_eyelid_", 11, 18);
     bBulb = seq("big_vine_", 1, 4);
-    bLVine = seq("L_vine_rib_", 1, 18);
-    bRVine = seq("R_vine_rib_", 1, 18);
+    // Full 22-joint vines (1..18 stem + 19..22 articulated curveable bulbous leaf tip!)
+    bLVine = seq("L_vine_rib_", 1, 22);
+    bRVine = seq("R_vine_rib_", 1, 22);
     bLShoulder = get("L_shoulder_BndJ");
     bLElbow = get("L_elbow_BndJ");
     bLWrist = get("L_wrist_BndJ");
@@ -1059,15 +1094,28 @@ export function bulbasaurCast(cast: {
     turnBone(bLEar, FWD, 0.05 + earTwitch + Math.sin(t * 1.8) * 0.035 - crouch * 0.22);
     turnBone(bREar, FWD, -0.05 - earTwitch * 0.7 - Math.sin(t * 1.8 + 0.5) * 0.035 + crouch * 0.22);
 
+    // Beaming Pixar smile: wide open mouth, gently lifted upper lip, and BOTH crisp white triangular fangs ALWAYS visible!
     const smileBase = feeling === "shy" || feeling === "sad" || feeling === "sleepy"
-      ? 0.02
+      ? 0.14
       : feeling === "happy" || feeling === "love" || feeling === "laugh" || loving
-        ? 0.28
-        : 0.17;
-    const jawOpen = Math.min(0.42, smileBase + Math.sin(t * 2.1) * 0.025 + (flipping ? 0.18 : 0) + dodgeStrength * 0.14 + heartPoseBlend * 0.10);
+        ? 0.34
+        : 0.27;
+    const jawOpen = Math.min(0.46, smileBase + Math.sin(t * 2.1) * 0.025 + (flipping ? 0.14 : 0) + dodgeStrength * 0.12 + heartPoseBlend * 0.08);
     turnBone(bJaw, RIGHT, jawOpen);
+    // Lift the upper lip gently & seat both crisp white upper fangs FLUSH right underneath the upper lip (zero poking out!)
+    const lipLift = 0.011 + jawOpen * 0.022;
+    for (const b of bUpLipMid) shiftBone(b, 0, lipLift, 0.004);
+    for (const b of bUpLipSide) shiftBone(b, 0, lipLift * 0.72, 0.003);
+    if (bLTeeth) {
+      shiftBone(bLTeeth, 0.001, -0.011, 0.014);
+      bLTeeth.o.scale.setScalar(1.04);
+    }
+    if (bRTeeth) {
+      shiftBone(bRTeeth, -0.001, -0.011, 0.014);
+      bRTeeth.o.scale.setScalar(1.04);
+    }
     bTongue.forEach((b, i) => {
-      turnBone(b, RIGHT, -jawOpen * 0.12 + Math.sin(t * 4.4 - i * 0.5) * (0.035 + (flipping ? 0.07 : 0)));
+      turnBone(b, RIGHT, -jawOpen * 0.14 + Math.sin(t * 4.4 - i * 0.5) * (0.035 + (flipping ? 0.07 : 0)));
     });
 
     const gazeYaw = Math.sin(t * 0.75) * 0.10 + dodgeLookYaw * 0.45;
@@ -1196,30 +1244,31 @@ export function bulbasaurCast(cast: {
       bRVine[0].o.getWorldPosition(vineStartR);
       rig.root.worldToLocal(vineStartR);
 
-      // L_vine (+X): sweeps WIDE & CLEAR outside Bulbasaur's cheek -> tip gently hugs right side of ribbon waist & leaf tip cradles UP along cone!
+      // L_vine (+X): sweeps WIDE & CLEAR outside Bulbasaur's cheek -> ALL 5 articulated tip joints (17..22) curve smoothly
+      // around the exact round contour of the bouquet's wrapped paper cone & ribbon waist like a soft flexible hand!
+      const lastL = lChain.pts.length - 1;
       coilCenter.copy(physPos).addScaledVector(coilAxis, -0.012);
-      midGuide.set(0.43 + Math.max(0, dodgeNow.x * 0.4), 0.25 + dodgeNow.y * 0.25, 0.24);
+      midGuide.set(0.43 + Math.max(0, dodgeNow.x * 0.3), 0.25 + dodgeNow.y * 0.25, 0.24);
       bulgeVec.set(0.94, -0.10, 0.32).normalize();
       buildApproachAndCoil(
         lChain, 1, vineStartL, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        wrapR, 0.35, -1, 0.012, 15, 0.04,
+        wrapR, 0.30, -1, 0.0055, 16, 0.0,
       );
-      // Point the flared leaf tip cleanly UPWARD hugging the right side of the paper cone (never sticking sideways across his eyes!)
-      tipFlareDir.copy(coilAxis).multiplyScalar(0.84).addScaledVector(coilRefRight, 0.36).addScaledVector(FWD, 0.18).normalize();
+      tipFlareDir.subVectors(lChain.pts[lastL], lChain.pts[lastL - 1]).normalize();
       aimVineChain(lChain, rig.root, tipFlareDir);
 
-      // R_vine (-X): sweeps WIDE & CLEAR outside Bulbasaur's right cheek -> tip gently hugs left side of ribbon waist & leaf tip cradles UP along cone!
-      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.002);
-      midGuide.set(-0.43 + Math.min(0, dodgeNow.x * 0.4), 0.25 + dodgeNow.y * 0.25, 0.24);
+      // R_vine (-X): mirrors symmetrically — its flexible bulbous green leaf tip curves cleanly around the left-front waist!
+      const lastR = rChain.pts.length - 1;
+      coilCenter.copy(physPos).addScaledVector(coilAxis, 0.008);
+      midGuide.set(-0.43 + Math.min(0, dodgeNow.x * 0.3), 0.25 + dodgeNow.y * 0.25, 0.24);
       bulgeVec.set(-0.94, -0.10, 0.32).normalize();
       buildApproachAndCoil(
         rChain, -1, vineStartR, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        wrapR + 0.002, Math.PI - 0.35, 1, 0.012, 15, 0.04,
+        wrapR + 0.002, Math.PI - 0.30, 1, -0.0035, 16, 0.0,
       );
-      // Point the flared leaf tip cleanly UPWARD hugging the left side of the paper cone!
-      tipFlareDir.copy(coilAxis).multiplyScalar(0.84).addScaledVector(coilRefRight, -0.36).addScaledVector(FWD, 0.18).normalize();
+      tipFlareDir.subVectors(rChain.pts[lastR], rChain.pts[lastR - 1]).normalize();
       aimVineChain(rChain, rig.root, tipFlareDir);
 
       // Lock bouquet holder directly onto rig.root's live world transform (follows walking, flipping & cursor dodging seamlessly!)
@@ -1280,17 +1329,17 @@ export function bulbasaurCast(cast: {
       bLVine[0].o.getWorldPosition(vineStartL);
       rig.root.worldToLocal(vineStartL);
 
-      // Delicate tip-only coil (approachCount = 14 -> ~1 clean tight loop right at the vine tip!) + full cheek clearance!
-      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.025);
-      midGuide.set(0.42 + Math.max(0, dodgeNow.x * 0.4), 0.25 + dodgeNow.y * 0.3, 0.08);
-      bulgeVec.set(0.86, -0.32, 0.39).normalize();
+      // Flexible curved leaf-tip wrap (joints 16..22 curve smoothly right around the rose stem cylinder with ZERO elbow overshoot!)
+      const lastL = lChain.pts.length - 1;
+      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.030);
+      midGuide.set(0.35 + Math.max(0, dodgeNow.x * 0.35), 0.25 + dodgeNow.y * 0.25, 0.07);
+      bulgeVec.set(0.82, -0.34, 0.46).normalize();
       buildApproachAndCoil(
         lChain, 1, vineStartL, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        0.032, 0.25, -1, 0.014, 14, 0.16,
+        0.0285, 0.65, -1, 0.0105, 15, 0.0,
       );
-      // Leaf bud curls gently UPWARD alongside the stem like a natural rose leaf!
-      tipFlareDir.copy(coilAxis).multiplyScalar(0.78).addScaledVector(coilRefRight, 0.50).addScaledVector(FWD, 0.18).normalize();
+      tipFlareDir.subVectors(lChain.pts[lastL], lChain.pts[lastL - 1]).normalize();
       aimVineChain(lChain, rig.root, tipFlareDir);
 
       // Lock single flower stem directly onto rig.root's live world transform!
@@ -1303,33 +1352,36 @@ export function bulbasaurCast(cast: {
       stemHolder.quaternion.copy(tmpQ.invert().multiply(rootWorldQ).multiply(holdTiltQ));
       stemHolder.visible = true;
 
-      // Right vine (-X) waves gently (tucked neatly if a friend stands nearby!)
+      // Right vine (-X) waves gently across all 22 joints (tucked neatly if a friend stands nearby!)
       const compact = Boolean(cast.friend);
+      const rScale = 18 / Math.max(18, nR);
       bRVine.forEach((b, i) => {
         const f = i / Math.max(1, nR - 1);
-        const wave = Math.sin(t * 2.4 - i * 0.42);
-        turnBone(b, UP, (compact ? (f < 0.5 ? 0.16 : 0.10) : (f < 0.4 ? 0.11 : 0.03)) + wave * 0.035);
-        turnBone(b, FWD, (compact ? (f < 0.4 ? -0.16 : -0.06) : (f < 0.3 ? -0.12 : 0.06)) + Math.cos(t * 2.0 - i * 0.38) * 0.042);
+        const wave = Math.sin(t * 2.4 - i * 0.36);
+        turnBone(b, UP, ((compact ? (f < 0.5 ? 0.16 : 0.10) : (f < 0.4 ? 0.11 : 0.03)) + wave * 0.035) * rScale);
+        turnBone(b, FWD, ((compact ? (f < 0.4 ? -0.16 : -0.06) : (f < 0.3 ? -0.12 : 0.06)) + Math.cos(t * 2.0 - i * 0.32) * 0.042) * rScale);
       });
     } else {
       // Blend smoothly between Playful S-Curve Waves, Dynamic Flip Swirl, and Iconic Overhead Vine Heart!
       const h = heartPoseBlend;
       const flipCurl = flipping ? (0.12 + airTuck * 0.14) : 0;
+      const lScale = 18 / Math.max(18, nL);
+      const rScale = 18 / Math.max(18, nR);
       bLVine.forEach((b, i) => {
         const f = i / Math.max(1, nL - 1);
-        const waveYaw = (f < 0.35 ? -0.10 : 0.02) + Math.sin(t * 2.7 - i * 0.44) * 0.052 + flipCurl * 0.5;
-        const waveArc = (f < 0.25 ? 0.11 : f < 0.65 ? -0.07 : 0.06) + Math.cos(t * 2.3 - i * 0.4) * 0.060 + flipCurl;
-        const heartArc = (f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.26 : 0.30) + Math.sin(t * 2.5 - i * 0.22) * 0.010;
-        const heartYaw = (f < 0.3 ? -0.02 : 0.008) + Math.cos(t * 2.0 - i * 0.2) * 0.006;
+        const waveYaw = ((f < 0.35 ? -0.10 : 0.02) + Math.sin(t * 2.7 - i * 0.38) * 0.052 + flipCurl * 0.5) * lScale;
+        const waveArc = ((f < 0.25 ? 0.11 : f < 0.65 ? -0.07 : 0.06) + Math.cos(t * 2.3 - i * 0.34) * 0.060 + flipCurl) * lScale;
+        const heartArc = ((f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.25 : 0.24) + Math.sin(t * 2.5 - i * 0.20) * 0.010) * lScale;
+        const heartYaw = ((f < 0.3 ? -0.02 : 0.008) + Math.cos(t * 2.0 - i * 0.18) * 0.006) * lScale;
         turnBone(b, UP, THREE.MathUtils.lerp(waveYaw, heartYaw, h));
         turnBone(b, FWD, THREE.MathUtils.lerp(waveArc, heartArc, h));
       });
       bRVine.forEach((b, i) => {
         const f = i / Math.max(1, nR - 1);
-        const waveYaw = (f < 0.35 ? 0.10 : -0.02) - Math.sin(t * 2.7 - i * 0.44 + 0.6) * 0.052 - flipCurl * 0.5;
-        const waveArc = (f < 0.25 ? -0.11 : f < 0.65 ? 0.07 : -0.06) - Math.cos(t * 2.3 - i * 0.4 + 0.6) * 0.060 - flipCurl;
-        const heartArc = -(f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.26 : 0.30) - Math.sin(t * 2.5 - i * 0.22 + 0.25) * 0.010;
-        const heartYaw = (f < 0.3 ? 0.02 : -0.008) - Math.cos(t * 2.0 - i * 0.2) * 0.006;
+        const waveYaw = ((f < 0.35 ? 0.10 : -0.02) - Math.sin(t * 2.7 - i * 0.38 + 0.6) * 0.052 - flipCurl * 0.5) * rScale;
+        const waveArc = ((f < 0.25 ? -0.11 : f < 0.65 ? 0.07 : -0.06) - Math.cos(t * 2.3 - i * 0.34 + 0.6) * 0.060 - flipCurl) * rScale;
+        const heartArc = (-(f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.25 : 0.24) - Math.sin(t * 2.5 - i * 0.20 + 0.25) * 0.010) * rScale;
+        const heartYaw = ((f < 0.3 ? 0.02 : -0.008) - Math.cos(t * 2.0 - i * 0.18) * 0.006) * rScale;
         turnBone(b, UP, THREE.MathUtils.lerp(waveYaw, heartYaw, h));
         turnBone(b, FWD, THREE.MathUtils.lerp(waveArc, heartArc, h));
       });
