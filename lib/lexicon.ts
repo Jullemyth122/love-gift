@@ -1057,6 +1057,8 @@ export const concepts: Concept[] = [
     "jolly snowman", "friendly snowman", "funny snowman", "talking snowman", "living snowman", "walking snowman", "summer snowman", "snowman friend",
     "snowman buddy", "snow buddy", "snow friend", "snowman who hugs", "hugging snowman", "warm hugs snowman", "cozy snowman", "knitted snowman",
     "snowman with a scarf", "snowman in a scarf", "snowman with mittens", "taong niyebe", "taong yelo"]),
+  // Jirachi (rigged 3D wish star companion): levitates gracefully, blinks/smiles, flows ribbons, and holds a single flower or bouquet.
+  creature("robot", "Jirachi", "#f6e388", ["jirachi", "jirachi's", "wish pokemon", "wish star pokemon"]),
 
   /* ---------- Motion ---------- */
   { group: "motion", id: "flowing", words: ["flowing", "flow", "flows", "drifting", "drift", "drifts", "swirling", "carried", "gliding", "sailing", "streaming", "tumbling"] },

@@ -494,6 +494,22 @@ export const guideGroups: SampleGroup[] = [
     ],
   },
   {
+    title: "Jirachi",
+    tip: "Name Jirachi to summon the rigged floating wish star: blinking and smiling eyes, animated mouth, peeking True Belly Eye, flowing back ribbons, and wish-tag streamers. Jirachi can hold a single flower or cradle a full bouquet in any environment — meadows, sunsets, moonlight, beaches, ponds, or under the aurora borealis.",
+    prompts: [
+      "Jirachi holding a red rose",
+      "Jirachi with a bouquet of pink peonies",
+      "Jirachi holding a golden sunflower at sunset",
+      "Jirachi flying under the aurora borealis with dandelions",
+      "Jirachi by moonlight with white lilies and fireflies",
+      "Jirachi in a meadow of blue roses at sunset",
+      "Jirachi on the beach with ocean waves and pink roses",
+      "Jirachi with a bouquet of ocean blue roses in falling snow",
+      "Jirachi and Eve flying around with pink roses",
+      "Happy Jirachi waving with a lavender tulip",
+    ],
+  },
+  {
     title: "Snowman",
     tip: "Name the snowman and he shuffles in on his drift of snow: bobble hat, striped scarf, mittens, coal eyes and a carrot nose. Say what he holds: one stem (“holding a sunflower”, “a single red rose”) or a little bouquet hugged in both mittens (“with a bouquet of tulips”, “holding seven roses”). Then say what he does: warm hugs, melting, sneezing (his head pops off), smelling the flower, blowing a kiss, taking a bow (his hat tips off), clapping, falling apart, giving — plus spinning, dancing, waving, jumping, and every feeling WALL-E and EVE have. He chats away the whole time. “In summer” gives him his own little snow cloud.",
     prompts: [

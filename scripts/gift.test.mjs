@@ -1521,3 +1521,35 @@ test('botanical 3D holiday tree designer & Christmas houses world parses species
  assert.equal(flowerSpec('Papercraft floral Christmas tree with golden stars').diorama,'papercraftFlowerTree');
  assert.equal(flowerSpec('Inside a paper house with a couple, pet cat, dog, lit Christmas tree and pink peonies').diorama,'papercraftCozyHome');
 });
+
+test('Jirachi parses solo, holds single flowers or bouquets, flies, and joins every environment & character cast',()=>{
+ const single=flowerSpec('Jirachi holding a red rose');
+ assert.ok(single.creatures.some(c=>c.species==='Jirachi'));
+ assert.equal(single.holder,'Jirachi');
+ assert.equal(single.bare,true);
+ assert.equal(single.carry,undefined);
+ assert.equal(single.flowers[0].kind,'rose');
+
+ const bouquet=flowerSpec('Jirachi with a bouquet of pink peonies');
+ assert.equal(bouquet.holder,'Jirachi');
+ assert.equal(bouquet.carry,'bunch');
+ assert.equal(bouquet.bare,true);
+ assert.equal(bouquet.flowers[0].kind,'peony');
+
+ const meadow=flowerSpec('Jirachi in a meadow of blue roses at sunset');
+ assert.equal(meadow.setting,'meadow');
+ assert.equal(meadow.sky,'sunset');
+ assert.equal(meadow.bare,undefined);
+ assert.ok(meadow.creatures.some(c=>c.species==='Jirachi'));
+
+ const aurora=flowerSpec('Jirachi flying under the aurora borealis with dandelions');
+ assert.ok(aurora.effects.includes('aurora'));
+ assert.ok((aurora.moves??[]).some(m=>m.robot==='Jirachi'&&m.move==='fly'));
+
+ const pair=flowerSpec('Jirachi and Eve flying around with pink roses');
+ assert.deepEqual(pair.creatures.filter(c=>c.kind==='robot').map(c=>c.species).sort(),['EVE','Jirachi']);
+
+ for(const p of guideGroups.find(g=>g.title==='Jirachi').prompts){
+  assert.ok(flowerSpec(p).creatures.some(c=>c.species==='Jirachi'),p);
+ }
+});
