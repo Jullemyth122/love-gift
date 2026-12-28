@@ -5,7 +5,7 @@ import nodemailer from "nodemailer";
 import { getGoogleAccessToken } from "./google-auth.ts";
 import { AuthError, grantPass, verifyUser } from "./accounts.ts";
 import { cleanGiftId } from "./gift-store.ts";
-import { isPlanId, PLANS, type AccountStatus, type PlanId } from "../plans.ts";
+import { activePlanCentavos, isPlanId, PLANS, type AccountStatus, type PlanId } from "../plans.ts";
 import {
   ADMIN_EMAIL,
   formatPhpCentavos,
@@ -147,14 +147,15 @@ export async function submitManualQrOrder(input: SubmitManualQrInput): Promise<M
   const plan: PlanId = input.plan;
   const channel: ManualQrChannel = input.channel;
 
-  // Validate expected amount: accept the plan's PHP base (or live FX PHP within reasonable bounds) + 0..99 centavo tag.
-  const floorCentavos = Math.max(5000, Math.round(PLANS[plan].centavos * 0.85));
-  const ceilingCentavos = Math.round(PLANS[plan].centavos * 1.25) + 99;
+  // Validate expected amount: accept the active plan's PHP base (or live FX PHP within reasonable bounds) + 0..99 centavo tag.
+  const baseCentavos = activePlanCentavos(plan);
+  const floorCentavos = Math.max(5000, Math.round(baseCentavos * 0.85));
+  const ceilingCentavos = Math.round(baseCentavos * 1.25) + 99;
   const requested = Number(input.expectedCentavos);
   const expectedCentavos =
     Number.isFinite(requested) && Number.isInteger(requested) && requested >= floorCentavos && requested <= ceilingCentavos
       ? requested
-      : PLANS[plan].centavos;
+      : baseCentavos;
 
   const orderId = makeOrderId();
   const now = Date.now();

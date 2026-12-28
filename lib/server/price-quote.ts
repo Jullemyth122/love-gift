@@ -1,8 +1,8 @@
 // Server only. A PayPal pass order carries the price the server quoted for it, signed, in its custom_id: the buyer's
 // page can't lower it, and the payment is checked against it (also when PayPal's webhook brings it, with no buyer's
 // address to look at). Orders from before quotes carry none: they're held to the price for the buyer's country.
-import { isPlanId, PLANS, type PlanId } from "../plans.ts";
-import { HIGH_USD, regionOf, usdFor } from "../pricing.ts";
+import { activePlanUsd, isPlanId, PLANS, type PlanId } from "../plans.ts";
+import { regionOf, usdFor } from "../pricing.ts";
 
 const secret = () => process.env.PRICE_SECRET?.trim() || process.env.PAYPAL_CLIENT_SECRET?.trim() || process.env.CRON_SECRET?.trim() || "";
 
@@ -35,7 +35,7 @@ export function readPassOrder(customId: string): { plan: PlanId; uid: string; us
 export async function passMinimum(order: { plan: PlanId; uid: string; usd?: string; signature?: string }, country?: string | null) {
   if (order.usd !== undefined) {
     if (!secret() || !order.signature || order.signature !== (await sign(order.plan, order.uid, order.usd))) return null;
-    return Number(order.usd) >= Number(PLANS[order.plan].usd) ? order.usd : null;
+    return Number(order.usd) >= Math.min(Number(PLANS[order.plan].usd), Number(activePlanUsd(order.plan))) ? order.usd : null;
   }
-  return country === undefined ? HIGH_USD[order.plan] : usdFor(order.plan, regionOf(country));
+  return country === undefined ? activePlanUsd(order.plan) : usdFor(order.plan, regionOf(country));
 }

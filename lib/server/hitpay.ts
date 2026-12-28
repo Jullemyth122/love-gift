@@ -7,7 +7,7 @@
 //   - In local development / test (`NODE_ENV !== "production"`), HitPay is enabled whenever `HITPAY_API_KEY` is present
 //     so you can preview the UI and test sandbox/dev flows safely without exposing unverified checkout to live users.
 import crypto from "node:crypto";
-import { isPlanId, PLANS, type PlanId } from "../plans.ts";
+import { activePlanCentavos, activePlanUsd, isPlanId, PLANS, type PlanId } from "../plans.ts";
 import { FALLBACK_FX_RATES } from "../pricing.ts";
 import { getLiveUsdRates, usdToHitpayAmount } from "./fx.ts";
 
@@ -142,7 +142,7 @@ export async function createHitpayPaymentRequest(input: {
   const cleanOrigin = input.origin.replace(/\/$/, "");
   const isPublicHttps = /^https:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(cleanOrigin);
   const plan = PLANS[input.plan];
-  const usdAmount = Number(plan.usd);
+  const usdAmount = Number(activePlanUsd(input.plan));
   const { rates } = await getLiveUsdRates();
 
   const makePayload = (cur: string) => ({
@@ -190,7 +190,7 @@ export function isHitpayPaid(pr: HitpayPaymentRequest): boolean {
 export function isHitpayAmountValid(pr: HitpayPaymentRequest, plan: PlanId, rates: Readonly<Record<string, number>> = FALLBACK_FX_RATES): boolean {
   const cur = (pr.currency || "").trim().toUpperCase();
   if (!SUPPORTED_HITPAY_CURRENCIES.has(cur)) return false;
-  const expected = Number(usdToHitpayAmount(cur, Number(PLANS[plan].usd), rates));
+  const expected = Number(usdToHitpayAmount(cur, Number(activePlanUsd(plan)), rates));
   const rawPaid = pr.payments?.find(p => {
     const ps = (p.status ?? "").toLowerCase();
     return ps === "completed" || ps === "succeeded";
@@ -208,7 +208,7 @@ export function formatHitpayAmount(pr: HitpayPaymentRequest, fallbackPlan?: Plan
   const cur = (pr.currency || "PHP").toUpperCase();
   const raw = typeof pr.amount === "number" ? pr.amount.toFixed(2) : (pr.amount ?? "").trim();
   if (raw) return `${raw} ${cur}`;
-  return fallbackPlan ? `${(PLANS[fallbackPlan].centavos / 100).toFixed(2)} PHP` : `0.00 ${cur}`;
+  return fallbackPlan ? `${(activePlanCentavos(fallbackPlan) / 100).toFixed(2)} PHP` : `0.00 ${cur}`;
 }
 
 function safeEqualHex(a: string, b: string): boolean {

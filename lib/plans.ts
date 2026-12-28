@@ -35,9 +35,22 @@ export const planIds = ["month", "quarter", "year", "lifetime"] as const;
 export type PlanId = typeof planIds[number];
 export type TierId = "trial" | PlanId;
 
+/**
+ * Christmas Sale stays active through the final second of 2026 (Dec 31, 2026 23:59:59 UTC+8 / PHT)
+ * and automatically turns off on January 1, 2027 at 00:00:00 UTC+8.
+ */
+export const CHRISTMAS_SALE_ENDS_AT = Date.parse("2027-01-01T00:00:00+08:00");
+
+export function isChristmasSaleActive(now = Date.now()): boolean {
+  return now < CHRISTMAS_SALE_ENDS_AT;
+}
+
 export const CHRISTMAS_SALE = {
-  active: true,
+  get active(): boolean {
+    return isChristmasSaleActive();
+  },
   label: "Christmas Sale",
+  endsAt: CHRISTMAS_SALE_ENDS_AT,
 } as const;
 
 export type Plan = Limits & {
@@ -46,13 +59,15 @@ export type Plan = Limits & {
   /** How long it lasts. */
   days: number;
   usd: string;
-  /** Regular (pre-discount) dollar price, shown crossed out during the Christmas Sale. */
+  /** Regular (pre-discount) dollar price, shown crossed out during the Christmas Sale and restored once the sale ends. */
   regularUsd: string;
   php: string;
-  /** Regular (pre-discount) peso price, shown crossed out during the Christmas Sale. */
+  /** Regular (pre-discount) peso price, shown crossed out during the Christmas Sale and restored once the sale ends. */
   regularPhp: string;
-  /** The PayMongo amount, in centavos. */
+  /** The PayMongo amount during the sale, in centavos. */
   centavos: number;
+  /** Regular (post-sale) PayMongo amount, in centavos. */
+  regularCentavos: number;
   /** A short line under the price. */
   note: string;
 };
@@ -64,15 +79,27 @@ export const TRIAL: Limits = { sends: 1, perDays: 0, giftDays: 3, words: 200, ph
 // 60, 20 every 90 (each open that long). Since 2026-11-24 each tier sends more and keeps links open longer. Gifts already sent keep the time
 // they were sent with; new sends use these. Sizing (two copies of each note, ~16 bytes a word): the most one sender
 // can hold open is 6,000 / 60,000 / 270,000 / 300,000 words, so 1,000 paid senders stay well inside a 1 GB database.
-// Active Christmas Sale prices on 1-month & 3-month passes: $2.99 / $6.99 (down from $3.39 / $7.39). 1-year ($14.99) & Lifetime ($34.99) stay at regular prices.
+// Christmas Sale prices (through Dec 31, 2026) on 1-month & 3-month passes: $2.99 / $6.99 (reverts automatically to $3.39 / $7.39 on Jan 1, 2027).
 export const PLANS: Record<PlanId, Plan> = {
-  month: { id: "month", label: "1 month", days: 30, usd: "2.99", regularUsd: "3.39", php: "₱192", regularPhp: "₱217", centavos: 19200, note: "For a sweet surprise", sends: 3, perDays: 14, giftDays: 14, words: 2000, photos: 12 },
-  quarter: { id: "quarter", label: "3 months", days: 90, usd: "6.99", regularUsd: "7.39", php: "₱448", regularPhp: "₱474", centavos: 44800, note: "For every monthsary", sends: 6, perDays: 30, giftDays: 30, words: 5000, photos: 24 },
-  year: { id: "year", label: "1 year", days: 365, usd: "14.99", regularUsd: "14.99", php: "₱960", regularPhp: "₱960", centavos: 96000, note: "Every occasion all year", sends: 12, perDays: 60, giftDays: 60, words: 7500, photos: 24 },
+  month: { id: "month", label: "1 month", days: 30, usd: "2.99", regularUsd: "3.39", php: "₱192", regularPhp: "₱217", centavos: 19200, regularCentavos: 21700, note: "For a sweet surprise", sends: 3, perDays: 14, giftDays: 14, words: 2000, photos: 12 },
+  quarter: { id: "quarter", label: "3 months", days: 90, usd: "6.99", regularUsd: "7.39", php: "₱448", regularPhp: "₱474", centavos: 44800, regularCentavos: 47400, note: "For every monthsary", sends: 6, perDays: 30, giftDays: 30, words: 5000, photos: 24 },
+  year: { id: "year", label: "1 year", days: 365, usd: "14.99", regularUsd: "14.99", php: "₱960", regularPhp: "₱960", centavos: 96000, regularCentavos: 96000, note: "Every occasion all year", sends: 12, perDays: 60, giftDays: 60, words: 7500, photos: 24 },
   // For good (100 years counts as forever): the most gifts, open the longest. 20 every 90 days, open 90 days, hold at
   // most 150,000 words at once; the 300,000 cap on its open gifts together stays as a backstop.
-  lifetime: { id: "lifetime", label: "Lifetime", days: 36500, usd: "34.99", regularUsd: "34.99", php: "₱2,242", regularPhp: "₱2,242", centavos: 224200, note: "A one-time donation that keeps Aphrodite alive, with the most gifts, open the longest", sends: 20, perDays: 90, giftDays: 90, words: 7500, photos: 24, liveWords: 300000 },
+  lifetime: { id: "lifetime", label: "Lifetime", days: 36500, usd: "34.99", regularUsd: "34.99", php: "₱2,242", regularPhp: "₱2,242", centavos: 224200, regularCentavos: 224200, note: "A one-time donation that keeps Aphrodite alive, with the most gifts, open the longest", sends: 20, perDays: 90, giftDays: 90, words: 7500, photos: 24, liveWords: 300000 },
 };
+
+/** Effective USD price for a plan at `now` (Christmas Sale price through Dec 31, 2026; regular price from Jan 1, 2027). */
+export const activePlanUsd = (plan: PlanId, now = Date.now()): string =>
+  isChristmasSaleActive(now) ? PLANS[plan].usd : PLANS[plan].regularUsd;
+
+/** Effective fallback PHP display price for a plan at `now`. */
+export const activePlanPhp = (plan: PlanId, now = Date.now()): string =>
+  isChristmasSaleActive(now) ? PLANS[plan].php : PLANS[plan].regularPhp;
+
+/** Effective fallback PHP centavos for a plan at `now`. */
+export const activePlanCentavos = (plan: PlanId, now = Date.now()): number =>
+  isChristmasSaleActive(now) ? PLANS[plan].centavos : PLANS[plan].regularCentavos;
 
 /** The time-limited passes, shown side by side; the lifetime pass sits below them. */
 export const timedPlanIds = planIds.filter(id => id !== "lifetime");
@@ -128,9 +155,9 @@ const english: Translate = (s, vars) => (vars ? s.replace(/\{(\d+)\}/g, (_, k: s
 
 /** What sending costs, in a line, wherever the page mentions it: with the visitor's local currency when non-USD. */
 export const sendCostLine = (tr: Translate = english, prices?: { usd: Record<PlanId, string>; peso: boolean; local?: { currency: string; prices: Record<PlanId, string> } | null }) => {
-  const usd = prices?.usd.month ?? PLANS.month.usd;
+  const usd = prices?.usd.month ?? activePlanUsd("month");
   if (FREE_GIFT_ENABLED) return tr("Your first gift is free, then a pass from ${0}.", { 0: usd });
-  const localMonth = prices ? (prices.local?.prices.month ?? (prices.peso ? PLANS.month.php : null)) : PLANS.month.php;
+  const localMonth = prices ? (prices.local?.prices.month ?? (prices.peso ? activePlanPhp("month") : null)) : activePlanPhp("month");
   return !localMonth ? tr("Passes from ${0}.", { 0: usd }) : tr("Passes from ${0} or {1}.", { 0: usd, 1: localMonth });
 };
 
@@ -251,7 +278,7 @@ export function tooManyPhotosMessage(photos: number, limit: number) {
 /** Why they can't send right now, and what they can do about it. */
 export function sendBlockedMessage(a: AccountStatus, now = Date.now(), tr: Translate = english) {
   if (!a.active) return a.passUntil ? tr("Your pass has ended. Choose a pass to keep sending.") : tr("Choose a pass to send your gift.");
-  if (a.tier === "trial") return tr("You’ve used your one free gift for this account. Get a pass from ${0} or {1} to keep sending.", { 0: PLANS.month.usd, 1: PLANS.month.php });
+  if (a.tier === "trial") return tr("You’ve used your one free gift for this account. Get a pass from ${0} or {1} to keep sending.", { 0: activePlanUsd("month", now), 1: activePlanPhp("month", now) });
   const wait = describeWait(a.sendsResetAt, now);
   return `You’ve sent all ${a.sendLimit} gifts your pass allows ${perWindow(a.perDays)}. You can send more ${wait}${a.tier && tierRank(a.tier) >= tierRank("year") ? "." : ", or move up to a bigger pass now."}`;
 }

@@ -6,7 +6,7 @@ import { createHitpayPaymentRequest, fetchHitpayPaymentRequest, hitpayConfigured
 import { getLiveUsdRates, usdToPolarMinor } from "../../../lib/server/fx.ts";
 import { passQuote } from "../../../lib/server/price-quote.ts";
 import { countryOfRequest } from "../../../lib/pricing.ts";
-import { describeLimits, isPlanId, liveWordsMessage, noteTooLongMessage, PLANS, sendBlockedMessage, tooManyPhotosMessage } from "../../../lib/plans.ts";
+import { activePlanUsd, describeLimits, isPlanId, liveWordsMessage, noteTooLongMessage, PLANS, sendBlockedMessage, tooManyPhotosMessage } from "../../../lib/plans.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       if (!isPlanId(body.plan)) return json({ error: "Choose a plan first." }, 400);
       const plan = PLANS[body.plan];
       const { rates } = await getLiveUsdRates();
-      const liveCentavos = usdToPolarMinor("PHP", Number(plan.usd), rates);
+      const liveCentavos = usdToPolarMinor("PHP", Number(activePlanUsd(body.plan)), rates);
       const origin = (typeof body.origin === "string" && /^https?:\/\//.test(body.origin) ? body.origin : new URL(request.url).origin).replace(/\/$/, "");
       const back = (key: string) => `${origin}/?${key}=${plan.id}`;
       const session = await createCheckout({

@@ -1,6 +1,6 @@
 // Shared client + server definitions for Direct QR (GCash / GoTyme Bank / MariBank InstaPay)
 // manual receipt verification — zero image uploads needed (unique centavo tagging + duplicate-checked reference numbers).
-import { PLANS, type PlanId } from "./plans.ts";
+import { activePlanCentavos, PLANS, type PlanId } from "./plans.ts";
 
 export const ADMIN_EMAIL = "mythicalxenon12@gmail.com";
 
@@ -98,13 +98,13 @@ export function centavoTagFromSeed(seed: string): number {
   return 1 + ((h >>> 0) % 99);
 }
 
-/** Base whole-peso amount in centavos for a pass (e.g. 1-month = 19200). */
+/** Base whole-peso amount in centavos for a pass (sale price through Dec 31, 2026; regular price from Jan 1, 2027). */
 export function basePhpCentavosFor(plan: PlanId, displayedPhpPrice?: string | null): number {
   if (displayedPhpPrice) {
     const digits = Number(String(displayedPhpPrice).replace(/[^0-9.]/g, ""));
     if (Number.isFinite(digits) && digits >= 50) return Math.round(digits) * 100;
   }
-  return PLANS[plan].centavos;
+  return activePlanCentavos(plan);
 }
 
 /** Formats centavos cleanly in Philippine Pesos with exact centavos shown (e.g. 19247 -> "₱192.47"). */

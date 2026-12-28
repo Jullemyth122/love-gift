@@ -10,7 +10,7 @@ import { formatPolarAmount, isPolarCheckoutPaid, isPolarOrderPaid, planFromPolar
 import { formatHitpayAmount, hitpayConfigured, isHitpayAmountValid, isHitpayPaid, parseHitpayReference, type HitpayPaymentRequest } from "./hitpay.ts";
 import { getLiveUsdRates, usdToPolarMinor } from "./fx.ts";
 import { passMinimum, readPassOrder } from "./price-quote.ts";
-import { DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type SentGiftSummary, type TierId } from "../plans.ts";
+import { activePlanCentavos, activePlanUsd, DAY, FREE_GIFT_ENABLED, giftExpiresAt, isPlanId, limitsOf, planForPayment, PLANS, planMs, tierRank, TRIAL_MS, type AccountStatus, type PlanId, type SentGiftSummary, type TierId } from "../plans.ts";
 
 export class AuthError extends Error {}
 
@@ -230,9 +230,9 @@ export async function grantPaidPass(session: CheckoutSession) {
   const { uid = "", plan = "" } = session.attributes.metadata || {};
   if (!uid || !isPlanId(plan)) return null;
   const { rates } = await getLiveUsdRates();
-  const liveCentavos = usdToPolarMinor("PHP", Number(PLANS[plan].usd), rates);
+  const liveCentavos = usdToPolarMinor("PHP", Number(activePlanUsd(plan)), rates);
   // Allow slight FX drift between checkout and webhook while still blocking underpayment.
-  const minCentavos = Math.min(PLANS[plan].centavos, Math.round(liveCentavos * 0.90));
+  const minCentavos = Math.min(activePlanCentavos(plan), Math.round(liveCentavos * 0.90));
   const paid = findPaidPayment(session, minCentavos);
   if (!paid) return null;
   return grantPass({ uid, plan: planForPayment(plan, { centavos: paid.attributes.amount }), provider: "paymongo", ref: paid.id, amount: `${(paid.attributes.amount / 100).toFixed(2)} PHP` });

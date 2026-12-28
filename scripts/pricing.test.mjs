@@ -2,7 +2,7 @@
 // price the server quotes is the least a PayPal payment must be.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PLANS, planCompareUsd, planForPayment, planIds, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct } from '../lib/plans.ts';
+import { activePlanCentavos, activePlanPhp, activePlanUsd, CHRISTMAS_SALE_ENDS_AT, isChristmasSaleActive, PLANS, planCompareUsd, planForPayment, planIds, planMonthlyUsd, planSalePct, planSaleSavingsUsd, planSavingsPct } from '../lib/plans.ts';
 import { HIGH_USD, REGULAR_USD, isAsiaCountry, pesoFor, priceLine, pricingFor, recommendPaymentMethod, regionOf, usdFor } from '../lib/pricing.ts';
 import { passMinimum, passQuote, readPassOrder } from '../lib/server/price-quote.ts';
 
@@ -42,6 +42,35 @@ test('every country pays the exact same uniform Christmas Sale dollar price with
   assert.equal(planCompareUsd('year', pricingFor('PH').usd), '35.88');
   assert.equal(planSavingsPct('quarter', pricingFor('US').usd), 22);
   assert.equal(planSavingsPct('year', pricingFor('US').usd), 58);
+});
+
+test('Christmas Sale stays on through Dec 31, 2026 and turns off automatically on Jan 1, 2027', () => {
+  const dec31 = Date.parse('2026-12-31T23:59:59+08:00');
+  const jan1 = Date.parse('2027-01-01T00:00:00+08:00');
+  assert.equal(CHRISTMAS_SALE_ENDS_AT, jan1);
+  assert.equal(isChristmasSaleActive(dec31), true);
+  assert.equal(isChristmasSaleActive(jan1), false);
+
+  const onDec31 = pricingFor('PH', undefined, dec31);
+  assert.equal(onDec31.sale.active, true);
+  assert.equal(onDec31.usd.month, '2.99');
+  assert.equal(onDec31.usd.quarter, '6.99');
+  assert.equal(onDec31.local.prices.month, '₱192');
+  assert.equal(activePlanCentavos('month', dec31), 19200);
+
+  const onJan1 = pricingFor('PH', undefined, jan1);
+  assert.equal(onJan1.sale.active, false);
+  assert.equal(onJan1.usd.month, '3.39');
+  assert.equal(onJan1.usd.quarter, '7.39');
+  assert.equal(onJan1.usd.year, '14.99');
+  assert.equal(onJan1.usd.lifetime, '34.99');
+  assert.equal(onJan1.local.prices.month, '₱217');
+  assert.equal(onJan1.local.prices.quarter, '₱474');
+  assert.equal(activePlanUsd('month', jan1), '3.39');
+  assert.equal(activePlanPhp('month', jan1), '₱217');
+  assert.equal(activePlanCentavos('month', jan1), 21700);
+  assert.equal(planSalePct('month', onJan1.usd, onJan1.regularUsd), 0);
+  assert.equal(planSalePct('quarter', onJan1.usd, onJan1.regularUsd), 0);
 });
 
 test('local currency shows per country except USD countries (no duplicate dollar), and supports live FX rates', () => {

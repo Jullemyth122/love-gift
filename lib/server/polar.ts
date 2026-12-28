@@ -1,7 +1,7 @@
 // Server only. Polar.sh checkout sessions (cards, Apple Pay, Google Pay, Alipay, WeChat Pay, KakaoPay, UPI)
 // and Standard Webhooks verification. Never imported into browser code.
 import crypto from "node:crypto";
-import { PLANS, type PlanId } from "../plans.ts";
+import { activePlanUsd, type PlanId } from "../plans.ts";
 import { regionOf } from "../pricing.ts";
 import { getLiveUsdRates, usdToPolarMinor } from "./fx.ts";
 
@@ -145,7 +145,7 @@ export async function createPolarCheckout(input: {
   const region = regionOf(input.country);
   const currency = polarCurrencyFor(input.country);
   const cleanOrigin = input.origin.replace(/\/$/, "");
-  const usdAmount = Number(PLANS[input.plan].usd);
+  const usdAmount = Number(activePlanUsd(input.plan));
   const { rates } = await getLiveUsdRates();
   const phpMinor = usdToPolarMinor("php", usdAmount, rates);
   const usdCents = Math.round(usdAmount * 100);
@@ -209,7 +209,7 @@ export function isPolarOrderPaid(order: PolarOrder): boolean {
 export function formatPolarAmount(amount?: number, currency?: string, fallbackPlan?: PlanId): string {
   const cur = (currency || "USD").toUpperCase();
   if (typeof amount !== "number" || !Number.isFinite(amount)) {
-    return `${fallbackPlan ? PLANS[fallbackPlan].usd : "0.00"} USD`;
+    return `${fallbackPlan ? activePlanUsd(fallbackPlan) : "0.00"} USD`;
   }
   const zeroDecimal = cur === "JPY" || cur === "KRW" || cur === "VND";
   return `${zeroDecimal ? amount : (amount / 100).toFixed(2)} ${cur}`;

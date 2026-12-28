@@ -107,15 +107,43 @@ const ROTATE_HINT_KEY = "aphrodite_rotate_hint";
 
 const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with baby blue wrapping and a navy satin ribbon";
 
-/** Ready-made scenes. The `featured` highlights show directly as chips on the page (all Christmas for the holiday season); the rest are in “More prompt ideas” (lib/samples.ts). */
+/** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated front-page highlights — crisp selection of holiday favorites & green aurora dandelion.)
+  // (Curated front-page highlights — romantic bouquets with bear & chocolates, Jirachi under the aurora, playful Bulbasaur, green aurora dandelion & WALL-E/EVE sleigh.)
   {
-    label: "Christmas Day sunset & sleigh",
+    label: "Pink peonies & teddy bear",
+    featured: true,
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "A mesh toon bouquet of pink peonies and roses with pink bear and pink butterflies",
+  },
+  {
+    label: "Red roses & chocolates",
+    featured: true,
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "Deep red roses with a box of chocolates and candles at golden hour",
+  },
+  {
+    label: "Jirachi under the aurora",
     featured: true,
     swatch: "gold",
-    occasion: "Merry Christmas",
-    prompt: "Christmas day classic fir tree in a snowy houses village at sunset with flying papercraft Santa sleigh",
+    occasion: "Thinking of you",
+    prompt: "Jirachi flying under the aurora borealis with dandelions",
+  },
+  {
+    label: "Playful Bulbasaur & heart",
+    featured: true,
+    swatch: "pine",
+    occasion: "I love you",
+    prompt: "Bulbasaur in love with a vine heart",
+  },
+  {
+    label: "Bulbasaur & peony bouquet",
+    featured: true,
+    swatch: "pink",
+    occasion: "Just because",
+    prompt: "Bulbasaur with a bouquet of pink peonies",
   },
   {
     label: "Dandelion & green aurora",
@@ -131,35 +159,37 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "Merry Christmas",
     prompt: "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh",
   },
+  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
+  {
+    label: "Christmas Day sunset & sleigh",
+    swatch: "gold",
+    occasion: "Merry Christmas",
+    prompt: "Christmas day classic fir tree in a snowy houses village at sunset with flying papercraft Santa sleigh",
+  },
   {
     label: "Cozy paper house & pets",
-    featured: true,
     swatch: "christmas",
     occasion: "Merry Christmas",
     prompt: "Papercraft cozy Christmas house inside with a person, pet cat, dog, glowing tree and red roses",
   },
   {
     label: "Sunny paper house couple",
-    featured: true,
     swatch: "gold",
     occasion: "Merry Christmas",
     prompt: "Sunny day papercraft cozy Christmas house with a couple, pet cat, dog, glowing tree and red roses",
   },
   {
     label: "Flying Santa sleigh & roses",
-    featured: true,
     swatch: "christmas",
     occasion: "Merry Christmas",
     prompt: "Papercraft flying reindeer with Santa and red roses",
   },
   {
     label: "Cozy snowy cabin",
-    featured: true,
     swatch: "snow",
     occasion: "Merry Christmas",
     prompt: "Cozy snowy cabin with red roses at sunset",
   },
-  // (Additional holiday & year-round scenes, browsable inside “More prompt ideas”.)
   {
     label: "Santa’s flower courtyard",
     swatch: "pink",
@@ -226,12 +256,6 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     swatch: "orange",
     occasion: "Just because",
     prompt: "Cinematic pink cosmos and wildflowers in a meadow at sunset with golden sunflare, optical lens flare and dreamy bokeh — just because",
-  },
-  {
-    label: "Mesh toon peonies & bear",
-    swatch: "pink",
-    occasion: "I love you",
-    prompt: "A mesh toon bouquet of pink peonies and roses with pink bear and pink butterflies",
   },
   {
     label: "Photo bouquet",

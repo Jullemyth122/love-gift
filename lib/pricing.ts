@@ -1,6 +1,6 @@
 // Uniform global pass pricing (Christmas Sale active on 1-month & 3-month passes: $2.99 / $6.99, down from regular
 // $3.39 / $7.39; 1-year stays $14.99 and Lifetime stays $34.99), converted into the visitor's local currency via live FX.
-import { CHRISTMAS_SALE, PLANS, planIds, type PlanId } from "./plans.ts";
+import { activePlanUsd, CHRISTMAS_SALE, CHRISTMAS_SALE_ENDS_AT, isChristmasSaleActive, PLANS, planIds, type PlanId } from "./plans.ts";
 
 export type PriceRegion = "high" | "standard";
 
@@ -33,8 +33,8 @@ export const regionOf = (country?: string | null): PriceRegion => {
   return code && HIGH_INCOME_COUNTRIES.has(code) ? "high" : "standard";
 };
 
-/** A pass's dollar price (uniform worldwide across every country). */
-export const usdFor = (plan: PlanId, _region: PriceRegion = "standard") => PLANS[plan].usd;
+/** A pass's active dollar price (uniform worldwide across every country; reverts to regular price on Jan 1, 2027). */
+export const usdFor = (plan: PlanId, _region: PriceRegion = "standard", now = Date.now()) => activePlanUsd(plan, now);
 
 /** Pesos (and the Philippine wallets) are offered in the Philippines, and wherever the country isn't known. */
 export const pesoFor = (country?: string | null) => {
@@ -191,14 +191,14 @@ export function formatLocalPrice(currency: string, usdAmount: number, rate: numb
 }
 
 /** Returns the visitor's local currency display prices, or `null` for USD countries (so USD is never repeated twice). */
-export function localCurrencyFor(country?: string | null, rates?: Readonly<Record<string, number>>): LocalCurrency | null {
+export function localCurrencyFor(country?: string | null, rates?: Readonly<Record<string, number>>, now = Date.now()): LocalCurrency | null {
   const code = cleanCountry(country);
   const currency = !code ? "PHP" : COUNTRY_LOCAL_CURRENCY[code];
   if (!currency) return null;
   const rate = rates?.[currency] ?? FALLBACK_FX_RATES[currency];
   if (!rate || !Number.isFinite(rate) || rate <= 0) return null;
   const prices = Object.fromEntries(
-    planIds.map(id => [id, formatLocalPrice(currency, Number(PLANS[id].usd), rate)]),
+    planIds.map(id => [id, formatLocalPrice(currency, Number(activePlanUsd(id, now)), rate)]),
   ) as Record<PlanId, string>;
   const regularPrices = Object.fromEntries(
     planIds.map(id => [id, formatLocalPrice(currency, Number(PLANS[id].regularUsd), rate)]),
@@ -214,21 +214,21 @@ export type Pricing = {
   usd: Record<PlanId, string>;
   /** Regular pre-discount global USD prices, shown crossed out during the active sale. */
   regularUsd: Record<PlanId, string>;
-  sale: { active: boolean; label: string };
+  sale: { active: boolean; label: string; endsAt?: number };
   /** Visitor's real-time local currency equivalents, or null for USD countries (where no second currency is printed). */
   local: LocalCurrency | null;
 };
 
-export function pricingFor(country?: string | null, rates?: Readonly<Record<string, number>>): Pricing {
+export function pricingFor(country?: string | null, rates?: Readonly<Record<string, number>>, now = Date.now()): Pricing {
   const region = regionOf(country);
   return {
     country: cleanCountry(country),
     region,
     peso: pesoFor(country),
-    usd: Object.fromEntries(planIds.map(id => [id, usdFor(id, region)])) as Record<PlanId, string>,
+    usd: Object.fromEntries(planIds.map(id => [id, usdFor(id, region, now)])) as Record<PlanId, string>,
     regularUsd: Object.fromEntries(planIds.map(id => [id, PLANS[id].regularUsd])) as Record<PlanId, string>,
-    sale: { active: CHRISTMAS_SALE.active, label: CHRISTMAS_SALE.label },
-    local: localCurrencyFor(country, rates),
+    sale: { active: isChristmasSaleActive(now), label: CHRISTMAS_SALE.label, endsAt: CHRISTMAS_SALE_ENDS_AT },
+    local: localCurrencyFor(country, rates, now),
   };
 }
 
