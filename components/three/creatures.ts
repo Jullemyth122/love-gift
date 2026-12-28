@@ -5,8 +5,20 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { mix } from "@/lib/flower-spec";
 import { leafletGeometry, paint, random, softDisc } from "./flora";
 
-/** `poke`: tapped by the viewer; it reacts, and says how many seconds on its hearts should float up (if any). */
-export type Critter = { object: THREE.Object3D; update(t: number): void; poke?(): number | void; hearts?(): boolean; dispose?(): void };
+/**
+ * `poke`: tapped by the viewer; reacts and returns seconds until hearts float up, or `-1` if it spawns its own custom burst (no hearts).
+ * `hitObject`: optional moving child to hit-test for taps when a critter walks around inside `object`.
+ * `onPointer`: optional live pointer ray callback for interactive cursor reactions (e.g. playful dodging).
+ */
+export type Critter = {
+  object: THREE.Object3D;
+  hitObject?: THREE.Object3D;
+  update(t: number): void;
+  poke?(): number | void;
+  hearts?(): boolean;
+  onPointer?(ray: THREE.Ray | null, camRight: THREE.Vector3, camUp: THREE.Vector3): void;
+  dispose?(): void;
+};
 
 /* ---------- Shared helpers ---------- */
 

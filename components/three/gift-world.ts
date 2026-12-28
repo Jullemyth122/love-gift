@@ -1456,7 +1456,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         bulba.object.position.set(bulbasaurAt.x + (beside?.x ?? 0), 0, bulbasaurAt.z + (beside?.z ?? 0));
         stand.add(bulba.object);
         critters.push(bulba);
-        pokeables.push({ object: bulba.object, height: 0.72, critter: bulba });
+        pokeables.push({ object: bulba.hitObject ?? bulba.object, height: 0.72, critter: bulba });
       }
       if (arrangement.stage) { stand.position.copy(arrangement.stage); arrangement.group.add(stand); }
       else {
@@ -3432,6 +3432,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     following = false; aim.x = 0; aim.y = 0; // the hover's lean glides back; an orbit stays where it was left
     if (zoomedInBy()) { panTarget.x = 0; panTarget.y = 0; }
     collage?.hover?.(null);
+    for (const c of critters) c.onPointer?.(null, camRight, camUp);
   };
   canvas.addEventListener("pointermove", followMouse);
   canvas.addEventListener("pointerleave", leaveMouse);
@@ -3489,7 +3490,9 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (!hit) return false;
     if (hit.kind === "poke") {
       const delay = hit.item.critter?.poke?.();
-      pokeHearts.push({ at: boxNow() + (typeof delay === "number" ? delay : 0.15), object: hit.item.object, height: hit.item.height });
+      if (delay !== -1) {
+        pokeHearts.push({ at: boxNow() + (typeof delay === "number" ? delay : 0.15), object: hit.item.object, height: hit.item.height });
+      }
     } else {
       const was = wobbles.find(w => w.o === hit.o);
       if (was) was.at = boxNow(); else wobbles.push({ o: hit.o, base: hit.o.rotation.z, at: boxNow() });
@@ -3509,6 +3512,17 @@ export function createGiftWorld(host: HTMLElement, options: {
     return collage.pick(pointerRay);
   };
   const hover = (e: PointerEvent) => {
+    if (motion && !dragging && critters.some(c => c.onPointer)) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        pointerAt.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        camera.updateMatrixWorld();
+        pointerRay.setFromCamera(pointerAt, camera);
+        camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+        camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+        for (const c of critters) c.onPointer?.(pointerRay.ray, camRight, camUp);
+      }
+    }
     if (e.pointerType === "mouse" && !dragging && motion && bouquetPhysics && !unboxing && !booking && phase === "idle") {
       const bpCursor = bouquetPhysics.hover(e.clientX, e.clientY);
       if (bpCursor) {
