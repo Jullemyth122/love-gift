@@ -74,7 +74,7 @@ export type BulbaIkRig = {
   vineMeshes: THREE.Mesh[];
 };
 
-/** 4 quadruped leg IK chains matching the exact Maya bind bones in bulbasaur.v1.glb. */
+/** 4 quadruped leg IK chains matching the exact Maya bind bones in bulbasaur.v2.glb. */
 export const LEG_IK_CHAINS: Record<LegChainId, LegIkChainDef> = {
   pawFL: {
     id: "pawFL",

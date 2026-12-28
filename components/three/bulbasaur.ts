@@ -26,7 +26,7 @@ import {
   type Vec3Tuple,
 } from "./bulbasaur-ik";
 
-const MODEL_URL = "/models/bulbasaur.v1.glb";
+const MODEL_URL = "/models/bulbasaur.v2.glb";
 /** Stocky hero height in scene units (WALL-E 0.78, Jirachi 0.88, Snowman 0.90, EVE 1.00). */
 export const BULBASAUR_HEIGHT = 0.68;
 /** Ground footprint clearance radius for staging & obstacle avoidance. */
