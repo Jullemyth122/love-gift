@@ -5,6 +5,14 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { mix } from "@/lib/flower-spec";
 import { leafletGeometry, paint, random, softDisc } from "./flora";
 
+export type PokeHit = {
+  /** Normalized screen-space tap offset relative to critter center (-1..+1): +x is right, +y is down. */
+  screenDx: number;
+  screenDy: number;
+  /** World-space push direction away from the tap (horizontal XZ unit vector). */
+  pushDir: THREE.Vector3;
+};
+
 /**
  * `poke`: tapped by the viewer; reacts and returns seconds until hearts float up, or `-1` if it spawns its own custom burst (no hearts).
  * `hitObject`: optional moving child to hit-test for taps when a critter walks around inside `object`.
@@ -14,7 +22,7 @@ export type Critter = {
   object: THREE.Object3D;
   hitObject?: THREE.Object3D;
   update(t: number): void;
-  poke?(): number | void;
+  poke?(hit?: PokeHit): number | void;
   hearts?(): boolean;
   onPointer?(ray: THREE.Ray | null, camRight: THREE.Vector3, camUp: THREE.Vector3): void;
   dispose?(): void;

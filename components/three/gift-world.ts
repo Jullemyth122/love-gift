@@ -635,6 +635,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   const page = { from: 0, to: 0, since: -Infinity, length: 1 };
   let layers: Layer[] = [], critters: Critter[] = [];
   let asyncLoads: Promise<void>[] = [];
+  let bulbaShadersWarm = false;
   const trackLoad = () => {
     let resolve!: () => void;
     const p = new Promise<void>(r => { resolve = r; });
@@ -1449,8 +1450,9 @@ export function createGiftWorld(host: HTMLElement, options: {
         }, () => {
           const obj = bulba.object;
           const appear = () => { obj.visible = true; doneBulba(); if (!motion) render(); };
-          if (!obj.parent) return appear();
-          Promise.race([finish.precompile(obj), new Promise(done => setTimeout(done, 4000))]).then(appear, appear);
+          if (!obj.parent || bulbaShadersWarm) return appear();
+          bulbaShadersWarm = true;
+          Promise.race([finish.precompile(obj), new Promise(done => setTimeout(done, 450))]).then(appear, appear);
         }, motion);
         bulba.object.visible = false;
         bulba.object.position.set(bulbasaurAt.x + (beside?.x ?? 0), 0, bulbasaurAt.z + (beside?.z ?? 0));
@@ -2276,7 +2278,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (waitAsync && asyncLoads.length) {
         jobs.push(Promise.race([
           Promise.allSettled(asyncLoads),
-          new Promise<void>(done => setTimeout(done, 2200)),
+          new Promise<void>(done => setTimeout(done, 3800)),
         ]));
       }
       Promise.allSettled(jobs).then(release, release);
@@ -3444,7 +3446,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   const tapTarget = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
     camera.updateMatrixWorld();
-    let best: { kind: "poke"; item: (typeof pokeables)[number]; z: number } | { kind: "bloom"; o: THREE.Object3D; z: number } | null = null;
+    let best: { kind: "poke"; item: (typeof pokeables)[number]; z: number; dx: number; dy: number } | { kind: "bloom"; o: THREE.Object3D; z: number } | null = null;
     for (const item of pokeables) {
       if (!item.object.visible || !item.object.parent) continue;
       item.object.getWorldPosition(pokeA); item.object.getWorldScale(pokeScale);
@@ -3453,8 +3455,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       const foot = onScreen(pokeA, rect), head = onScreen(pokeB, rect);
       const tall = Math.abs(foot.y - head.y), cx = (foot.x + head.x) / 2, cy = (foot.y + head.y) / 2;
       // (A box about it: as wide as it is tall for a cat, two thirds for someone standing; never under 26 px to hit.)
-      const halfW = Math.max(26, tall * (item.height < 0.6 ? 0.9 : 0.42)), halfH = Math.max(26, tall * 0.6);
-      if (Math.abs(x - cx) < halfW && Math.abs(y - cy) < halfH && (!best || foot.z < best.z)) best = { kind: "poke", item, z: foot.z };
+      const halfW = Math.max(26, tall * (item.height < 0.6 ? 0.9 : 0.48)), halfH = Math.max(26, tall * 0.62);
+      if (Math.abs(x - cx) < halfW && Math.abs(y - cy) < halfH && (!best || foot.z < best.z)) {
+        best = { kind: "poke", item, z: foot.z, dx: THREE.MathUtils.clamp((x - cx) / halfW, -1, 1), dy: THREE.MathUtils.clamp((y - cy) / halfH, -1, 1) };
+      }
     }
     if (best || !current) return best;
     for (const o of current.blooms) {
@@ -3484,12 +3488,28 @@ export function createGiftWorld(host: HTMLElement, options: {
       return { x: rect.left + at.x, y: rect.top + at.y };
     });
   });
+  const pokePush = new THREE.Vector3(), pokeFwd = new THREE.Vector3();
   /** A tap on someone: they react, and hearts float up from them. On a flower: it sways and lets fall a few petals. */
   const pokeAt = (clientX: number, clientY: number) => {
     const hit = tapTarget(clientX, clientY);
     if (!hit) return false;
     if (hit.kind === "poke") {
-      const delay = hit.item.critter?.poke?.();
+      // Compute world-space horizontal push vector AWAY from where the viewer tapped!
+      camera.updateMatrixWorld();
+      camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      camRight.y = 0;
+      if (camRight.lengthSq() > 1e-6) camRight.normalize();
+      camera.getWorldDirection(pokeFwd);
+      pokeFwd.y = 0;
+      if (pokeFwd.lengthSq() > 1e-6) pokeFwd.normalize();
+      // Hitting left side (dx < 0) pushes right (+camRight); hitting right (dx > 0) pushes left (-camRight);
+      // hitting center pushes away from the camera (+pokeFwd).
+      pokePush.set(0, 0, 0)
+        .addScaledVector(camRight, -hit.dx * 1.15)
+        .addScaledVector(pokeFwd, 0.55 - Math.abs(hit.dx) * 0.25);
+      if (pokePush.lengthSq() < 1e-5) pokePush.copy(pokeFwd);
+      pokePush.normalize();
+      const delay = hit.item.critter?.poke?.({ screenDx: hit.dx, screenDy: hit.dy, pushDir: pokePush.clone() });
       if (delay !== -1) {
         pokeHearts.push({ at: boxNow() + (typeof delay === "number" ? delay : 0.15), object: hit.item.object, height: hit.item.height });
       }

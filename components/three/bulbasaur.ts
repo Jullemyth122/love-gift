@@ -1,32 +1,32 @@
 // Bulbasaur: fully skeletally rigged 151-bone Pokémon character loaded from /models/bulbasaur.v1.glb.
 // Features:
-//  - Lively, non-robotic quadruped walk (0.46 m/s) with head-leads-turn anticipation, snappy asymmetric gait,
-//    grounded flat-foot contact on y = 0, weight shift, floppy ears, springy bulb follow-through & organic idle beats.
-//  - Annoyed tumble / tip-over on tap (NO jumping / NO backflip!): flinches, rolls sideways onto his round green
-//    bulb with all 4 chunky paws kicking in the air + painted green Razor Leaf burst, then heaves right back upright
-//    and shakes himself off. Non-interruptible state-machine clip!
-//  - Clean, smooth, un-twisted symmetrical vine cradling on bouquets & single roses (0.0mm detachment).
-//  - Committed one-shot non-interruptible cursor dodge: smoothly turns left or right (~53°, not a full spin) and
-//    raises his vine(s) high away from the cursor, holds cleanly with ZERO jitter, then settles back smoothly.
+//  - O(1) per-bone vine IK (zero recursive subtree updates -> silky 60 FPS).
+//  - Naturally seated white fangs tucked cleanly beneath the upper lip (zero lip poking).
+//  - Directional, foot-to-body synchronized knock-over & push-up recovery on tap: falls away from the exact
+//    direction poked (left, right, backward onto his round bulb, or forward stumble), starting from slipping feet
+//    through hips/spine/head/bulb/vines, with painted green Razor Leaf burst (zero pink hearts).
+//  - Graceful over-the-shoulder vine arches symmetrically cradling bouquets & single roses (0.0mm detachment).
+//  - Committed one-shot non-interruptible cursor dodge (smooth ±38° turn left/right + vine lift, zero jitter).
+//  - Lively, non-robotic quadruped trot with head-leads-turn anticipation & grounded flat-foot contact.
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Move } from "@/lib/flower-spec";
 import { feelings } from "@/lib/lexicon";
 import { smooth } from "./flora";
 import { loadModel, share } from "./robots";
-import type { Critter } from "./creatures";
+import type { Critter, PokeHit } from "./creatures";
 
 const MODEL_URL = "/models/bulbasaur.v1.glb";
 /** Stocky hero height in scene units (WALL-E 0.78, Jirachi 0.88, Snowman 0.90, EVE 1.00). */
 export const BULBASAUR_HEIGHT = 0.68;
 /** Ground footprint clearance radius for staging & obstacle avoidance. */
 export const BULBASAUR_ROOM = 0.30;
-/** Committed annoyed tip-over & get-back-up duration on tap (non-interruptible!). */
-const TUMBLE_DURATION = 1.66;
-/** Committed cheeky turn-away & vine-raise cursor dodge duration (non-interruptible!). */
-const DODGE_DURATION = 1.65;
-/** Pivot height for rolling sideways onto his round back bulb while staying flush on y = 0. */
-const ROLL_PIVOT_Y = 0.255;
+/** Committed directional foot-to-body fall & push-up recovery duration on tap (non-interruptible!). */
+const FALL_DURATION = 1.58;
+/** Committed cheeky turn-away & vine-lift cursor dodge duration (non-interruptible!). */
+const DODGE_DURATION = 1.55;
+/** Torso roll/pitch pivot height above floor. */
+const FALL_PIVOT_Y = 0.245;
 
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -194,7 +194,7 @@ function getLeafAssets(): { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMa
   return { geo: sharedLeafGeo, mat: sharedLeafMat };
 }
 
-/* ---------- Rig Bone & Smooth Un-Twisted 3D Vine IK Helpers ---------- */
+/* ---------- Rig Bone & Fast O(1) 3D Vine IK Helpers ---------- */
 
 type BoneRec = {
   o: THREE.Object3D;
@@ -213,11 +213,11 @@ type VineChain = {
 };
 
 type BulbaRig = {
-  /** Moves across X/Z on y = 0 and faces Bulbasaur's heading (including smooth turn-away dodge). */
+  /** Moves across X/Z on y = 0 and faces Bulbasaur's heading. */
   walker: THREE.Group;
-  /** Centered at Bulbasaur's torso core so tipping over onto his round bulb rolls flush on y = 0! */
-  rollPivot: THREE.Group;
-  /** Squash/stretch & grounded body frame inside rollPivot. */
+  /** Centered at Bulbasaur's torso core for grounded directional side/back/front falls. */
+  fallPivot: THREE.Group;
+  /** Squash/stretch & grounded body frame inside fallPivot. */
   root: THREE.Group;
   bones: Map<string, BoneRec>;
 };
@@ -226,6 +226,7 @@ const tmpQ = new THREE.Quaternion();
 const tmpQ2 = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
+const tmpS = new THREE.Vector3();
 const tmpU = new THREE.Vector3();
 const tmpW = new THREE.Vector3();
 const tmpBez0 = new THREE.Vector3();
@@ -237,8 +238,9 @@ const tmpParentQInv = new THREE.Quaternion();
 const tmpAimDir = new THREE.Vector3();
 const tmpActualPos = new THREE.Vector3();
 const tmpTargetWorld = new THREE.Vector3();
-const bezSamples: THREE.Vector3[] = Array.from({ length: 65 }, () => new THREE.Vector3());
-const bezCumLen = new Float64Array(65);
+const tmpInvRoot = new THREE.Matrix4();
+const bezSamples: THREE.Vector3[] = Array.from({ length: 57 }, () => new THREE.Vector3());
+const bezCumLen = new Float64Array(57);
 
 function resetBone(b?: BoneRec) {
   if (!b) return;
@@ -254,7 +256,7 @@ function turnBone(b: BoneRec | undefined, modelAxis: THREE.Vector3, radians: num
   b.o.quaternion.multiply(tmpQ2);
 }
 
-/** Translates a bone in MODEL-SPACE (used for 3D eyelid blinking, upper lip lift & visible white fangs!). */
+/** Translates a bone in MODEL-SPACE (used for 3D eyelid blinking & gentle upper lip lift). */
 function shiftBone(b: BoneRec | undefined, dx: number, dy: number, dz: number) {
   if (!b || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6 && Math.abs(dz) < 1e-6)) return;
   tmpV.set(dx, dy, dz).applyQuaternion(b.wInv);
@@ -281,19 +283,20 @@ function easeOutCubic(x: number) {
 
 function easeOutBack(x: number) {
   const c = THREE.MathUtils.clamp(x, 0, 1);
-  const c1 = 1.35;
+  const c1 = 1.25;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
 }
 
 /**
- * Smoothly keeps approach vine points outside Bulbasaur's head, cheeks, mouth, and torso
- * without abrupt bends or face clipping.
+ * Smoothly keeps approach vine points strictly outside Bulbasaur's head, eyes, cheeks, and back bulb
+ * without sharp kinks or face clipping.
  */
 function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1, strength = 1) {
   if (strength <= 0) return;
-  const rx = 0.285, ry = 0.220, rz = 0.265;
-  const cx = 0, cy = 0.275, cz = 0.145;
+  // Head & cheeks ellipsoid
+  const rx = 0.275, ry = 0.235, rz = 0.265;
+  const cx = 0, cy = 0.285, cz = 0.145;
   const hx = (p.x - cx) / rx;
   const hy = (p.y - cy) / ry;
   const hz = (p.z - cz) / rz;
@@ -302,7 +305,7 @@ function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1, strength = 1
     const inv = 1 / Math.sqrt(hDist2);
     const ox = p.x, oy = p.y, oz = p.z;
     const pushX = Math.abs(hx) < 0.24 ? sideSign * rx : hx * inv * rx;
-    let tx = THREE.MathUtils.lerp(ox, pushX, 0.88);
+    let tx = THREE.MathUtils.lerp(ox, pushX, 0.85);
     let ty = cy + hy * inv * ry;
     let tz = cz + hz * inv * rz;
     const nx = (tx - cx) / rx;
@@ -321,7 +324,24 @@ function pushOutsideHeadAndBody(p: THREE.Vector3, sideSign: 1 | -1, strength = 1
       THREE.MathUtils.lerp(oz, tz, strength),
     );
   }
-  if (p.y < 0.07) p.y = 0.07;
+  // Back bulb ellipsoid (keeps over-the-shoulder vines clear of the green bulb!)
+  const bx = p.x / 0.27;
+  const by = (p.y - 0.48) / 0.22;
+  const bz = (p.z + 0.14) / 0.26;
+  const bDist2 = bx * bx + by * by + bz * bz;
+  if (bDist2 < 1.0 && bDist2 > 1e-6) {
+    const inv = 1.03 / Math.sqrt(bDist2);
+    const ox = p.x, oy = p.y, oz = p.z;
+    const tx = Math.abs(bx) < 0.2 ? sideSign * 0.28 : bx * inv * 0.27;
+    const ty = 0.48 + by * inv * 0.22;
+    const tz = -0.14 + bz * inv * 0.26;
+    p.set(
+      THREE.MathUtils.lerp(ox, tx, strength),
+      THREE.MathUtils.lerp(oy, ty, strength),
+      THREE.MathUtils.lerp(oz, tz, strength),
+    );
+  }
+  if (p.y < 0.08) p.y = 0.08;
 }
 
 /** Precomputes exact segment lengths (in rig.root space) and bind-pose child directions (in each bone's parent frame). */
@@ -363,8 +383,8 @@ function evalBezier(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, p3:
 
 /**
  * Generates silky, untwisted arc-length-matched 3D joint positions in rig.root space:
- *  - Segments 0..approachCount-1: smooth 4-pass Laplacian-relaxed C2 Bézier sweeping cleanly around the lower cheeks.
- *  - Segments approachCount..21: gentle curved green leaf-tip hug around the bouquet waist or flower stem (ZERO kinks!).
+ *  - Segments 0..approachCount-1: smooth 4-pass Laplacian-relaxed over-the-shoulder C2 Bézier arch (NO hula-hoops!).
+ *  - Segments approachCount..21: gentle curved green leaf-tip cradle around the bouquet waist or flower stem.
  */
 function buildApproachAndCoil(
   chain: VineChain,
@@ -380,7 +400,7 @@ function buildApproachAndCoil(
   coilDir: 1 | -1,
   coilRisePerSeg: number,
   approachCount: number,
-  handleScale = 0.16,
+  handleScale = 0.12,
 ) {
   const n = chain.bones.length;
   tmpU.copy(coilRefRight).addScaledVector(coilAxis, -coilRefRight.dot(coilAxis));
@@ -404,7 +424,7 @@ function buildApproachAndCoil(
     .normalize();
 
   const targetApproachLen = chain.segLens.slice(0, approachCount).reduce((a, b) => a + b, 0);
-  const handleBack = Math.min(handleScale, targetApproachLen * 0.22);
+  const handleBack = Math.min(handleScale, targetApproachLen * 0.20);
   tmpBez0.copy(startPt);
   tmpBez2.copy(tmpBez3).addScaledVector(tmpV2, -handleBack);
 
@@ -413,11 +433,10 @@ function buildApproachAndCoil(
     evalBezier(tmpBez0, tmpBez1, tmpBez2, tmpBez3, 0, bezSamples[0]);
     for (let s = 1; s < bezSamples.length; s++) {
       evalBezier(tmpBez0, tmpBez1, tmpBez2, tmpBez3, s / (bezSamples.length - 1), bezSamples[s]);
-      const wIn = smooth(2, 14, s);
-      const wOut = 1 - smooth(bezSamples.length - 10, bezSamples.length - 2, s);
+      const wIn = smooth(2, 12, s);
+      const wOut = 1 - smooth(bezSamples.length - 9, bezSamples.length - 2, s);
       pushOutsideHeadAndBody(bezSamples[s], sideSign, wIn * wOut);
     }
-    // 4-pass Laplacian relaxation guarantees silky curvature with ZERO sharp elbows or vine twists!
     for (let pass = 0; pass < 4; pass++) {
       for (let s = 1; s < bezSamples.length - 1; s++) {
         bezSamples[s].x = 0.25 * bezSamples[s - 1].x + 0.5 * bezSamples[s].x + 0.25 * bezSamples[s + 1].x;
@@ -435,9 +454,9 @@ function buildApproachAndCoil(
   };
 
   let lo = 0.02;
-  let hi = 0.62;
+  let hi = 0.58;
   if (sampleLength(lo) < targetApproachLen) {
-    for (let it = 0; it < 7; it++) {
+    for (let it = 0; it < 6; it++) {
       const mid = 0.5 * (lo + hi);
       if (sampleLength(mid) < targetApproachLen) lo = mid;
       else hi = mid;
@@ -469,40 +488,58 @@ function buildApproachAndCoil(
     const L = chain.segLens[i];
     const dz = coilRisePerSeg;
     const horiz = Math.sqrt(Math.max(1e-6, L * L - dz * dz));
-    const sinHalf = THREE.MathUtils.clamp(horiz / (2 * Math.max(0.015, coilRadius)), 0.05, 0.96);
-    const dTheta = 2 * Math.asin(sinHalf);
+    const sinHalf = THREE.MathUtils.clamp(horiz / (2 * Math.max(0.015, coilRadius)), 0.05, 0.92);
+    // Keep the bulbous green leaf tip (joints 18..21) gently curved (<= 22° per bone) so the
+    // sculpted leaf bud NEVER shears, pinches, or exposes its seam!
+    const rawDTheta = 2 * Math.asin(sinHalf);
+    const dTheta = i >= 18 ? Math.min(rawDTheta, 0.36) : Math.min(rawDTheta, 0.88);
     theta += coilDir * dTheta;
     h += dz;
-    chain.pts[i + 1].set(actualCoilOriginX, actualCoilOriginY, actualCoilOriginZ)
-      .addScaledVector(tmpU, coilRadius * Math.cos(theta))
-      .addScaledVector(tmpW, coilRadius * Math.sin(theta))
-      .addScaledVector(coilAxis, h);
+    if (i >= 18) {
+      // Smooth gentle tangent extension for the bulbous leaf tip hugging right along the outer surface!
+      const tipR = coilRadius + (i - 17) * 0.002;
+      chain.pts[i + 1].set(actualCoilOriginX, actualCoilOriginY, actualCoilOriginZ)
+        .addScaledVector(tmpU, tipR * Math.cos(theta))
+        .addScaledVector(tmpW, tipR * Math.sin(theta))
+        .addScaledVector(coilAxis, h);
+    } else {
+      chain.pts[i + 1].set(actualCoilOriginX, actualCoilOriginY, actualCoilOriginZ)
+        .addScaledVector(tmpU, coilRadius * Math.cos(theta))
+        .addScaledVector(tmpW, coilRadius * Math.sin(theta))
+        .addScaledVector(coilAxis, h);
+    }
   }
 }
 
-/** Sequential twist-minimized 3D IK aimer orienting every vine bone smoothly onto `chain.pts[0..21]`. */
+/**
+ * FAST O(1)-per-bone 3D IK aimer: avoids O(N²) recursive `updateMatrixWorld(true)` calls!
+ * Assumes `rigRoot.matrixWorld` (and ancestor bone `chain.bones[0].o.parent.matrixWorld`) is already current.
+ */
 function aimVineChain(chain: VineChain, rigRoot: THREE.Object3D, tipOutDir?: THREE.Vector3) {
   const n = chain.bones.length;
-  rigRoot.updateMatrixWorld(true);
-  const rootWorldQ = rigRoot.getWorldQuaternion(tmpQ2);
+  rigRoot.matrixWorld.decompose(tmpV, tmpQ2, tmpS); // tmpQ2 = rootWorldQ
 
   for (let i = 0; i < n; i++) {
     const b = chain.bones[i];
     const parent = b.o.parent;
     if (!parent) continue;
-    parent.updateMatrixWorld(true);
-    parent.getWorldQuaternion(tmpParentQ);
+
+    // O(1) parent world quaternion & current bone world position (ZERO recursive subtree walk!)
+    parent.matrixWorld.decompose(tmpV, tmpParentQ, tmpS);
     tmpParentQInv.copy(tmpParentQ).invert();
 
+    // Update this bone's matrixWorld from parent so we have its exact live world origin
+    b.o.updateMatrix();
+    b.o.matrixWorld.multiplyMatrices(parent.matrixWorld, b.o.matrix);
+
     if (i < n - 1) {
-      b.o.updateMatrixWorld(true);
-      b.o.getWorldPosition(tmpActualPos);
+      tmpActualPos.setFromMatrixPosition(b.o.matrixWorld);
       tmpTargetWorld.copy(chain.pts[i + 1]).applyMatrix4(rigRoot.matrixWorld);
       tmpAimDir.subVectors(tmpTargetWorld, tmpActualPos);
       if (tmpAimDir.lengthSq() < 1e-8) continue;
       tmpAimDir.normalize();
     } else if (tipOutDir) {
-      tmpAimDir.copy(tipOutDir).applyQuaternion(rootWorldQ).normalize();
+      tmpAimDir.copy(tipOutDir).applyQuaternion(tmpQ2).normalize();
     } else {
       continue;
     }
@@ -510,7 +547,9 @@ function aimVineChain(chain: VineChain, rigRoot: THREE.Object3D, tipOutDir?: THR
     tmpAimDir.applyQuaternion(tmpParentQInv).normalize();
     tmpQ.setFromUnitVectors(chain.restDirsParent[i], tmpAimDir);
     b.o.quaternion.copy(b.q0).premultiply(tmpQ);
-    b.o.updateMatrixWorld(true);
+    // O(1) single-bone matrix update so child bone (i + 1) reads exact live parent.matrixWorld!
+    b.o.updateMatrix();
+    b.o.matrixWorld.multiplyMatrices(parent.matrixWorld, b.o.matrix);
   }
 }
 
@@ -526,7 +565,7 @@ function measureBouquetWaistRadius(obj: THREE.Object3D, tieY: number): number {
     const pos = o.geometry?.getAttribute?.("position");
     if (!pos) return;
     toRoot.multiplyMatrices(rootInv, o.matrixWorld);
-    const step = Math.max(1, Math.floor(pos.count / 180));
+    const step = Math.max(1, Math.floor(pos.count / 120));
     for (let i = 0; i < pos.count; i += step) {
       v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
       if (Math.abs(v.y - tieY) < 0.032) {
@@ -543,18 +582,18 @@ function measureBouquetWaistRadius(obj: THREE.Object3D, tieY: number): number {
 function buildRig(tpl: BulbaTemplate): BulbaRig {
   const clone = cloneSkinned(tpl.scene);
   const walker = new THREE.Group();
-  const rollPivot = new THREE.Group();
-  rollPivot.position.set(0, ROLL_PIVOT_Y, 0);
+  const fallPivot = new THREE.Group();
+  fallPivot.position.set(0, FALL_PIVOT_Y, 0);
   const root = new THREE.Group();
-  root.position.set(0, -ROLL_PIVOT_Y, 0);
+  root.position.set(0, -FALL_PIVOT_Y, 0);
 
   const inner = new THREE.Group();
   clone.position.set(-tpl.centerX, -tpl.minY, -tpl.centerZ);
   inner.scale.setScalar(tpl.scale);
   inner.add(clone);
   root.add(inner);
-  rollPivot.add(root);
-  walker.add(rollPivot);
+  fallPivot.add(root);
+  walker.add(fallPivot);
   walker.updateMatrixWorld(true);
 
   const bones = new Map<string, BoneRec>();
@@ -577,7 +616,7 @@ function buildRig(tpl: BulbaTemplate): BulbaRig {
     o.frustumCulled = false;
   });
 
-  return { walker, rollPivot, root, bones };
+  return { walker, fallPivot, root, bones };
 }
 
 /* ---------- Textured 3D Botanical Leaf Vortex Burst (replaces pink hearts on tap!) ---------- */
@@ -595,7 +634,7 @@ type LeafParticle = {
 
 function createLeafBurstSystem(parent: THREE.Group) {
   const { geo, mat } = getLeafAssets();
-  const LEAF_COUNT = 34;
+  const LEAF_COUNT = 30;
   const leaves: LeafParticle[] = [];
   const holder = new THREE.Group();
   parent.add(holder);
@@ -619,14 +658,14 @@ function createLeafBurstSystem(parent: THREE.Group) {
   }
 
   let burstCount = 0;
-  const trigger = (origin: THREE.Vector3) => {
+  const trigger = (origin: THREE.Vector3, biasX = 0, biasZ = 0) => {
     burstCount++;
     for (let i = 0; i < leaves.length; i++) {
       const lf = leaves[i];
       const ang = (i / leaves.length) * Math.PI * 2 + burstCount * 0.7 + ((i * 37) % 10) * 0.05;
-      const radial = 0.62 + ((i * 19 + burstCount * 7) % 13) * 0.085;
-      const swirl = (i % 2 === 0 ? 1 : -1) * (0.48 + ((i * 11) % 7) * 0.08);
-      const lift = 0.88 + ((i * 23 + burstCount * 3) % 11) * 0.11;
+      const radial = 0.58 + ((i * 19 + burstCount * 7) % 13) * 0.08;
+      const swirl = (i % 2 === 0 ? 1 : -1) * (0.45 + ((i * 11) % 7) * 0.07);
+      const lift = 0.85 + ((i * 23 + burstCount * 3) % 11) * 0.11;
 
       lf.mesh.position.set(
         origin.x + Math.cos(ang) * 0.14,
@@ -634,9 +673,9 @@ function createLeafBurstSystem(parent: THREE.Group) {
         origin.z + Math.sin(ang) * 0.14,
       );
       lf.vel.set(
-        Math.cos(ang) * radial - Math.sin(ang) * swirl,
+        Math.cos(ang) * radial - Math.sin(ang) * swirl + biasX * 0.45,
         lift,
-        Math.sin(ang) * radial + Math.cos(ang) * swirl,
+        Math.sin(ang) * radial + Math.cos(ang) * swirl + biasZ * 0.45,
       );
       lf.spin.set(
         (i % 2 ? 1 : -1) * (4.2 + (i % 5) * 1.2),
@@ -647,7 +686,7 @@ function createLeafBurstSystem(parent: THREE.Group) {
       lf.mesh.scale.setScalar(0.01);
       lf.mesh.visible = true;
       lf.age = 0;
-      lf.life = 1.85 + (i % 7) * 0.16;
+      lf.life = 1.75 + (i % 7) * 0.15;
       lf.landed = false;
     }
   };
@@ -668,7 +707,7 @@ function createLeafBurstSystem(parent: THREE.Group) {
         lf.vel.y -= 2.45 * dt;
         lf.vel.x *= drag;
         lf.vel.z *= drag;
-        const flutter = Math.sin(lf.age * 10.5 + lf.seed) * 0.32;
+        const flutter = Math.sin(lf.age * 10.5 + lf.seed) * 0.30;
         lf.mesh.position.x += (lf.vel.x + Math.cos(lf.seed) * flutter) * dt;
         lf.mesh.position.y += lf.vel.y * dt;
         lf.mesh.position.z += (lf.vel.z + Math.sin(lf.seed) * flutter) * dt;
@@ -745,15 +784,20 @@ export function bulbasaurCast(cast: {
   let born = -1;
   const baseFacing = cast.facing ?? 0;
 
-  // Non-interruptible Animation State Machine:
-  //  - "tumble": poked -> annoyed flinch, tips sideways onto round back bulb, kicks paws in air, rolls right back up + shake-off!
-  //  - "dodge": cursor nears held flower -> commits a single smooth turn-left/right + vine-raise clip (ZERO jitter/interruptions!).
-  //  - "roam": lively quadruped trot with head-leads-turn anticipation & expressive idle beats.
-  let tumbleStart = -99;
-  let tumblePending = false;
-  let tumbleLeafFired = false;
-  let tumbleSide: 1 | -1 = 1;
+  // Non-interruptible Directional Fall State:
+  //  - Falls in the EXACT direction pushed (local X = side left/right, local Z = backward onto bulb or forward stumble!)
+  //  - Sequential foot-to-body chain: feet slip FIRST -> hips drop -> spine curls -> head lags -> body collapses -> feet plant -> push up!
+  let fallStart = -99;
+  let fallPending = false;
+  let fallPendingHit: PokeHit | undefined;
+  let fallLeafFired = false;
+  let fallLocalX = 1; // +1 = falls toward Bulbasaur's left (+X), -1 = right (-X)
+  let fallLocalZ = 0; // -1 = falls backward onto bulb (-Z), +1 = stumbles forward (+Z)
+  let fallWorldDirX = 1;
+  let fallWorldDirZ = 0;
+  let fallAltSign: 1 | -1 = 1;
 
+  // Non-interruptible Committed Cursor Dodge State:
   let dodgeStart = -99;
   let dodgeCooldownUntil = -99;
   let dodgeSide: 1 | -1 = 1;
@@ -762,20 +806,20 @@ export function bulbasaurCast(cast: {
   const pointerDir = new THREE.Vector3();
   const liveCamRight = new THREE.Vector3(1, 0, 0);
 
-  // Lively Grounded Quadruped Roaming State (head looks toward next waypoint BEFORE legs step!)
+  // Lively Grounded Quadruped Roaming State
   const roamRadius = hasFriend ? 0.34 : 0.72;
   let walkX = 0;
   let walkZ = 0;
   let walkYaw = baseFacing;
   let walkGoalX = 0;
   let walkGoalZ = 0;
-  let walkPausedUntil = 1.9;
+  let walkPausedUntil = 1.8;
   let walkPhase = 0;
   let walkSpeed = 0;
   let walkStepIdx = 0;
   let idleBeatKind: "look" | "sniff" | "earperk" = "look";
 
-  // Smoothly interpolated pose blends (eliminates every single snap/pop!)
+  // Smoothly interpolated pose blends
   let heartBlend = 0;
   let pawWaveBlend = 0;
   let headYawNow = 0;
@@ -789,8 +833,6 @@ export function bulbasaurCast(cast: {
   let bBelly: BoneRec | undefined;
   let bHead: BoneRec | undefined;
   let bJaw: BoneRec | undefined;
-  let bLTeeth: BoneRec | undefined;
-  let bRTeeth: BoneRec | undefined;
   let bUpLipMid: BoneRec[] = [];
   let bUpLipSide: BoneRec[] = [];
   let bTongue: BoneRec[] = [];
@@ -848,8 +890,6 @@ export function bulbasaurCast(cast: {
     bBelly = get("belly_BndJ");
     bHead = get("head_BndJ");
     bJaw = get("jaw_BndJ");
-    bLTeeth = get("L_teeth_BndJ");
-    bRTeeth = get("R_teeth_BndJ");
     bUpLipMid = [get("C_up_lip_BndJ"), get("L_A_up_lip_BndJ"), get("R_A_up_lip_BndJ")].filter((b): b is BoneRec => Boolean(b));
     bUpLipSide = [get("L_B_up_lip_BndJ"), get("R_B_up_lip_BndJ"), get("L_C_up_lip_BndJ"), get("R_C_up_lip_BndJ")].filter((b): b is BoneRec => Boolean(b));
     bTongue = seq("thongue_", 1, 3);
@@ -899,9 +939,8 @@ export function bulbasaurCast(cast: {
   const burstOrigin = new THREE.Vector3();
 
   /**
-   * Snappy, asymmetric quadruped gait (NOT a robotic sine wave!):
-   *  - Quick paw-lift & crisp forward reach during swing (`pow(sin, 0.72)`).
-   *  - Grounded flat-foot push-off during stance (`wrist/ankle` counter-rotates flat onto `y = 0`).
+   * Snappy, asymmetric quadruped gait with grounded flat paws.
+   * Also accepts directional limb overrides during synchronized foot-to-body falls!
    */
   const driveLeg = (
     upper: BoneRec | undefined,
@@ -910,20 +949,22 @@ export function bulbasaurCast(cast: {
     phase: number,
     amp: number,
     crouch: number,
-    kickBoost = 0,
+    extraPitch = 0,
+    extraSplay = 0,
+    extraKnee = 0,
   ) => {
-    if (amp < 1e-4 && crouch < 1e-4 && kickBoost < 1e-4) return;
+    if (amp < 1e-4 && crouch < 1e-4 && Math.abs(extraPitch) < 1e-4 && Math.abs(extraSplay) < 1e-4 && Math.abs(extraKnee) < 1e-4) return;
     const s = Math.sin(phase);
     const c = Math.cos(phase);
-    const swing = s > 0 ? Math.pow(s, 0.72) : 0; // snappy upward paw lift
+    const swing = s > 0 ? Math.pow(s, 0.72) : 0;
     const strideFwd = -c * 0.42 * amp;
     const liftBend = swing * 0.64 * amp;
     const crouchBend = crouch * 0.42;
-    const kick = kickBoost * (Math.sin(phase * 1.15) * 0.52);
 
-    turnBone(upper, RIGHT, strideFwd - liftBend * 0.46 - crouchBend * 0.55 + kick);
-    turnBone(mid, RIGHT, liftBend * 0.96 + crouchBend * 0.95 + Math.abs(kick) * 0.65);
-    turnBone(lower, RIGHT, -strideFwd * 0.84 - liftBend * 0.36 - crouchBend * 0.40 - kick * 0.45);
+    turnBone(upper, RIGHT, strideFwd - liftBend * 0.46 - crouchBend * 0.55 + extraPitch);
+    if (Math.abs(extraSplay) > 1e-4) turnBone(upper, FWD, extraSplay);
+    turnBone(mid, RIGHT, liftBend * 0.96 + crouchBend * 0.95 + extraKnee);
+    turnBone(lower, RIGHT, -strideFwd * 0.84 - liftBend * 0.36 - crouchBend * 0.40 - extraPitch * 0.35);
   };
 
   const animateFrame = (_e: number, t: number) => {
@@ -934,75 +975,107 @@ export function bulbasaurCast(cast: {
     // 1. Step painted botanical leaf burst physics
     leafBurst.step(dt);
 
-    // 2. Non-Interruptible Committed "Tumble" Clip (poked -> annoyed tip-over on round bulb -> kick legs -> get right back up!)
-    const tumbleAge = t - tumbleStart;
-    const tumbling = tumbleAge >= 0 && tumbleAge < TUMBLE_DURATION;
-    let tumbleRoll = 0;
-    let tumbleSlideX = 0;
-    let tumblePivotLiftY = 0;
-    let tumbleKick = 0;
-    let tumbleAnnoyed = 0;
-    let tumbleShake = 0;
+    // 2. Directional, Foot-to-Body Synchronized Fall & Push-Up Recovery (NO rigid-statue rotation, NO jumping!)
+    const fallAge = t - fallStart;
+    const falling = fallAge >= 0 && fallAge < FALL_DURATION;
+    let fallRoll = 0;
+    let fallPitch = 0;
+    let fallSlideX = 0;
+    let fallSlideZ = 0;
+    let fallPivotDropY = 0;
+    let footSlipPhase = 0;   // 0..1: feet slip FIRST (0.00-0.22s)!
+    let bodyDownPhase = 0;   // 0..1: torso follows feet down (0.14-0.54s) & holds until 1.00s!
+    let strugglePhase = 0;   // 0..1: annoyed struggle & vine brace (0.52-1.00s)!
+    let recoverHeadLead = 0; // 0..1: head & chest lift FIRST while paws plant (0.98-1.36s)!
+    let fallAnnoyed = 0;
+    let fallShake = 0;
     let crouch = 0;
     let squashY = 1;
     let squashXZ = 1;
 
-    if (tumbling) {
-      const p = tumbleAge / TUMBLE_DURATION;
-      if (!tumbleLeafFired) {
-        tumbleLeafFired = true;
+    if (falling) {
+      const p = fallAge / FALL_DURATION;
+      if (!fallLeafFired) {
+        fallLeafFired = true;
         burstOrigin.set(walkX, 0.08, walkZ);
-        leafBurst.trigger(burstOrigin);
+        leafBurst.trigger(burstOrigin, fallWorldDirX, fallWorldDirZ);
       }
-      const maxRoll = 2.62; // ~150° — tipped right over onto his chunky green back bulb!
-      if (p < 0.21) {
-        // Phase 1: Startled flinch & sideways roll/tip over onto his bulb (NO jumping!)
-        const u = easeInOutCubic(p / 0.21);
-        tumbleRoll = tumbleSide * maxRoll * u;
-        tumbleSlideX = tumbleSide * 0.095 * u;
-        tumbleAnnoyed = smooth(0, 0.08, p);
-        squashY = 1 - 0.06 * Math.sin(u * Math.PI);
-        squashXZ = 1 + 0.05 * Math.sin(u * Math.PI);
-      } else if (p < 0.58) {
-        // Phase 2: Tipped upside-down on his round bulb, rocking side-to-side like a turtle & kicking all 4 stubby legs!
-        const u = (p - 0.21) / (0.58 - 0.21);
-        const rock = Math.sin(u * Math.PI * 3.0) * 0.26;
-        tumbleRoll = tumbleSide * (maxRoll + rock);
-        tumbleSlideX = tumbleSide * (0.095 + Math.sin(u * Math.PI * 3.0) * 0.022);
-        tumbleKick = Math.sin(u * Math.PI);
-        tumbleAnnoyed = 1;
-      } else if (p < 0.80) {
-        // Phase 3: Heaves with momentum & rolls smoothly right back upright onto all 4 paws!
-        const u = easeInOutCubic((p - 0.58) / (0.80 - 0.58));
-        tumbleRoll = tumbleSide * maxRoll * (1 - u);
-        tumbleSlideX = tumbleSide * 0.095 * (1 - u);
-        tumbleKick = (1 - u) * 0.45;
-        tumbleAnnoyed = 1 - u * 0.4;
+
+      // Compute exact directional target roll (side fall) & pitch (backward onto bulb / forward stumble)
+      // Note: local +X is Bulbasaur's LEFT; rotating -Z tips his top toward +X (his left)!
+      const sideMag = Math.abs(fallLocalX);
+      const backMag = Math.max(0, -fallLocalZ);
+      const fwdMag = Math.max(0, fallLocalZ);
+      const targetRoll = -Math.sign(fallLocalX) * sideMag * 2.08; // ~119° weighty natural side-flop onto flank/bulb!
+      const targetPitch = -backMag * 1.55 + fwdMag * 0.68;        // -89° tipped back onto round bulb OR +39° forward stumble!
+
+      if (p < 0.18) {
+        // STAGE 1 (FEET FIRST!): Impact recoil & feet lose traction BEFORE body collapses!
+        const u = easeOutCubic(p / 0.18);
+        footSlipPhase = u;
+        bodyDownPhase = Math.max(0, (p - 0.07) / 0.11) * 0.22;
+        fallAnnoyed = smooth(0, 0.08, p);
+        crouch = u * 0.55;
+        squashY = 1 - 0.07 * u;
+        squashXZ = 1 + 0.05 * u;
+      } else if (p < 0.38) {
+        // STAGE 2 (SYNCHRONIZED COLLAPSE): Hips & torso follow slipping feet down in the EXACT hit direction!
+        const u = easeInOutCubic((p - 0.18) / (0.38 - 0.18));
+        footSlipPhase = 1;
+        bodyDownPhase = 0.22 + 0.78 * u;
+        fallAnnoyed = 1;
+        // Soft squishy thud cushion as flank/bulb touches y = 0!
         if (u > 0.72) {
-          const land = Math.sin(((u - 0.72) / 0.28) * Math.PI);
-          crouch = land * 0.52;
-          squashY = 1 - 0.09 * land;
+          const thud = Math.sin(((u - 0.72) / 0.28) * Math.PI);
+          squashY = 1 - 0.08 * thud;
+          squashXZ = 1 + 0.07 * thud;
+        }
+      } else if (p < 0.66) {
+        // STAGE 3 (ANNOYED STRUGGLE): Lies tipped in fall direction, top paws kicking & vines bracing!
+        const u = (p - 0.38) / (0.66 - 0.38);
+        footSlipPhase = 1 - u * 0.25;
+        bodyDownPhase = 1 + Math.sin(u * Math.PI * 2.5) * 0.08;
+        strugglePhase = Math.sin(u * Math.PI);
+        fallAnnoyed = 1;
+      } else if (p < 0.86) {
+        // STAGE 4 (FOOT-FIRST PUSH-UP!): Paws & vines plant firmly, HEAD & CHEST lift FIRST, body rolls back over feet!
+        const u = (p - 0.66) / (0.86 - 0.66);
+        const eased = easeInOutCubic(u);
+        bodyDownPhase = 1 - eased;
+        recoverHeadLead = Math.sin(u * Math.PI);
+        strugglePhase = (1 - u) * 0.3;
+        fallAnnoyed = 1 - u * 0.45;
+        if (u > 0.68) {
+          const land = Math.sin(((u - 0.68) / 0.32) * Math.PI);
+          crouch = land * 0.48;
+          squashY = 1 - 0.08 * land;
           squashXZ = 1 + 0.06 * land;
         }
       } else {
-        // Phase 4: Planted firmly on all 4 feet — cute rapid dog/puppy head & ear shake-off!
-        const u = (p - 0.80) / (1.0 - 0.80);
-        tumbleShake = Math.sin(u * Math.PI * 5.0) * (1 - u);
-        tumbleAnnoyed = (1 - u) * 0.55;
+        // STAGE 5 (WAVE SHAKE-OFF): Planted on all 4 feet — damped shake traveling Head -> Ears -> Spine -> Bulb!
+        const u = (p - 0.86) / (1.0 - 0.86);
+        fallShake = Math.sin(u * Math.PI * 4.5) * (1 - u);
+        fallAnnoyed = (1 - u) * 0.45;
       }
-      // Keep round bulb / flank resting flush right on top of y = 0 throughout the roll (ZERO floor clipping, ZERO air jump!)
-      tumblePivotLiftY = Math.sin(Math.min(Math.PI, Math.abs(tumbleRoll)) * 0.5) * 0.128;
+
+      fallRoll = targetRoll * bodyDownPhase;
+      fallPitch = targetPitch * bodyDownPhase;
+      const slide = Math.min(1, footSlipPhase * 0.35 + bodyDownPhase * 0.65);
+      fallSlideX = fallWorldDirX * 0.11 * slide;
+      fallSlideZ = fallWorldDirZ * 0.11 * slide;
+
+      // Exact floor-contact height compensation (keeps side flank or round green bulb flush on y = 0!)
+      const tiltAngle = Math.hypot(fallRoll, fallPitch);
+      fallPivotDropY = -crouch * 0.055 + Math.sin(Math.min(Math.PI, tiltAngle) * 0.5) * 0.058;
     }
 
-    // 3. Committed One-Shot Non-Interruptible Cursor Dodge Clip:
-    //    Only triggers when idle/walking and cooldown expired. Plays smoothly to completion (turns left or right ~53°
-    //    and raises vine(s) high away — ZERO continuous hover fighting, ZERO jitter, NOT a full 360° spin!).
+    // 3. Committed One-Shot Non-Interruptible Cursor Dodge Clip (turns smoothly ±38° left/right + lifts vine(s)!)
     let dodgeAge = t - dodgeStart;
-    let dodging = !tumbling && dodgeAge >= 0 && dodgeAge < DODGE_DURATION;
+    let dodging = !falling && dodgeAge >= 0 && dodgeAge < DODGE_DURATION;
 
-    if (holding && motion && pointerActive && !tumbling && !dodging && t >= dodgeCooldownUntil) {
+    if (holding && motion && pointerActive && !falling && !dodging && t >= dodgeCooldownUntil) {
       group.updateMatrixWorld(true);
-      if (holding === "bunch") restWorldPos.set(0, 0.22, 0.44);
+      if (holding === "bunch") restWorldPos.set(0, 0.24, 0.45);
       else restWorldPos.set(0.36, 0.42, 0.25);
       restWorldPos.applyAxisAngle(UP, walkYaw);
       restWorldPos.x += walkX;
@@ -1013,44 +1086,39 @@ export function bulbasaurCast(cast: {
       rayClosest.copy(pointerOrigin).addScaledVector(pointerDir, tRest);
       const distRest = restWorldPos.distanceTo(rayClosest);
 
-      const triggerR = holding === "bunch" ? 0.31 : 0.28;
+      const triggerR = holding === "bunch" ? 0.29 : 0.26;
       if (distRest < triggerR) {
         cursorDelta.subVectors(rayClosest, restWorldPos);
         const sideDot = cursorDelta.dot(liveCamRight);
-        // Turn cleanly AWAY from whichever side the cursor came from (alternating if dead center)
         if (Math.abs(sideDot) > 0.04) dodgeSide = sideDot > 0 ? -1 : 1;
         else dodgeSide = dodgeSide > 0 ? -1 : 1;
         dodgeStart = t;
-        dodgeCooldownUntil = t + DODGE_DURATION + 0.65;
+        dodgeCooldownUntil = t + DODGE_DURATION + 0.70;
         dodgeAge = 0;
         dodging = true;
       }
     }
 
-    // Smooth non-interruptible dodge envelope (0 -> 1 hold -> 0)
     let dodgeEnv = 0;
     let dodgeStepPatter = 0;
     if (dodging) {
       const p = dodgeAge / DODGE_DURATION;
-      if (p < 0.24) {
-        // Smooth turn left/right + lift vine(s) away with playful overshoot
-        const u = p / 0.24;
+      if (p < 0.25) {
+        const u = p / 0.25;
         dodgeEnv = easeOutBack(u);
         dodgeStepPatter = Math.sin(u * Math.PI);
-      } else if (p < 0.74) {
-        // Steady, cheeky hold away from cursor (ZERO jitter!)
-        const u = (p - 0.24) / (0.74 - 0.24);
-        dodgeEnv = 1 + Math.sin(u * Math.PI * 2) * 0.03;
+      } else if (p < 0.72) {
+        const u = (p - 0.25) / (0.72 - 0.25);
+        dodgeEnv = 1 + Math.sin(u * Math.PI * 2) * 0.025;
       } else {
-        // Smooth return to front cradle
-        const u = (p - 0.74) / (1.0 - 0.74);
+        const u = (p - 0.72) / (1.0 - 0.72);
         dodgeEnv = 1 - easeInOutCubic(u);
-        dodgeStepPatter = Math.sin(u * Math.PI) * 0.65;
+        dodgeStepPatter = Math.sin(u * Math.PI) * 0.55;
       }
     }
 
-    // 4. Lively Grounded Quadruped Walking & Expressive Roaming (2x livelier than before + head-leads-turn anticipation!)
-    const canRoam = motion && !tumbling && !dodging && !dancing;
+    // 4. Lively Grounded Quadruped Walking & Expressive Roaming
+    const canRoam = motion && !falling && !dodging && !dancing;
     let targetSpeed = 0;
     let lookAheadYaw = 0;
 
@@ -1062,8 +1130,7 @@ export function bulbasaurCast(cast: {
 
       if (timeUntilWalk <= 0) {
         if (dist < 0.045) {
-          // Arrived! Pick a crisp short pause (1.5 - 2.6s) & choose next destination + expressive idle beat
-          walkPausedUntil = t + 1.55 + ((walkStepIdx * 7) % 5) * 0.26;
+          walkPausedUntil = t + 1.55 + ((walkStepIdx * 7) % 5) * 0.25;
           walkStepIdx++;
           idleBeatKind = walkStepIdx % 3 === 0 ? "sniff" : walkStepIdx % 3 === 1 ? "earperk" : "look";
           const a = walkStepIdx * 2.39996 + 0.65;
@@ -1076,16 +1143,13 @@ export function bulbasaurCast(cast: {
           walkYaw += yawErr * Math.min(1, dt * 6.4);
           lookAheadYaw = THREE.MathUtils.clamp(yawErr * 0.55, -0.35, 0.35);
           const align = Math.max(0, Math.cos(yawErr));
-          // Brisk, purposeful cute quadruped trot (0.46 m/s — never sluggish!)
           targetSpeed = Math.min(0.46, dist * 1.95) * align;
           const stepDist = targetSpeed * dt;
           walkX += Math.sin(walkYaw) * stepDist;
           walkZ += Math.cos(walkYaw) * stepDist;
-          // Exact distance-locked stride phase (zero foot skating!)
           walkPhase += stepDist / 0.044;
         }
       } else {
-        // Head-leads-turn Disney anticipation during last 0.42s before starting a walk!
         if (timeUntilWalk < 0.42 && dist > 0.08) {
           const wantYaw = Math.atan2(dx, dz);
           lookAheadYaw = THREE.MathUtils.clamp(wrapAngle(wantYaw - walkYaw) * 0.6, -0.42, 0.42) * smooth(0.42, 0.0, timeUntilWalk);
@@ -1104,52 +1168,55 @@ export function bulbasaurCast(cast: {
     walkSpeed += (targetSpeed - walkSpeed) * speedLerp;
     const walkBlend = THREE.MathUtils.clamp(walkSpeed / 0.38, 0, 1);
 
-    // 5. Place grounded walker & rollPivot cleanly on y = 0:
-    //    - During dodge: smoothly rotates LEFT or RIGHT (~±53°, NEVER full 360°!) so user can't touch the flower!
-    //    - During walk: lively subtle trot bounce + lateral weight shift!
-    //    - During tumble: rolls cleanly around torso core right on the floor!
-    const dodgeBodyYaw = dodgeSide * 0.94 * dodgeEnv;
+    // 5. Place grounded walker & fallPivot cleanly on y = 0:
+    //    - Dodge turns smoothly ±38° left or right (gentle natural turn-away, never over-twisted!)
+    const dodgeBodyYaw = dodgeSide * 0.68 * dodgeEnv;
     const strideRoll = Math.sin(walkPhase) * 0.052 * walkBlend;
-    const trotBounce = Math.abs(Math.sin(walkPhase)) * 0.022 * walkBlend;
+    const trotBounce = Math.abs(Math.sin(walkPhase)) * 0.020 * walkBlend;
 
-    rig.walker.position.set(walkX + tumbleSlideX, trotBounce, walkZ);
+    rig.walker.position.set(walkX + fallSlideX, trotBounce, walkZ + fallSlideZ);
     rig.walker.rotation.set(0, walkYaw + dodgeBodyYaw + (actions.includes("spin") ? t * 2.0 : 0), strideRoll);
-    rig.rollPivot.position.set(0, ROLL_PIVOT_Y + tumblePivotLiftY, 0);
-    rig.rollPivot.rotation.set(0, 0, tumbleRoll + tumbleShake * 0.08);
+    rig.fallPivot.position.set(0, FALL_PIVOT_Y + fallPivotDropY, 0);
+    rig.fallPivot.rotation.set(fallPitch, 0, fallRoll + fallShake * 0.06);
     rig.root.scale.set(squashXZ, squashY, squashXZ);
-    hitProxy.position.set(walkX + tumbleSlideX, 0, walkZ);
+    hitProxy.position.set(walkX + fallSlideX, 0, walkZ + fallSlideZ);
 
     // 6. Reset all bones cleanly to exact bind pose
     for (const b of rig.bones.values()) resetBone(b);
 
-    // 7. Organic breathing, spine flexibility, belly & springy back-bulb follow-through!
+    // 7. Synchronized Spine Wave, Belly & Springy Back-Bulb Secondary Motion!
     const breath = Math.sin(t * 2.15) * 0.72 + Math.sin(t * 4.30) * 0.14;
     const breathLag = Math.sin(t * 2.15 - 0.42);
     const walkPitch = Math.sin(walkPhase * 2 - 0.35) * 0.045 * walkBlend;
-    const dodgeLean = -0.08 * dodgeEnv;
+    const dodgeLean = -0.06 * dodgeEnv;
+    // During directional fall: spine curls in a sequential wave AWAY from impact, then extends chest-first on recovery!
+    const fallSpineBendSide = -fallLocalX * (footSlipPhase * 0.18 + bodyDownPhase * 0.20);
+    const fallSpineCurl = (bodyDownPhase * 0.22 - recoverHeadLead * 0.32) * (fallLocalZ < -0.2 ? 1.2 : 0.75);
 
-    turnBone(bSpine1, RIGHT, breath * 0.022 + crouch * 0.12 + walkPitch + dodgeLean);
-    turnBone(bSpine2, RIGHT, breath * 0.024 + crouch * 0.10 - walkPitch * 0.4);
-    turnBone(bSpine3, RIGHT, -breath * 0.018 + (actions.includes("bow") ? 0.28 : 0) - crouch * 0.08);
-    turnBone(bSpine2, UP, Math.cos(walkPhase) * 0.075 * walkBlend - dodgeSide * 0.14 * dodgeEnv);
-    turnBone(bSpine2, FWD, tumbleShake * 0.14);
-    if (bBelly) bBelly.o.scale.setScalar(1 + breath * 0.032);
+    turnBone(bSpine1, RIGHT, breath * 0.022 + crouch * 0.12 + walkPitch + dodgeLean + fallSpineCurl * 0.7);
+    turnBone(bSpine2, RIGHT, breath * 0.024 + crouch * 0.10 - walkPitch * 0.4 + fallSpineCurl * 0.9);
+    turnBone(bSpine3, RIGHT, -breath * 0.018 + (actions.includes("bow") ? 0.28 : 0) - crouch * 0.08 - recoverHeadLead * 0.26);
+    turnBone(bSpine2, UP, Math.cos(walkPhase) * 0.075 * walkBlend - dodgeSide * 0.10 * dodgeEnv + fallSpineBendSide * 0.6);
+    turnBone(bSpine1, FWD, fallSpineBendSide * 0.55);
+    turnBone(bSpine2, FWD, fallSpineBendSide * 0.85 + fallShake * 0.14);
+    turnBone(bSpine3, FWD, fallSpineBendSide * 0.45 + fallShake * 0.22);
+    if (bBelly) bBelly.o.scale.setScalar(1 + breath * 0.032 + bodyDownPhase * 0.045);
 
     bBulb.forEach((b, i) => {
-      turnBone(b, RIGHT, breathLag * (0.032 + i * 0.012) + Math.sin(walkPhase * 2 - i * 0.42) * 0.048 * walkBlend - dodgeLean * 0.6);
-      turnBone(b, FWD, Math.sin(t * 1.6 - i * 0.38) * 0.026 - strideRoll * (0.9 + i * 0.3) - tumbleShake * (0.18 + i * 0.06));
+      turnBone(b, RIGHT, breathLag * (0.032 + i * 0.012) + Math.sin(walkPhase * 2 - i * 0.42) * 0.048 * walkBlend - dodgeLean * 0.5 - bodyDownPhase * (0.08 + i * 0.03));
+      turnBone(b, FWD, Math.sin(t * 1.6 - i * 0.38) * 0.026 - strideRoll * (0.9 + i * 0.3) - fallSpineBendSide * (0.35 + i * 0.12) - fallShake * (0.16 + i * 0.06));
     });
 
-    // 8. Smoothly blended Vine Heart & Idle Paw Wave (ZERO snaps!)
+    // 8. Smoothly blended Vine Heart & Idle Paw Wave
     const cycle = (t % 9.2) / 9.2;
-    const wantHeart = (holding || tumbling || dodging || walkBlend > 0.20)
+    const wantHeart = (holding || falling || dodging || walkBlend > 0.20)
       ? 0
       : loving
         ? 1
         : cycle > 0.56 && cycle < 0.86
           ? Math.sin(((cycle - 0.56) / 0.30) * Math.PI)
           : 0;
-    const wantPawWave = (!holding && !tumbling && !dodging && walkBlend < 0.12 && (waving || wantHeart > 0.5))
+    const wantPawWave = (!holding && !falling && !dodging && walkBlend < 0.12 && (waving || wantHeart > 0.5))
       ? Math.max(waving ? 0.82 : 0, wantHeart * 0.58)
       : 0;
 
@@ -1157,41 +1224,95 @@ export function bulbasaurCast(cast: {
     heartBlend += (wantHeart - heartBlend) * poseK;
     pawWaveBlend += (wantPawWave - pawWaveBlend) * poseK;
 
-    // 9. Crisp Quadruped Trot / Turtle Kick / Dodge Sidestep Paws!
-    const legAmp = Math.max(walkBlend, dodgeStepPatter * 0.62);
-    const legPhase = tumbling ? t * 18.5 : dodging ? t * 13.5 : walkPhase;
+    // 9. Synchronized Limb Animation:
+    //    - Walking: crisp asymmetric quadruped trot.
+    //    - Directional Fall: FEET SLIP FIRST! Near-side paws buckle & tuck against y=0, far-side paws splay & kick
+    //      in the air (or front paws fly up on backward fall), then bottom paws plant firmly to push back up!
+    const legAmp = Math.max(walkBlend, dodgeStepPatter * 0.55);
+    const legPhase = dodging ? t * 13.0 : walkPhase;
 
-    if (pawWaveBlend > 0.01 && legAmp < 0.12 && !tumbling) {
+    let lfPitch = 0, lfSplay = 0, lfKnee = 0;
+    let rfPitch = 0, rfSplay = 0, rfKnee = 0;
+    let lbPitch = 0, lbSplay = 0, lbKnee = 0;
+    let rbPitch = 0, rbSplay = 0, rbKnee = 0;
+
+    if (falling) {
+      const k1 = Math.sin(t * 17.5) * strugglePhase;
+      const k2 = Math.sin(t * 17.5 + 1.9) * strugglePhase;
+      const k3 = Math.sin(t * 17.5 + 3.5) * strugglePhase;
+      const k4 = Math.sin(t * 17.5 + 5.1) * strugglePhase;
+      const slipOnly = Math.max(0, footSlipPhase - bodyDownPhase * 0.7);
+      const backFall = Math.max(0, -fallLocalZ);
+      const fwdFall = Math.max(0, fallLocalZ);
+
+      if (Math.abs(fallLocalX) >= Math.abs(fallLocalZ)) {
+        // Side fall: bottom-side legs buckle & brace underneath; top-side legs splay out & kick in the air!
+        const leftIsBottom = fallLocalX > 0;
+        const botBrace = bodyDownPhase * 0.42 + recoverHeadLead * 0.35;
+        const topFlail = footSlipPhase * 0.45 + bodyDownPhase * 0.58;
+        if (leftIsBottom) {
+          // Left legs buckle under & push back up; right legs fly up & kick!
+          lfPitch = -slipOnly * 0.55 + botBrace * 0.35; lfSplay = 0.25 * bodyDownPhase; lfKnee = 0.65 * botBrace;
+          lbPitch = slipOnly * 0.45 + botBrace * 0.30; lbSplay = 0.22 * bodyDownPhase; lbKnee = 0.58 * botBrace;
+          rfPitch = -0.58 * topFlail + k1 * 0.55; rfSplay = -0.62 * topFlail; rfKnee = 0.35 * topFlail + Math.abs(k1) * 0.45;
+          rbPitch = 0.48 * topFlail + k2 * 0.52; rbSplay = -0.58 * topFlail; rbKnee = 0.32 * topFlail + Math.abs(k2) * 0.42;
+        } else {
+          // Right legs buckle under & push back up; left legs fly up & kick!
+          rfPitch = -slipOnly * 0.55 + botBrace * 0.35; rfSplay = -0.25 * bodyDownPhase; rfKnee = 0.65 * botBrace;
+          rbPitch = slipOnly * 0.45 + botBrace * 0.30; rbSplay = -0.22 * bodyDownPhase; rbKnee = 0.58 * botBrace;
+          lfPitch = -0.58 * topFlail + k1 * 0.55; lfSplay = 0.62 * topFlail; lfKnee = 0.35 * topFlail + Math.abs(k1) * 0.45;
+          lbPitch = 0.48 * topFlail + k2 * 0.52; lbSplay = 0.58 * topFlail; lbKnee = 0.32 * topFlail + Math.abs(k2) * 0.42;
+        }
+      } else if (backFall > 0) {
+        // Backward fall onto bulb: front paws slip & shoot UP first, hind paws tuck & paddle!
+        lfPitch = -0.82 * footSlipPhase + k1 * 0.48; lfSplay = 0.32 * bodyDownPhase; lfKnee = 0.45 * bodyDownPhase + Math.abs(k1) * 0.4;
+        rfPitch = -0.82 * footSlipPhase + k2 * 0.48; rfSplay = -0.32 * bodyDownPhase; rfKnee = 0.45 * bodyDownPhase + Math.abs(k2) * 0.4;
+        lbPitch = -0.55 * bodyDownPhase + k3 * 0.42; lbSplay = 0.25 * bodyDownPhase; lbKnee = 0.55 * bodyDownPhase;
+        rbPitch = -0.55 * bodyDownPhase + k4 * 0.42; rbSplay = -0.25 * bodyDownPhase; rbKnee = 0.55 * bodyDownPhase;
+      } else if (fwdFall > 0) {
+        // Forward stumble: front paws splay wide to catch himself, hind paws kick up behind!
+        lfPitch = -0.52 * bodyDownPhase - recoverHeadLead * 0.35; lfSplay = 0.55 * bodyDownPhase; lfKnee = 0.72 * bodyDownPhase;
+        rfPitch = -0.52 * bodyDownPhase - recoverHeadLead * 0.35; rfSplay = -0.55 * bodyDownPhase; rfKnee = 0.72 * bodyDownPhase;
+        lbPitch = 0.65 * footSlipPhase + k3 * 0.40; lbSplay = 0.25 * bodyDownPhase; lbKnee = 0.45 * bodyDownPhase;
+        rbPitch = 0.65 * footSlipPhase + k4 * 0.40; rbSplay = -0.25 * bodyDownPhase; rbKnee = 0.45 * bodyDownPhase;
+      }
+    }
+
+    if (pawWaveBlend > 0.01 && legAmp < 0.12 && !falling) {
       turnBone(bLShoulder, RIGHT, -0.58 * pawWaveBlend);
       turnBone(bLShoulder, FWD, -0.14 * pawWaveBlend);
       turnBone(bLElbow, RIGHT, -0.28 * pawWaveBlend + Math.sin(t * 6.4) * 0.14 * pawWaveBlend);
       turnBone(bLWrist, RIGHT, -0.18 * pawWaveBlend);
-      driveLeg(bRShoulder, bRElbow, bRWrist, legPhase + Math.PI, legAmp, crouch, tumbleKick);
-      driveLeg(bLThigh, bLKnee, bLAnkle, legPhase + Math.PI, legAmp, crouch, tumbleKick);
-      driveLeg(bRThigh, bRKnee, bRAnkle, legPhase, legAmp, crouch, tumbleKick);
+      driveLeg(bRShoulder, bRElbow, bRWrist, legPhase + Math.PI, legAmp, crouch);
+      driveLeg(bLThigh, bLKnee, bLAnkle, legPhase + Math.PI, legAmp, crouch);
+      driveLeg(bRThigh, bRKnee, bRAnkle, legPhase, legAmp, crouch);
     } else {
-      driveLeg(bLShoulder, bLElbow, bLWrist, legPhase, legAmp, crouch, tumbleKick);
-      driveLeg(bRShoulder, bRElbow, bRWrist, legPhase + Math.PI, legAmp, crouch, tumbleKick * 1.08);
-      driveLeg(bLThigh, bLKnee, bLAnkle, legPhase + Math.PI * 0.88, legAmp, crouch, tumbleKick * 0.95);
-      driveLeg(bRThigh, bRKnee, bRAnkle, legPhase + 0.12, legAmp, crouch, tumbleKick * 1.12);
+      driveLeg(bLShoulder, bLElbow, bLWrist, legPhase, legAmp, crouch, lfPitch, lfSplay, lfKnee);
+      driveLeg(bRShoulder, bRElbow, bRWrist, legPhase + Math.PI, legAmp, crouch, rfPitch, rfSplay, rfKnee);
+      driveLeg(bLThigh, bLKnee, bLAnkle, legPhase + Math.PI * 0.88, legAmp, crouch, lbPitch, lbSplay, lbKnee);
+      driveLeg(bRThigh, bRKnee, bRAnkle, legPhase + 0.12, legAmp, crouch, rbPitch, rbSplay, rbKnee);
     }
 
-    // 10. Expressive Pixar Head, Floppy Ears, Cheeky White Fangs & Double-Blink Eyelids!
-    const idleSniff = (!holding && !tumbling && !dodging && walkBlend < 0.08 && idleBeatKind === "sniff")
+    // 10. Expressive Pixar Head, Floppy Ears, NATURALLY ROOTED White Fangs & Double-Blink Eyelids!
+    const idleSniff = (!holding && !falling && !dodging && walkBlend < 0.08 && idleBeatKind === "sniff")
       ? Math.max(0, Math.sin(t * 1.3)) : 0;
-    const idleLook = (!tumbling && !dodging && walkBlend < 0.10)
+    const idleLook = (!falling && !dodging && walkBlend < 0.10)
       ? Math.sin(t * 0.65) * 0.14 * Math.pow(Math.abs(Math.sin(t * 0.32)), 0.5) : 0;
 
-    // During dodge: glances mischievously back over his shoulder at the viewer!
-    const dodgePeekYaw = -dodgeSide * 0.44 * dodgeEnv;
-    const dodgePeekPitch = -0.11 * dodgeEnv;
-    const dodgePeekRoll = dodgeSide * 0.14 * dodgeEnv;
+    // Head follow-through during fall: lags opposite impact at first, then lifts FIRST on recovery!
+    const fallHeadLagRoll = fallLocalX * (footSlipPhase * 0.24 - bodyDownPhase * 0.34);
+    const fallHeadPitch = -recoverHeadLead * 0.30 + (fallLocalZ < -0.2 ? bodyDownPhase * 0.42 : -bodyDownPhase * 0.14);
+    const fallHeadYaw = -fallLocalX * 0.26 * bodyDownPhase;
 
-    const wantHeadYaw = lookAheadYaw + idleLook + dodgePeekYaw + (holding === "stem" ? 0.08 : 0) + tumbleShake * 0.42;
-    const wantHeadPitch = -0.04 + walkPitch * 0.6 + idleSniff * 0.17 + dodgePeekPitch - crouch * 0.12 + (sniffing ? 0.15 : 0) + (feeling === "shy" ? 0.12 : 0) - tumbleAnnoyed * 0.10;
-    const wantHeadRoll = -strideRoll * 0.65 + dodgePeekRoll + tumbleShake * 0.34 + Math.sin(t * 0.9) * 0.045 * (1 - walkBlend);
+    const dodgePeekYaw = -dodgeSide * 0.36 * dodgeEnv;
+    const dodgePeekPitch = -0.09 * dodgeEnv;
+    const dodgePeekRoll = dodgeSide * 0.11 * dodgeEnv;
 
-    const headK = dt > 0 ? 1 - Math.exp(-dt * 9.0) : 1;
+    const wantHeadYaw = lookAheadYaw + idleLook + dodgePeekYaw + fallHeadYaw + (holding === "stem" ? 0.08 : 0) + fallShake * 0.44;
+    const wantHeadPitch = -0.03 + walkPitch * 0.6 + idleSniff * 0.17 + dodgePeekPitch + fallHeadPitch - crouch * 0.10 + (sniffing ? 0.15 : 0) + (feeling === "shy" ? 0.12 : 0);
+    const wantHeadRoll = -strideRoll * 0.65 + dodgePeekRoll + fallHeadLagRoll + fallShake * 0.32 + Math.sin(t * 0.9) * 0.042 * (1 - walkBlend);
+
+    const headK = dt > 0 ? 1 - Math.exp(-dt * 10.0) : 1;
     headYawNow += (wantHeadYaw - headYawNow) * headK;
     headPitchNow += (wantHeadPitch - headPitchNow) * headK;
     headRollNow += (wantHeadRoll - headRollNow) * headK;
@@ -1199,75 +1320,67 @@ export function bulbasaurCast(cast: {
     turnBone(bHead, RIGHT, headPitchNow);
     turnBone(bHead, FWD, headRollNow);
 
-    // Expressive ears: pin back when annoyed/tumbled, perk up when cheeky-dodging, bounce on walk steps!
+    // Floppy ears: pin back when annoyed/falling, perk when cheeky-dodging, bounce on trot!
     const earStepBounce = Math.sin(walkPhase * 2 - 0.5) * 0.11 * walkBlend;
     const earFlick = Math.pow(Math.max(0, Math.sin(t * 2.8)), 10) * 0.22;
-    const earPin = -tumbleAnnoyed * 0.38;
-    const earPerk = dodgeEnv * 0.18;
-    turnBone(bLEar, FWD, 0.04 + earFlick + earStepBounce + earPerk + earPin + tumbleShake * 0.32);
-    turnBone(bREar, FWD, -0.04 - earFlick * 0.7 - earStepBounce - earPerk - earPin + tumbleShake * 0.32);
+    const earPin = -fallAnnoyed * 0.40;
+    const earPerk = dodgeEnv * 0.16;
+    turnBone(bLEar, FWD, 0.04 + earFlick + earStepBounce + earPerk + earPin + fallShake * 0.34);
+    turnBone(bREar, FWD, -0.04 - earFlick * 0.7 - earStepBounce - earPerk - earPin + fallShake * 0.34);
 
-    // Beaming smile (or cute grumpy "Bulba!" gasp when tumbled) with crisp always-visible white fangs!
+    // Natural beaming smile: leave white fangs seated in their exact bind-pose upper gum (ZERO poking out of upper lip!)
     const smileBase = feeling === "shy" || feeling === "sad" || feeling === "sleepy"
-      ? 0.14
+      ? 0.12
       : feeling === "happy" || feeling === "love" || feeling === "laugh" || loving
-        ? 0.34
-        : 0.27;
-    const jawOpen = Math.min(0.46, smileBase + Math.sin(t * 2.15) * 0.02 + tumbleAnnoyed * 0.16 + dodgeEnv * 0.08 + heartBlend * 0.06);
+        ? 0.28
+        : 0.22;
+    const jawOpen = Math.min(0.40, smileBase + Math.sin(t * 2.15) * 0.018 + fallAnnoyed * 0.15 + dodgeEnv * 0.07 + heartBlend * 0.05);
     turnBone(bJaw, RIGHT, jawOpen);
-    const lipLift = 0.011 + jawOpen * 0.022;
-    for (const b of bUpLipMid) shiftBone(b, 0, lipLift, 0.004);
-    for (const b of bUpLipSide) shiftBone(b, 0, lipLift * 0.72, 0.003);
-    if (bLTeeth) {
-      shiftBone(bLTeeth, 0.001, -0.011, 0.014);
-      bLTeeth.o.scale.setScalar(1.04);
-    }
-    if (bRTeeth) {
-      shiftBone(bRTeeth, -0.001, -0.011, 0.014);
-      bRTeeth.o.scale.setScalar(1.04);
-    }
+    // Gentle subtle upper-lip curl ONLY (bases of fangs stay 100% tucked seamlessly inside upper lip!)
+    const lipLift = 0.003 + jawOpen * 0.009;
+    for (const b of bUpLipMid) shiftBone(b, 0, lipLift, 0.001);
+    for (const b of bUpLipSide) shiftBone(b, 0, lipLift * 0.65, 0.001);
     bTongue.forEach((b, i) => {
-      turnBone(b, RIGHT, -jawOpen * 0.14 + Math.sin(t * 4.4 - i * 0.45) * 0.032);
+      turnBone(b, RIGHT, -jawOpen * 0.14 + Math.sin(t * 4.4 - i * 0.45) * 0.030);
     });
 
-    const gazeYaw = Math.sin(t * 0.75) * 0.08 - dodgeSide * 0.22 * dodgeEnv;
-    const gazePitch = Math.sin(t * 1.1) * 0.03 - dodgeEnv * 0.06;
+    const gazeYaw = Math.sin(t * 0.75) * 0.08 - dodgeSide * 0.20 * dodgeEnv - fallLocalX * 0.14 * bodyDownPhase;
+    const gazePitch = Math.sin(t * 1.1) * 0.03 - dodgeEnv * 0.05;
     turnBone(bLEye, UP, gazeYaw);
     turnBone(bREye, UP, gazeYaw);
     turnBone(bLEye, RIGHT, gazePitch);
     turnBone(bREye, RIGHT, gazePitch);
 
-    // Natural occasional double-blink + annoyed squint on tumble + cheeky smile-squint on dodge!
     const blinkMod = t % 4.6;
     const blink1 = blinkMod > 4.22 && blinkMod < 4.38 ? Math.sin(((blinkMod - 4.22) / 0.16) * Math.PI) : 0;
     const blink2 = blinkMod > 4.42 && blinkMod < 4.58 ? Math.sin(((blinkMod - 4.42) / 0.16) * Math.PI) * 0.9 : 0;
-    const blink = Math.max(blink1, blink2, tumbleAnnoyed * 0.68);
-    const happySquint = Math.max(dodgeEnv * 0.45, tumbleAnnoyed * 0.55, feeling === "happy" || feeling === "laugh" ? 0.32 : 0);
+    const blink = Math.max(blink1, blink2, fallAnnoyed * 0.65);
+    const happySquint = Math.max(dodgeEnv * 0.42, fallAnnoyed * 0.55, feeling === "happy" || feeling === "laugh" ? 0.30 : 0);
     const upperDrop = -(blink * 0.052 + (feeling === "sleepy" ? 0.028 : 0));
-    const lowerLift = blink * 0.026 + happySquint * 0.024;
+    const lowerLift = blink * 0.026 + happySquint * 0.022;
     for (const b of bLUpLid) shiftBoneY(b, upperDrop);
     for (const b of bRUpLid) shiftBoneY(b, upperDrop);
     for (const b of bLDnLid) shiftBoneY(b, lowerLift);
     for (const b of bRDnLid) shiftBoneY(b, lowerLift);
 
-    // 11. SMOOTH, UN-TWISTED 22-JOINT VINES WITH 0.0mm EXACT FLOWER/BOUQUET WELDING!
+    // 11. GRACEFUL OVER-THE-SHOULDER 22-JOINT VINES WITH O(1) FAST IK & 0.0mm WELDED GRIP!
     const nL = bLVine.length;
     const nR = bRVine.length;
     rig.walker.updateMatrixWorld(true);
+    tmpInvRoot.copy(rig.root.matrixWorld).invert();
 
     if (holding === "bunch" && lChain && rChain) {
-      // Smooth, clean, symmetrical cradle grip:
-      //  - At rest: calm, steady front cradle with gentle breathing (ZERO twisting, ZERO erratic bobbing!).
-      //  - On dodge: raises bouquet smoothly UP (+0.16m) while Bulbasaur turns ~53° left or right away from cursor!
-      const dodgeLiftY = 0.165 * dodgeEnv;
-      const dodgeShiftX = dodgeSide * 0.028 * dodgeEnv;
-      const basePitch = 0.22 + breath * 0.014 - 0.12 * dodgeEnv;
-      const baseRoll = Math.sin(t * 0.95) * 0.018 - dodgeSide * 0.18 * dodgeEnv;
+      // Bouquet sits proudly at chest height (y = 0.225, z = 0.455); vines arch gracefully UP & OVER his shoulders
+      // (eliminating flat horizontal hula-hoop loops & keeping vines completely clear of his mouth/eyes even during dodge!)
+      const dodgeLiftY = 0.145 * dodgeEnv;
+      const dodgeShiftX = dodgeSide * 0.042 * dodgeEnv;
+      const basePitch = 0.20 + breath * 0.012 - 0.10 * dodgeEnv;
+      const baseRoll = Math.sin(t * 0.95) * 0.016 - dodgeSide * 0.15 * dodgeEnv;
 
       physTarget.set(
         dodgeShiftX,
-        0.195 + breath * 0.006 + dodgeLiftY,
-        0.435 + 0.018 * dodgeEnv,
+        0.225 + breath * 0.006 + dodgeLiftY,
+        0.455 + 0.015 * dodgeEnv,
       );
 
       if (!physInit || dt === 0) {
@@ -1279,19 +1392,19 @@ export function bulbasaurCast(cast: {
         physVRoll = 0;
         physInit = true;
       } else {
-        const kPos = 72, cPos = 16.5;
+        const kPos = 72, cPos = 16.8;
         physVel.x += ((physTarget.x - physPos.x) * kPos - physVel.x * cPos) * dt;
         physVel.y += ((physTarget.y - physPos.y) * kPos - physVel.y * cPos) * dt;
         physVel.z += ((physTarget.z - physPos.z) * kPos - physVel.z * cPos) * dt;
         physPos.addScaledVector(physVel, dt);
-        physPos.y = THREE.MathUtils.clamp(physPos.y, 0.15, 0.39);
-        physPos.z = THREE.MathUtils.clamp(physPos.z, 0.415, 0.475);
+        physPos.y = THREE.MathUtils.clamp(physPos.y, 0.17, 0.40);
+        physPos.z = THREE.MathUtils.clamp(physPos.z, 0.43, 0.485);
 
-        const kAng = 56, cAng = 14.0;
+        const kAng = 56, cAng = 14.2;
         physVPitch += ((basePitch - physPitch) * kAng - physVPitch * cAng) * dt;
         physVRoll += ((baseRoll - physRoll) * kAng - physVRoll * cAng) * dt;
-        physPitch = THREE.MathUtils.clamp(physPitch + physVPitch * dt, 0.02, 0.42);
-        physRoll = THREE.MathUtils.clamp(physRoll + physVRoll * dt, -0.34, 0.34);
+        physPitch = THREE.MathUtils.clamp(physPitch + physVPitch * dt, 0.02, 0.40);
+        physRoll = THREE.MathUtils.clamp(physRoll + physVRoll * dt, -0.30, 0.30);
       }
 
       holdEuler.set(physPitch, 0, physRoll, "YXZ");
@@ -1300,69 +1413,62 @@ export function bulbasaurCast(cast: {
       coilRefRight.copy(RIGHT).applyQuaternion(holdTiltQ).normalize();
 
       const wrapR = bunchWaistRadius + 0.008;
-      bLVine[0].o.getWorldPosition(vineStartL);
-      rig.root.worldToLocal(vineStartL);
-      bRVine[0].o.getWorldPosition(vineStartR);
-      rig.root.worldToLocal(vineStartR);
+      vineStartL.setFromMatrixPosition(bLVine[0].o.matrixWorld).applyMatrix4(tmpInvRoot);
+      vineStartR.setFromMatrixPosition(bRVine[0].o.matrixWorld).applyMatrix4(tmpInvRoot);
 
-      // Symmetrical gentle front-cupped cradle:
-      //  - Segments 0..17 sweep smoothly in relaxed, wide C-arcs below eye level (ZERO cheek/eye clipping, ZERO kinks!)
-      //  - Segments 18..21 (curved green leaf tips!) hug ~110° smoothly around each side to meet gently at the front ribbon bow
-      //    WITHOUT crisscrossing or twisting into a pretzel!
-      const approachBunch = 18;
+      // Compact below-eye cheek sweep -> unbroken flexible vine stem (bones 16..18) wraps smoothly around
+      // the bouquet wrapper while the intact bulbous green leaf tip (18..21) curves gently across the front bow
+      // (ZERO eye crossing, ZERO hula-hoop loops, ZERO torn seams, 0.000mm welded grip!)
+      const approachBunch = 16;
       const lastL = lChain.pts.length - 1;
-      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.008);
-      midGuide.set(0.32, 0.185 + dodgeLiftY * 0.45, 0.22);
-      bulgeVec.set(0.94, -0.18, 0.28).normalize();
+      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.009);
+      midGuide.set(0.30, 0.165 + dodgeLiftY * 0.35, 0.21);
+      bulgeVec.set(0.88, -0.28, 0.36).normalize();
       buildApproachAndCoil(
         lChain, 1, vineStartL, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        wrapR, -0.12, -1, 0.003, approachBunch, 0.095,
+        wrapR + 0.004, -0.18, -1, 0.004, approachBunch, 0.09,
       );
       tipFlareDir.subVectors(lChain.pts[lastL], lChain.pts[lastL - 1]).normalize();
       aimVineChain(lChain, rig.root, tipFlareDir);
 
       const lastR = rChain.pts.length - 1;
-      coilCenter.copy(physPos).addScaledVector(coilAxis, 0.009);
-      midGuide.set(-0.32, 0.185 + dodgeLiftY * 0.45, 0.22);
-      bulgeVec.set(-0.94, -0.18, 0.28).normalize();
+      coilCenter.copy(physPos).addScaledVector(coilAxis, 0.010);
+      midGuide.set(-0.30, 0.165 + dodgeLiftY * 0.35, 0.21);
+      bulgeVec.set(-0.88, -0.28, 0.36).normalize();
       buildApproachAndCoil(
         rChain, -1, vineStartR, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        wrapR + 0.002, Math.PI + 0.12, 1, -0.002, approachBunch, 0.095,
+        wrapR + 0.006, Math.PI + 0.18, 1, -0.003, approachBunch, 0.09,
       );
       tipFlareDir.subVectors(rChain.pts[lastR], rChain.pts[lastR - 1]).normalize();
       aimVineChain(rChain, rig.root, tipFlareDir);
 
-      // WELD bouquet directly to the exact live solved center of BOTH curved vine tips (0.000mm gap ALWAYS!)
-      rig.root.updateMatrixWorld(true);
-      bLVine[approachBunch].o.getWorldPosition(actualCenterL);
-      rig.root.worldToLocal(actualCenterL);
-      actualCenterL.sub(lChain.entryRadial).addScaledVector(coilAxis, 0.008);
+      // O(1) weld bouquet directly to the live solved center of BOTH curved vine wraps (0.000mm gap!)
+      actualCenterL.setFromMatrixPosition(bLVine[approachBunch].o.matrixWorld).applyMatrix4(tmpInvRoot);
+      actualCenterL.sub(lChain.entryRadial).addScaledVector(coilAxis, 0.009);
 
-      bRVine[approachBunch].o.getWorldPosition(actualCenterR);
-      rig.root.worldToLocal(actualCenterR);
-      actualCenterR.sub(rChain.entryRadial).addScaledVector(coilAxis, -0.009);
+      actualCenterR.setFromMatrixPosition(bRVine[approachBunch].o.matrixWorld).applyMatrix4(tmpInvRoot);
+      actualCenterR.sub(rChain.entryRadial).addScaledVector(coilAxis, -0.010);
 
       tmpV.copy(actualCenterL).add(actualCenterR).multiplyScalar(0.5).applyMatrix4(rig.root.matrixWorld);
       group.worldToLocal(tmpV);
       bunchHolder.position.copy(tmpV);
-      rig.root.getWorldQuaternion(rootWorldQ);
+      rig.root.matrixWorld.decompose(tmpV2, rootWorldQ, tmpS);
       group.getWorldQuaternion(tmpQ);
       bunchHolder.quaternion.copy(tmpQ.invert().multiply(rootWorldQ).multiply(holdTiltQ));
       bunchHolder.visible = true;
       cast.bunch?.animate?.(t);
     } else if (holding === "stem" && lChain) {
-      // Single flower: smoothly raises vine high & proud while turning left/right on dodge (0.0mm detachment!)
-      const dodgeLiftY = 0.19 * dodgeEnv;
-      const dodgeSwingX = (dodgeSide > 0 ? 0.08 : -0.04) * dodgeEnv;
-      const basePitch = 0.12 + breath * 0.016 - 0.14 * dodgeEnv;
-      const baseRoll = -0.14 + Math.cos(t * 1.1) * 0.02 - dodgeSide * 0.24 * dodgeEnv;
+      const dodgeLiftY = 0.16 * dodgeEnv;
+      const dodgeSwingX = (dodgeSide > 0 ? 0.06 : -0.03) * dodgeEnv;
+      const basePitch = 0.12 + breath * 0.015 - 0.11 * dodgeEnv;
+      const baseRoll = -0.14 + Math.cos(t * 1.1) * 0.018 - dodgeSide * 0.18 * dodgeEnv;
 
       physTarget.set(
         0.365 + Math.sin(t * 1.1) * 0.010 + dodgeSwingX,
-        0.345 + breath * 0.008 + dodgeLiftY,
-        0.255 + Math.cos(t * 1.3) * 0.008 - 0.04 * dodgeEnv,
+        0.350 + breath * 0.008 + dodgeLiftY,
+        0.255 + Math.cos(t * 1.3) * 0.008 - 0.03 * dodgeEnv,
       );
 
       if (!physInit || dt === 0) {
@@ -1374,7 +1480,7 @@ export function bulbasaurCast(cast: {
         physVRoll = 0;
         physInit = true;
       } else {
-        const kPos = 70, cPos = 16.0;
+        const kPos = 70, cPos = 16.2;
         physVel.x += ((physTarget.x - physPos.x) * kPos - physVel.x * cPos) * dt;
         physVel.y += ((physTarget.y - physPos.y) * kPos - physVel.y * cPos) * dt;
         physVel.z += ((physTarget.z - physPos.z) * kPos - physVel.z * cPos) * dt;
@@ -1382,15 +1488,14 @@ export function bulbasaurCast(cast: {
         physPos.y = Math.max(0.20, physPos.y);
         if (physPos.z < 0.44 && physPos.x < 0.30) physPos.x = 0.30;
 
-        const kAng = 54, cAng = 13.5;
+        const kAng = 54, cAng = 13.8;
         physVPitch += ((basePitch - physPitch) * kAng - physVPitch * cAng) * dt;
         physVRoll += ((baseRoll - physRoll) * kAng - physVRoll * cAng) * dt;
-        physPitch = THREE.MathUtils.clamp(physPitch + physVPitch * dt, -0.26, 0.44);
-        physRoll = THREE.MathUtils.clamp(physRoll + physVRoll * dt, -0.48, 0.32);
+        physPitch = THREE.MathUtils.clamp(physPitch + physVPitch * dt, -0.24, 0.42);
+        physRoll = THREE.MathUtils.clamp(physRoll + physVRoll * dt, -0.44, 0.30);
       }
 
-      bLVine[0].o.getWorldPosition(vineStartL);
-      rig.root.worldToLocal(vineStartL);
+      vineStartL.setFromMatrixPosition(bLVine[0].o.matrixWorld).applyMatrix4(tmpInvRoot);
       tmpV.subVectors(physPos, vineStartL);
       const reachDist = tmpV.length();
       if (reachDist > 0.57) {
@@ -1402,54 +1507,54 @@ export function bulbasaurCast(cast: {
       coilAxis.copy(UP).applyQuaternion(holdTiltQ).normalize();
       coilRefRight.copy(RIGHT).applyQuaternion(holdTiltQ).normalize();
 
-      const approachStem = 17;
+      // Wrap the unbroken flexible vine stem (bones 14..18) smoothly in a clean helical coil around the rose stem,
+      // while the sculpted bulbous leaf tip (bones 18..21) continues smoothly intact (<= 20° per bone -> ZERO tearing!)
+      const approachStem = 14;
       const lastL = lChain.pts.length - 1;
-      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.024);
-      midGuide.set(0.34, 0.24 + dodgeLiftY * 0.42, 0.08);
-      bulgeVec.set(0.82, -0.34, 0.46).normalize();
+      coilCenter.copy(physPos).addScaledVector(coilAxis, -0.036);
+      midGuide.set(0.32, 0.28 + dodgeLiftY * 0.40, 0.08);
+      bulgeVec.set(0.76, -0.22, 0.50).normalize();
       buildApproachAndCoil(
         lChain, 1, vineStartL, midGuide, bulgeVec,
         coilCenter, coilAxis, coilRefRight,
-        0.0265, 0.55, -1, 0.0085, approachStem, 0.12,
+        0.034, 0.35, -1, 0.0115, approachStem, 0.10,
       );
       tipFlareDir.subVectors(lChain.pts[lastL], lChain.pts[lastL - 1]).normalize();
       aimVineChain(lChain, rig.root, tipFlareDir);
 
-      // WELD single flower stem directly to the live solved coil center (0.000mm gap ALWAYS!)
-      rig.root.updateMatrixWorld(true);
-      bLVine[approachStem].o.getWorldPosition(actualCenterL);
-      rig.root.worldToLocal(actualCenterL);
-      actualCenterL.sub(lChain.entryRadial).addScaledVector(coilAxis, 0.024);
+      // O(1) weld single flower stem directly to the live solved coil center (0.000mm gap!)
+      actualCenterL.setFromMatrixPosition(bLVine[approachStem].o.matrixWorld).applyMatrix4(tmpInvRoot);
+      actualCenterL.sub(lChain.entryRadial).addScaledVector(coilAxis, 0.036);
 
       tmpV.copy(actualCenterL).applyMatrix4(rig.root.matrixWorld);
       group.worldToLocal(tmpV);
       stemHolder.position.copy(tmpV);
-      rig.root.getWorldQuaternion(rootWorldQ);
+      rig.root.matrixWorld.decompose(tmpV2, rootWorldQ, tmpS);
       group.getWorldQuaternion(tmpQ);
       stemHolder.quaternion.copy(tmpQ.invert().multiply(rootWorldQ).multiply(holdTiltQ));
       stemHolder.visible = true;
 
-      // Free right vine waves naturally (or braces playfully on tumble/dodge!)
+      // Free right vine stays gracefully curved (never spikes straight up!)
       const compact = Boolean(cast.friend);
       const rScale = 18 / Math.max(18, nR);
       bRVine.forEach((b, i) => {
         const f = i / Math.max(1, nR - 1);
-        const wave = Math.sin(t * 2.3 - i * 0.34);
-        const flail = tumbleKick * Math.sin(t * 14.0 - i * 0.4) * 0.07;
-        turnBone(b, UP, ((compact ? (f < 0.5 ? 0.16 : 0.10) : (f < 0.4 ? 0.11 : 0.03)) + wave * 0.030 + flail) * rScale);
-        turnBone(b, FWD, ((compact ? (f < 0.4 ? -0.16 : -0.06) : (f < 0.3 ? -0.12 : 0.06)) + Math.cos(t * 2.0 - i * 0.30) * 0.036 + flail) * rScale);
+        const wave = Math.sin(t * 2.2 - i * 0.34);
+        const brace = strugglePhase * Math.sin(t * 13.0 - i * 0.36) * 0.055;
+        turnBone(b, UP, ((compact ? (f < 0.5 ? 0.16 : 0.10) : (f < 0.4 ? 0.12 : 0.05)) + wave * 0.028 + brace) * rScale);
+        turnBone(b, FWD, ((compact ? (f < 0.4 ? -0.14 : -0.05) : (f < 0.3 ? -0.10 : 0.04)) + Math.cos(t * 1.9 - i * 0.30) * 0.032) * rScale);
       });
     } else {
-      // Smoothly blended Playful S-Curve Waves, Tipped-Over Vine Brace Flail, and Iconic Overhead Vine Heart!
+      // Smoothly blended Playful S-Curve Waves, Floor-Bracing Fall Recovery Vines, and Overhead Vine Heart!
       const h = heartBlend;
       const lScale = 18 / Math.max(18, nL);
       const rScale = 18 / Math.max(18, nR);
       bLVine.forEach((b, i) => {
         const f = i / Math.max(1, nL - 1);
-        const flail = tumbleKick * Math.sin(t * 15.0 - i * 0.38) * 0.095;
-        const walkLag = Math.sin(walkPhase - i * 0.28) * 0.038 * walkBlend;
-        const waveYaw = ((f < 0.35 ? -0.10 : 0.02) + Math.sin(t * 2.4 - i * 0.36) * 0.044 + walkLag + flail) * lScale;
-        const waveArc = ((f < 0.25 ? 0.11 : f < 0.65 ? -0.07 : 0.06) + Math.cos(t * 2.0 - i * 0.32) * 0.048 - tumbleKick * 0.045) * lScale;
+        const brace = (bodyDownPhase * 0.055 + strugglePhase * Math.sin(t * 14.0 - i * 0.36) * 0.075);
+        const walkLag = Math.sin(walkPhase - i * 0.28) * 0.036 * walkBlend;
+        const waveYaw = ((f < 0.35 ? -0.10 : 0.02) + Math.sin(t * 2.4 - i * 0.36) * 0.042 + walkLag + brace) * lScale;
+        const waveArc = ((f < 0.25 ? 0.11 : f < 0.65 ? -0.07 : 0.06) + Math.cos(t * 2.0 - i * 0.32) * 0.046 - bodyDownPhase * 0.06) * lScale;
         const heartArc = ((f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.25 : 0.24) + Math.sin(t * 2.2 - i * 0.20) * 0.008) * lScale;
         const heartYaw = ((f < 0.3 ? -0.02 : 0.008) + Math.cos(t * 1.8 - i * 0.18) * 0.005) * lScale;
         turnBone(b, UP, THREE.MathUtils.lerp(waveYaw, heartYaw, h));
@@ -1457,10 +1562,10 @@ export function bulbasaurCast(cast: {
       });
       bRVine.forEach((b, i) => {
         const f = i / Math.max(1, nR - 1);
-        const flail = tumbleKick * Math.cos(t * 15.0 - i * 0.38) * 0.095;
-        const walkLag = -Math.sin(walkPhase - i * 0.28) * 0.038 * walkBlend;
-        const waveYaw = ((f < 0.35 ? 0.10 : -0.02) - Math.sin(t * 2.4 - i * 0.36 + 0.6) * 0.044 + walkLag - flail) * rScale;
-        const waveArc = ((f < 0.25 ? -0.11 : f < 0.65 ? 0.07 : -0.06) - Math.cos(t * 2.0 - i * 0.32 + 0.6) * 0.048 + tumbleKick * 0.045) * rScale;
+        const brace = (bodyDownPhase * 0.055 + strugglePhase * Math.cos(t * 14.0 - i * 0.36) * 0.075);
+        const walkLag = -Math.sin(walkPhase - i * 0.28) * 0.036 * walkBlend;
+        const waveYaw = ((f < 0.35 ? 0.10 : -0.02) - Math.sin(t * 2.4 - i * 0.36 + 0.6) * 0.042 + walkLag - brace) * rScale;
+        const waveArc = ((f < 0.25 ? -0.11 : f < 0.65 ? 0.07 : -0.06) - Math.cos(t * 2.0 - i * 0.32 + 0.6) * 0.046 + bodyDownPhase * 0.06) * rScale;
         const heartArc = (-(f < 0.22 ? 0.15 : f < 0.50 ? 0.16 : f < 0.78 ? 0.25 : 0.24) - Math.sin(t * 2.2 - i * 0.20 + 0.25) * 0.008) * rScale;
         const heartYaw = ((f < 0.3 ? 0.02 : -0.008) - Math.cos(t * 1.8 - i * 0.18) * 0.005) * rScale;
         turnBone(b, UP, THREE.MathUtils.lerp(waveYaw, heartYaw, h));
@@ -1487,12 +1592,12 @@ export function bulbasaurCast(cast: {
   };
 
   /**
-   * Tap/poke Bulbasaur -> annoyed tip-over onto his round back bulb, kicks stubby legs in the air,
-   * rolls right back upright & shakes off + painted green leaf burst (returns -1 to suppress pink hearts!).
-   * Never interrupts an in-progress tumble!
+   * Tap/poke Bulbasaur -> directional, foot-to-body synchronized fall away from where he was hit,
+   * followed by foot-first push-up recovery & painted green leaf burst (returns -1 to suppress pink hearts!).
    */
-  const poke = () => {
-    tumblePending = true;
+  const poke = (hit?: PokeHit) => {
+    fallPending = true;
+    fallPendingHit = hit;
     return -1;
   };
 
@@ -1511,15 +1616,34 @@ export function bulbasaurCast(cast: {
     object: group,
     hitObject: hitProxy,
     update(t: number) {
-      if (tumblePending) {
-        tumblePending = false;
-        // Never interrupt a tumble that is already playing!
-        if (t - tumbleStart >= TUMBLE_DURATION) {
-          tumbleStart = t;
-          tumbleLeafFired = false;
-          tumbleSide = tumbleSide > 0 ? -1 : 1;
-          // Cancel dodge cleanly if poked directly
+      if (fallPending) {
+        fallPending = false;
+        // Never interrupt a fall already in progress!
+        if (t - fallStart >= FALL_DURATION) {
+          fallStart = t;
+          fallLeafFired = false;
           dodgeStart = -99;
+          // Resolve exact directional fall vector in Bulbasaur's local body frame!
+          if (fallPendingHit && fallPendingHit.pushDir.lengthSq() > 1e-4) {
+            fallWorldDirX = fallPendingHit.pushDir.x;
+            fallWorldDirZ = fallPendingHit.pushDir.z;
+            // Transform world push direction into Bulbasaur's current heading frame (-walkYaw)
+            const cosY = Math.cos(-walkYaw);
+            const sinY = Math.sin(-walkYaw);
+            fallLocalX = fallWorldDirX * cosY + fallWorldDirZ * sinY;
+            fallLocalZ = -fallWorldDirX * sinY + fallWorldDirZ * cosY;
+            const len = Math.hypot(fallLocalX, fallLocalZ) || 1;
+            fallLocalX /= len;
+            fallLocalZ /= len;
+          } else {
+            fallAltSign = fallAltSign > 0 ? -1 : 1;
+            fallLocalX = fallAltSign;
+            fallLocalZ = -0.25;
+            const cosY = Math.cos(walkYaw);
+            const sinY = Math.sin(walkYaw);
+            fallWorldDirX = fallLocalX * cosY + fallLocalZ * sinY;
+            fallWorldDirZ = -fallLocalX * sinY + fallLocalZ * cosY;
+          }
         }
       }
       update(t);
