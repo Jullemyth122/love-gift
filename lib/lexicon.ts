@@ -7,7 +7,7 @@ import type { CollageLayout } from "./collage";
 
 export type Sky = "day" | "dawn" | "sunset" | "night";
 export type Weather = "rain" | "clouds" | "snow" | "mist";
-export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
+export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "shootingstars" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
 export type CreatureKind = "toad" | "bird" | "butterfly" | "koi" | "cat" | "robot" | "blocky";
 /** What bursts out as the gift appears: the flowers' own petals, confetti, little hearts, soap bubbles or sparkles. */
 export type Burst = "petals" | "confetti" | "hearts" | "bubbles" | "sparkles";
@@ -740,7 +740,8 @@ export const concepts: Concept[] = [
   /* ---------- Effects ---------- */
   { group: "effect", id: "fireflies", words: ["firefly", "fireflies", "lightning bug", "lightning bugs", "glowworm", "glowworms", "glow bugs", "fairy lights", "alitaptap", "mga alitaptap"], implies: { sky: "night" } },
   { group: "effect", id: "shimmer", words: ["shimmer", "shimmering", "shimmers", "sparkle", "sparkles", "sparkling", "sparkly", "glitter", "glittering", "glimmer", "glimmering", "glisten", "glistening", "twinkle", "twinkling", "magic", "magical", "enchanted", "fairy", "fairytale", "glowing", "glow", "luminous", "radiant", "shining", "shiny", "dazzling", "gleaming", "stardust"] },
-  { group: "effect", id: "stars", words: ["star", "stars", "starry", "starlight", "starlit", "constellation", "constellations", "galaxy", "milky way", "shooting star", "shooting stars", "cosmos sky"], implies: { sky: "night" } },
+  { group: "effect", id: "stars", words: ["star", "stars", "starry", "starlight", "starlit", "constellation", "constellations", "galaxy", "milky way", "cosmos sky"], implies: { sky: "night" } },
+  { group: "effect", id: "shootingstars", words: ["shooting star", "shooting stars", "falling star", "falling stars", "wishing star", "wishing stars", "wish upon a star", "meteor shower", "meteors", "meteor", "comets", "comet", "bulalakaw"], implies: { sky: "night" } },
   { group: "effect", id: "hearts", words: ["hearts", "heart shaped", "heart-shaped", "little hearts", "floating hearts"] },
   { group: "effect", id: "petals", words: [
     "petals", "falling petals", "flying petals", "blowing petals", "wind-blown petals", "drifting petals",

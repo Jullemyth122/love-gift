@@ -28,6 +28,7 @@ const BLOCKY_SKINS: Record<string, BlockySkin[]> = {
   "blocky strawberry girl": ["strawberry"], "blocky sleepyhead": ["pajamas"], "blocky witch": ["witch"],
 };
 import { clouds, rain, shimmer, snow, type Layer, type Surface } from "./nature";
+import { createShootingStars, type ShootingStarsLayer } from "./shooting-stars";
 import { createFinish, createSky, createSkyLight, groundFor, hazeOf, robotsOutdoors, skyFor, studioSweep } from "./environment";
 import { auroraPaletteFor, createAuroraSky, type AuroraSkyLayer } from "./aurora";
 import { detectDeviceGpuProfile, probeWebGPUComputeDevice } from "./device-profile";
@@ -1178,6 +1179,27 @@ export function createGiftWorld(host: HTMLElement, options: {
       const center = water ? new THREE.Vector3(water.x, surface.y + 0.45, water.z) : new THREE.Vector3(0, centerY, 0.2);
       add(shimmer({ count: hero ? 96 : 60, center, spread: new THREE.Vector3(3.2, 1.8, 2.2), color: night ? "#d6e4ff" : "#fff1c9" }));
     }
+    // Real 3D shooting stars streaking across the sky — active whenever requested ("shooting stars", "meteor shower",
+    // "wish upon a star") OR automatically synced with Jirachi so its 3 wish papers blaze radiant pure white!
+    const hasJirachi = spec.creatures.some(c => c.species === "Jirachi");
+    const wantShootingStars = (spec.effects.includes("shootingstars") || hasJirachi)
+      && spec.setting !== "underwater"
+      && !spec.popup
+      && !(spec.setting === "diorama" && spec.diorama === "papercraftCozyHome");
+    let shootingStarsLayer: ShootingStarsLayer | undefined;
+    if (wantShootingStars) {
+      const starZ = -Math.max(4.6, arrangement.view.radius * 3.0);
+      const starTopY = camY + (depth - starZ) * Math.tan(pitch + halfFov * 0.64);
+      shootingStarsLayer = createShootingStars({
+        centerY,
+        skyTopY: starTopY,
+        radius: arrangement.view.radius,
+        night: night || spec.sky === "sunset" || spec.sky === "dawn" || spec.effects.includes("aurora"),
+        jirachiMode: hasJirachi && !spec.effects.includes("shootingstars"),
+        seed: spec.seed + 385,
+      });
+      add(shootingStarsLayer);
+    }
     for (const extra of ["fireflies", "hearts"] as const) {
       if (!spec.effects.includes(extra) || mood.air === extra || (ownLight && extra === "fireflies")) continue;
       const extraAir = makeAir(extra, extra === "fireflies" ? "#ffd27a" : "#e0496b", hero);
@@ -1446,6 +1468,7 @@ export function createGiftWorld(host: HTMLElement, options: {
           flightZone,
           seed: spec.seed,
           isAudible: () => isOnScreen() && !holding && phase !== "out",
+          shootingStars: shootingStarsLayer,
         }, () => {
           const obj = jirachi.object;
           const appear = () => { obj.visible = true; doneJirachi(); if (!motion) render(); };

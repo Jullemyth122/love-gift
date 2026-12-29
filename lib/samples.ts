@@ -495,9 +495,10 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Jirachi",
-    tip: "Name Jirachi to summon the rigged floating wish star: blinking and smiling eyes, animated mouth, peeking True Belly Eye, flowing back ribbons, and wish-tag streamers. Jirachi can hold a single flower or cradle a full bouquet in any environment — meadows, sunsets, moonlight, beaches, ponds, or under the aurora borealis.",
+    tip: "Name Jirachi to summon the rigged floating wish star: blinking and smiling eyes, animated mouth with voice lip-sync, peeking True Belly Eye, flowing back ribbons, and 3 star-tip wish papers that light up pure radiant white in sync with streaking 3D shooting stars. Tap Jirachi to launch a shooting star wish!",
     prompts: [
-      "Jirachi holding a red rose",
+      "Jirachi under shooting stars with white lilies",
+      "Jirachi holding a red rose under shooting stars",
       "Jirachi with a bouquet of pink peonies",
       "Jirachi holding a golden sunflower at sunset",
       "Jirachi flying under the aurora borealis with dandelions",
@@ -875,11 +876,12 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Sky, weather & magic",
-    tip: "Set the time and weather — at sunset, at golden hour, at dawn, by moonlight, under the stars, in the rain, in falling snow, in morning mist, rolling volumetric fog, dry ice fog, or colored smoke fog (pink smoke, purple smoke, golden mist, dark smoke) — then layer magic: optical lens flare, fireflies, sparkles, stars, floating hearts, falling petals, or “blowing in the wind” so real petals or dandelion seeds drift across the breeze.",
+    tip: "Set the time and weather — at sunset, at golden hour, at dawn, by moonlight, under the stars, under shooting stars, in the rain, in falling snow, in morning mist, rolling volumetric fog, dry ice fog, or colored smoke fog (pink smoke, purple smoke, golden mist, dark smoke) — then layer magic: optical lens flare, fireflies, sparkles, stars, floating hearts, falling petals, or “blowing in the wind” so real petals or dandelion seeds drift across the breeze.",
     prompts: [
       "Blue hydrangeas in the rain at dawn",
       "White roses in falling snow with sparkles",
       "Red tulips at sunset with floating hearts",
+      "White lilies under shooting stars with fireflies",
       "Purple orchids in the mist with fireflies",
       "Red roses in swirling pink smoke fog by moonlight",
       "White lilies in rolling volumetric fog with fireflies",

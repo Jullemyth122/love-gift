@@ -112,6 +112,9 @@ type JirachiRig = {
   eyeTex: THREE.Texture | null;
   mouthTex: THREE.Texture | null;
   bellyTex: THREE.Texture | null;
+  /** Independent pure-white anime glow intensity (0..1) for the 3 wish paper tags: x=top, y=left, z=right. */
+  wishGlow: { value: THREE.Vector3 };
+  wishTime: { value: number };
   modelScale: number;
 };
 
@@ -158,10 +161,13 @@ function buildRig(tpl: { scene: THREE.Object3D; scale: number; minY: number; cen
     });
   });
 
-  // Give this Jirachi instance its own UV-offsettable textures for Belly Eye (#36), Face Eyes (#37), and Mouth (#38).
+  // Give this Jirachi instance its own UV-offsettable textures for Belly Eye (#36), Face Eyes (#37), and Mouth (#38),
+  // plus a surgical per-vertex 3-tag pure-white anime wish-paper glow on Material_35 (top, left & right tanzaku strips).
   let eyeTex: THREE.Texture | null = null;
   let mouthTex: THREE.Texture | null = null;
   let bellyTex: THREE.Texture | null = null;
+  const wishGlow = { value: new THREE.Vector3(0, 0, 0) };
+  const wishTime = { value: 0 };
 
   const cloneFaceTexture = (mesh: THREE.Mesh) => {
     const srcMat = mesh.material as THREE.MeshStandardMaterial;
@@ -182,6 +188,80 @@ function buildRig(tpl: { scene: THREE.Object3D; scale: number; minY: number; cen
     return tex;
   };
 
+  const attachWishTagGlow = (mesh: THREE.SkinnedMesh) => {
+    const geo = mesh.geometry.clone();
+    const skinIdx = geo.getAttribute("skinIndex");
+    const skinWt = geo.getAttribute("skinWeight");
+    const count = geo.getAttribute("position").count;
+    const tagWeights = new Float32Array(count * 3);
+
+    if (skinIdx && skinWt && mesh.skeleton) {
+      const topSet = new Set<number>();
+      const leftSet = new Set<number>();
+      const rightSet = new Set<number>();
+      mesh.skeleton.bones.forEach((b, idx) => {
+        if (/^(?:Feeler[123]_01|EndFeeler3_01)/.test(b.name)) topSet.add(idx);
+        else if (/^(?:LFeelerB[123]_0|EndLFeelerB3_0)/.test(b.name)) leftSet.add(idx);
+        else if (/^(?:RFeelerB[123]_0|EndRFeelerB3_0)/.test(b.name)) rightSet.add(idx);
+      });
+      for (let i = 0; i < count; i++) {
+        let wt = 0, wl = 0, wr = 0;
+        for (let k = 0; k < 4; k++) {
+          const j = Math.round(skinIdx.getComponent(i, k));
+          const w = skinWt.getComponent(i, k);
+          if (topSet.has(j)) wt += w;
+          else if (leftSet.has(j)) wl += w;
+          else if (rightSet.has(j)) wr += w;
+        }
+        // Clean sharp edge right where the 3 cyan paper strips meet the yellow star crown tips
+        tagWeights[i * 3 + 0] = THREE.MathUtils.smoothstep(wt, 0.22, 0.58);
+        tagWeights[i * 3 + 1] = THREE.MathUtils.smoothstep(wl, 0.22, 0.58);
+        tagWeights[i * 3 + 2] = THREE.MathUtils.smoothstep(wr, 0.22, 0.58);
+      }
+    }
+    geo.setAttribute("aWishTag", new THREE.BufferAttribute(tagWeights, 3));
+    mesh.geometry = geo;
+
+    const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+    mat.customProgramCacheKey = () => "jirachi-wish-tags-v1";
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.uWishGlow = wishGlow;
+      shader.uniforms.uWishTime = wishTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nattribute vec3 aWishTag;\nvarying vec3 vWishTag;",
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvWishTag = aWishTag;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform vec3 uWishGlow;\nuniform float uWishTime;\nvarying vec3 vWishTag;",
+        )
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+          float wishMask = clamp(vWishTag.x * uWishGlow.x + vWishTag.y * uWishGlow.y + vWishTag.z * uWishGlow.z, 0.0, 1.0);
+          if (wishMask > 0.001) {
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.996, 0.988), smoothstep(0.0, 0.78, wishMask));
+          }`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          float wishEmit = clamp(vWishTag.x * uWishGlow.x + vWishTag.y * uWishGlow.y + vWishTag.z * uWishGlow.z, 0.0, 1.0);
+          if (wishEmit > 0.001) {
+            float wishShimmer = 0.92 + 0.14 * sin(uWishTime * 11.5 + vWishTag.x * 2.1 + vWishTag.y * 4.3);
+            totalEmissiveRadiance += vec3(2.05, 2.12, 2.32) * pow(wishEmit, 1.08) * wishShimmer;
+          }`,
+        );
+    };
+    mesh.material = mat;
+  };
+
   clone.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     o.castShadow = true;
@@ -195,10 +275,12 @@ function buildRig(tpl: { scene: THREE.Object3D; scale: number; minY: number; cen
       eyeTex = cloneFaceTexture(o);
     } else if (/38/.test(matName) || /38/.test(meshName)) {
       mouthTex = cloneFaceTexture(o);
+    } else if ((/35/.test(matName) || /35/.test(meshName)) && (o as THREE.SkinnedMesh).isSkinnedMesh) {
+      attachWishTagGlow(o as THREE.SkinnedMesh);
     }
   });
 
-  return { root, bones, eyeTex, mouthTex, bellyTex, modelScale: tpl.scale };
+  return { root, bones, eyeTex, mouthTex, bellyTex, wishGlow, wishTime, modelScale: tpl.scale };
 }
 
 function setUv(tex: THREE.Texture | null, frame: UvFrame) {
@@ -225,13 +307,17 @@ function buildWishSparkles() {
       speed: 0.65 + (i % 3) * 0.22,
     });
   }
-  const update = (t: number, boost: number) => {
+  const goldCol = new THREE.Color(0xffe88a);
+  const wishWhiteCol = new THREE.Color(0xffffff);
+  const update = (t: number, boost: number, wishLevel = 0) => {
+    mat.color.copy(goldCol).lerp(wishWhiteCol, THREE.MathUtils.clamp(wishLevel, 0, 1));
+    mat.opacity = 0.85 + wishLevel * 0.15;
     for (const s of stars) {
-      const a = t * s.speed * (1 + boost * 0.8) + s.phase;
-      const rad = s.r * (1 + boost * 0.22);
+      const a = t * s.speed * (1 + boost * 0.8 + wishLevel * 0.7) + s.phase;
+      const rad = s.r * (1 + boost * 0.22 + wishLevel * 0.16);
       s.m.position.set(Math.cos(a) * rad, s.y + Math.sin(t * 2.1 + s.phase) * 0.06, Math.sin(a) * rad);
       const pulse = 0.55 + 0.45 * Math.sin(t * 4.4 + s.phase * 2.3);
-      s.m.scale.setScalar((0.6 + boost * 0.55) * pulse);
+      s.m.scale.setScalar((0.6 + boost * 0.55 + wishLevel * 0.42) * pulse);
       s.m.rotation.y = a * 2;
       s.m.rotation.z = t * 1.6 + s.phase;
     }
@@ -531,6 +617,11 @@ export function jirachiCast(cast: {
   seed?: number;
   /** Returns true only when this canvas is visible on screen (prevents off-screen canvases from speaking). */
   isAudible?: () => boolean;
+  /** Optional 3D shooting star controller so Jirachi's 3 wish papers ignite pure white in sync with each shooting star! */
+  shootingStars?: {
+    wishPulse(time: number): { active: number; progress: number; skyTarget: THREE.Vector3 | null };
+    triggerWishStar(time: number): void;
+  };
 }, onReady?: () => void, motion = true): JirachiCritter {
   const group = new THREE.Group();
   const followTarget = new THREE.Object3D();
@@ -538,6 +629,10 @@ export function jirachiCast(cast: {
   group.add(followTarget);
   const sparkles = buildWishSparkles();
   group.add(sparkles.group);
+  // Soft celestial white wish aura light that illuminates Jirachi's hood & nearby blooms when the 3 wish papers blaze white
+  const wishLight = new THREE.PointLight(0xf2f8ff, 0, 2.8, 1.8);
+  wishLight.position.set(0, HOVER_Y + 0.56, 0.14);
+  group.add(wishLight);
 
   const holding: "bunch" | "stem" | null = cast.bunch ? "bunch" : cast.flower ? "stem" : null;
   const stemHolder = new THREE.Group();
@@ -677,7 +772,33 @@ export function jirachiCast(cast: {
   const animateFrame = (e: number, t: number, dt: number) => {
     if (!rig) return;
     const pokeAge = t - pokeStart;
-    const pokeEnv = pokeAge >= 0 && pokeAge < 2.4 ? Math.sin((pokeAge / 2.4) * Math.PI) : 0;
+    const pokeEnv = pokeAge >= 0 && pokeAge < 2.6 ? Math.sin((pokeAge / 2.6) * Math.PI) : 0;
+
+    // 0.5 Synchronized Anime Wish State (shooting star overhead, tap/poke wish, or periodic fallback wish)
+    const starPulse = cast.shootingStars?.wishPulse(t) ?? { active: 0, progress: 0, skyTarget: null };
+    const fallbackCycle = !cast.shootingStars ? (t % 11.0) : -1;
+    const fallbackActive = fallbackCycle >= 1.2 && fallbackCycle <= 4.2
+      ? smooth(1.2, 1.65, fallbackCycle) * (1 - smooth(3.35, 4.2, fallbackCycle))
+      : 0;
+    const fallbackProg = fallbackCycle >= 1.2 && fallbackCycle <= 4.2 ? (fallbackCycle - 1.2) / 3.0 : 0;
+
+    const wishIntensity = Math.max(starPulse.active, pokeEnv, fallbackActive);
+    // Sequential anime cascade charge (Left -> Right -> Top) as the wish begins, then all 3 blaze radiant pure white!
+    const activeProg = starPulse.active >= pokeEnv && starPulse.active >= fallbackActive
+      ? starPulse.progress
+      : pokeEnv >= fallbackActive
+        ? THREE.MathUtils.clamp(pokeAge / 2.6, 0, 1)
+        : fallbackProg;
+    const cascadeL = wishIntensity * smooth(0.00, 0.14, activeProg);
+    const cascadeR = wishIntensity * smooth(0.07, 0.21, activeProg);
+    const cascadeT = wishIntensity * smooth(0.14, 0.28, activeProg);
+    rig.wishGlow.value.set(
+      Math.max(cascadeT, pokeEnv * 0.95),
+      Math.max(cascadeL, pokeEnv * 0.95),
+      Math.max(cascadeR, pokeEnv * 0.95),
+    );
+    rig.wishTime.value = t;
+    wishLight.intensity = wishIntensity * 1.35;
 
     // 1. Organic floating & curved 3D flight motion (non-repeating Catmull-Rom spline when flying,
     //    multi-harmonic organic drift when hovering so movement NEVER feels robotic!)
@@ -715,8 +836,9 @@ export function jirachiCast(cast: {
     rig.root.rotation.order = "YXZ";
     rig.root.rotation.set(bodyPitchX, bodyYaw, bodyTiltZ);
     followTarget.position.set(hoverX, hoverY + 0.34, hoverZ);
+    wishLight.position.set(hoverX, hoverY + 0.56, hoverZ + 0.14);
     sparkles.group.position.set(hoverX, hoverY - HOVER_Y, hoverZ);
-    sparkles.update(t, (flying ? 0.55 + flightSpeedNorm * 0.35 : 0) + pokeEnv);
+    sparkles.update(t, (flying ? 0.55 + flightSpeedNorm * 0.35 : 0) + pokeEnv, wishIntensity);
 
     // 2. Reset all animated bones to rest before applying clean additive model-space rotations
     for (const b of rig.bones.values()) resetBone(b);
@@ -750,7 +872,7 @@ export function jirachiCast(cast: {
     const cheer = Math.max(pokeEnv, waveCycle * 0.85, dancing ? 0.8 : 0, giving ? 0.65 : 0);
 
     let headYaw = Math.sin(t * 0.85) * 0.18 - glanceFlower * (holding === "stem" ? 0.26 : 0.05);
-    let headPitch = Math.sin(t * 1.35) * 0.08 + glanceFlower * 0.16 - cheer * 0.06 - v.amp * 0.095;
+    let headPitch = Math.sin(t * 1.35) * 0.08 + glanceFlower * 0.16 - cheer * 0.06 - v.amp * 0.095 - wishIntensity * 0.18;
     let headRoll = Math.sin(t * 1.1) * 0.11 + (feeling === "shy" ? 0.16 : 0) + glanceFlower * 0.1 + Math.sin(t * 9.0) * v.amp * 0.04;
     if (sniffing && holding) {
       headPitch += 0.22;
@@ -916,10 +1038,12 @@ export function jirachiCast(cast: {
       mouth = "openSmall";
     }
 
-    // Also let the True Belly Eye gently peek once every ~14 seconds while making a wish!
-    const wishCycle = t % 14.0;
-    if (belly === "closed" && wishCycle > 11.4 && wishCycle < 13.0) {
-      belly = wishCycle > 11.7 && wishCycle < 12.7 ? "open" : "half";
+    // During a shooting star or magical wish pulse, Jirachi's iconic True Belly Eye opens wide in sync with the 3 glowing white wish tags!
+    if (belly === "closed" && wishIntensity > 0.18) {
+      belly = wishIntensity > 0.50 ? "open" : "half";
+    }
+    if (wishIntensity > 0.45 && feeling !== "shy" && feeling !== "sad" && !isBlinking) {
+      eye = "happy";
     }
 
     setUv(rig.eyeTex, EYE_FRAMES[eye]);
@@ -995,6 +1119,7 @@ export function jirachiCast(cast: {
         pokePending = false;
         if (born < 0) born = t;
         triggerVoice(t, t - born);
+        cast.shootingStars?.triggerWishStar(t);
       }
       update(t);
     },

@@ -1647,3 +1647,19 @@ test('volumetric mist, rolling fog, dry ice, and customizable colored smoke fog 
  assert.equal(wrap.fog,undefined);
  assert.ok(wrap.wrap?.hex);
 });
+
+test('shooting stars parse as their own night effect and combine cleanly with Jirachi and any outdoor scene',()=>{
+ const j=flowerSpec('Jirachi under shooting stars with white lilies');
+ assert.ok(j.effects.includes('shootingstars'));
+ assert.equal(j.sky,'night');
+ assert.ok(j.creatures.some(c=>c.species==='Jirachi'));
+
+ const m=flowerSpec('Red roses in a meadow under a meteor shower');
+ assert.ok(m.effects.includes('shootingstars'));
+ assert.equal(m.sky,'night');
+ assert.equal(m.setting,'meadow');
+
+ const u=flowerSpec('Pink lotuses under the sea with shooting stars');
+ assert.equal(u.setting,'underwater');
+ assert.ok(!u.effects.includes('shootingstars'));
+});
