@@ -728,7 +728,14 @@ export const concepts: Concept[] = [
   { group: "weather", id: "rain", words: ["rain", "raining", "rainy", "rainfall", "raindrop", "raindrops", "drizzle", "drizzling", "shower", "showers", "downpour", "monsoon", "storm", "stormy", "pouring", "falling rain", "rainstorm", "thunderstorm", "wet"], implies: { weather: "clouds" } },
   { group: "weather", id: "clouds", words: ["cloud", "clouds", "cloudy", "overcast", "cumulus", "puffy", "heavenly", "heaven", "sky", "skies", "in the sky", "above the clouds"] },
   { group: "weather", id: "snow", words: ["snow", "snowing", "snowy", "snowflake", "snowflakes", "winter", "wintry", "frost", "frosty", "blizzard", "flurries", "christmas", "christmas eve"] },
-  { group: "weather", id: "mist", words: ["mist", "misty", "fog", "foggy", "haze", "hazy", "dreamy", "dreamlike", "ethereal", "ghostly", "steam", "vapor", "cloud of mist"] },
+  { group: "weather", id: "mist", words: [
+    "mist", "misty", "morning mist", "fog", "foggy", "rolling fog", "thick fog", "dense fog", "volumetric fog",
+    "cloud fog", "low fog", "ground fog", "floor fog", "haze", "hazy", "dreamy", "dreamlike", "ethereal",
+    "ghostly", "steam", "vapor", "cloud of mist",
+    "smoke fog", "smoky fog", "fog smoke", "volumetric smoke", "swirling smoke", "billowing smoke",
+    "mystical smoke", "colored smoke", "stage smoke", "incense smoke", "incense", "dry ice", "dry ice smoke",
+    "dry ice fog", "in the smoke", "through the smoke", "smoke clouds", "smoke cloud", "smoky mist",
+  ] },
 
   /* ---------- Effects ---------- */
   { group: "effect", id: "fireflies", words: ["firefly", "fireflies", "lightning bug", "lightning bugs", "glowworm", "glowworms", "glow bugs", "fairy lights", "alitaptap", "mga alitaptap"], implies: { sky: "night" } },

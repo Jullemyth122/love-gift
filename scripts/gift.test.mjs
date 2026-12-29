@@ -1614,3 +1614,36 @@ test('Bulbasaur (and Balbasaur alias) parses solo, holds single flowers or bouqu
   assert.ok(flowerSpec(p).creatures.some(c=>c.species==='Bulbasaur'),p);
  }
 });
+
+test('volumetric mist, rolling fog, dry ice, and customizable colored smoke fog parse cleanly without stealing flower or wrap colors',()=>{
+ const m=flowerSpec('Purple orchids in the mist with fireflies');
+ assert.equal(m.fog?.kind,'mist');
+ assert.equal(m.fog?.color,undefined);
+
+ const f=flowerSpec('White lilies in rolling volumetric fog by moonlight');
+ assert.equal(f.fog?.kind,'fog');
+ assert.equal(f.flowers[0].colors?.[0],'white');
+
+ const s=flowerSpec('Red roses in swirling pink smoke fog by moonlight');
+ assert.equal(s.fog?.kind,'smoke');
+ assert.equal(s.fog?.color,'#f2a4be');
+ assert.deepEqual(s.flowers[0].colors,['red']);
+
+ const d=flowerSpec('Pink peonies in dry ice smoke at sunset');
+ assert.equal(d.fog?.kind,'dryice');
+ assert.deepEqual(d.flowers[0].colors,['pink']);
+
+ const g=flowerSpec('A bouquet of golden sunflowers by a sunny window in golden morning mist');
+ assert.equal(g.fog?.kind,'mist');
+ assert.equal(g.fog?.color,'#f5ce78');
+ assert.equal(g.surface,'window');
+
+ const dark=flowerSpec('White roses with dark smoke at night');
+ assert.equal(dark.fog?.kind,'smoke');
+ assert.equal(dark.fog?.color,'#252a36');
+
+ // Wrapping color phrases like "smoke gray paper" remain wrapping hues, not floor smoke.
+ const wrap=flowerSpec('Red roses in smoke gray paper');
+ assert.equal(wrap.fog,undefined);
+ assert.ok(wrap.wrap?.hex);
+});

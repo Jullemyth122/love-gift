@@ -875,12 +875,16 @@ export const guideGroups: SampleGroup[] = [
   },
   {
     title: "Sky, weather & magic",
-    tip: "Set the time and weather — at sunset, at golden hour, at dawn, by moonlight, under the stars, in the rain, in falling snow, in the mist — then layer magic: optical lens flare, fireflies, sparkles, stars, floating hearts, falling petals, or “blowing in the wind” so real petals or dandelion seeds drift across the breeze.",
+    tip: "Set the time and weather — at sunset, at golden hour, at dawn, by moonlight, under the stars, in the rain, in falling snow, in morning mist, rolling volumetric fog, dry ice fog, or colored smoke fog (pink smoke, purple smoke, golden mist, dark smoke) — then layer magic: optical lens flare, fireflies, sparkles, stars, floating hearts, falling petals, or “blowing in the wind” so real petals or dandelion seeds drift across the breeze.",
     prompts: [
       "Blue hydrangeas in the rain at dawn",
       "White roses in falling snow with sparkles",
       "Red tulips at sunset with floating hearts",
       "Purple orchids in the mist with fireflies",
+      "Red roses in swirling pink smoke fog by moonlight",
+      "White lilies in rolling volumetric fog with fireflies",
+      "Pink peonies in dry ice smoke at sunset",
+      "A bouquet of golden sunflowers by a sunny window in golden morning mist",
       "Pink cherry blossoms under the stars with falling petals",
       "A single sunflower at golden hour with sparkles",
     ],

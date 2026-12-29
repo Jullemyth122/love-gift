@@ -27,7 +27,7 @@ const BLOCKY_SKINS: Record<string, BlockySkin[]> = {
   "blocky bunny": ["bunny"], "blocky puppy": ["puppy"], "blocky devil": ["devil"], "blocky bear": ["bear"], "blocky frog": ["frog"],
   "blocky strawberry girl": ["strawberry"], "blocky sleepyhead": ["pajamas"], "blocky witch": ["witch"],
 };
-import { clouds, mist, rain, shimmer, snow, type Layer, type Surface } from "./nature";
+import { clouds, rain, shimmer, snow, type Layer, type Surface } from "./nature";
 import { createFinish, createSky, createSkyLight, groundFor, hazeOf, robotsOutdoors, skyFor, studioSweep } from "./environment";
 import { auroraPaletteFor, createAuroraSky, type AuroraSkyLayer } from "./aurora";
 import { detectDeviceGpuProfile, probeWebGPUComputeDevice } from "./device-profile";
@@ -1171,7 +1171,8 @@ export function createGiftWorld(host: HTMLElement, options: {
         };
       }
     }
-    if (spec.weather.includes("mist")) add(mist({ floor, tint: night ? "#8090b8" : "#ffffff" }));
+    // Volumetric 3D cloud mist, rolling fog, dry ice, and colored smoke fog are rendered via the hardware-depth
+    // post-processing `VolumetricFogPass` (3D Tri-Noise raymarching + JBU), so no flat ground sprites are needed here.
     const ownLight = spec.setting === "moonpond"; // its fireflies and glow are its own
     if (spec.effects.includes("shimmer") && !ownLight) {
       const center = water ? new THREE.Vector3(water.x, surface.y + 0.45, water.z) : new THREE.Vector3(0, centerY, 0.2);
@@ -3087,6 +3088,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   placeCamera();
 
   const sunDir = new THREE.Vector3(), camForward = new THREE.Vector3(), sunPoint = new THREE.Vector3(), sunScreen = new THREE.Vector2();
+  const fogColorTmp = new THREE.Color(), fogShadowTmp = new THREE.Color(), fogSubjectTmp = new THREE.Vector3();
   const render = () => {
     if (!width || !height || holding) return;
     sky.mesh.position.copy(camera.position);
@@ -3204,6 +3206,43 @@ export function createGiftWorld(host: HTMLElement, options: {
       },
       // (Gouache while the sun is high, turning to oil as it sinks: tied to the sun's height, so it changes with it.)
       paint: painted ? { oil: paintMedium ?? 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.12, 0.38) } : undefined,
+      fog: latest && latest.setting !== "underwater" && (latest.fog || latest.weather.includes("mist"))
+        ? (() => {
+          const kind = latest.fog?.kind ?? "mist";
+          const isSmoke = kind === "smoke";
+          const customHex = latest.fog?.color;
+          if (customHex) {
+            const darkCustom = customHex === "#252a36";
+            fogColorTmp.set(darkCustom ? (night ? "#464f66" : "#5c6475") : customHex);
+            fogShadowTmp.set(darkCustom ? "#10131a" : mix(customHex, night ? "#0d1226" : "#3a4052", isSmoke ? 0.62 : 0.45));
+          } else if (night) {
+            if (latest.effects.includes("aurora")) {
+              const pal = auroraPaletteFor(latest);
+              fogColorTmp.set("#a8d0ea").lerp(pal.ambient, 0.38);
+              fogShadowTmp.set("#132338");
+            } else {
+              fogColorTmp.set(isSmoke ? "#8d9ab8" : "#9db2de");
+              fogShadowTmp.set(isSmoke ? "#161a2c" : "#1d254a");
+            }
+          } else if (latest.sky === "sunset" || latest.sky === "dawn") {
+            fogColorTmp.set(isSmoke ? "#f2c6a6" : "#ffdcc0");
+            fogShadowTmp.set(isSmoke ? "#6b5064" : "#9b748e");
+          } else {
+            fogColorTmp.set(isSmoke ? "#dde3ec" : "#f5f2ec");
+            fogShadowTmp.set(isSmoke ? "#687285" : "#b2bccb");
+          }
+          fogSubjectTmp.set(0, floor + (current?.view.above ?? 1.2), 0);
+          return {
+            kind,
+            groundY: floor,
+            subjectPos: fogSubjectTmp,
+            clearRadius: Math.max(1.15, (current?.view.radius ?? 1.35) * 0.92),
+            sunDirWorld: sunDir,
+            fogColor: fogColorTmp,
+            shadowColor: fogShadowTmp,
+          };
+        })()
+        : undefined,
       cinema: (cinemaLook || volStrength > 0.005 || (flareStrength * Math.max(sunVis, rayVis)) > 0.005)
         ? { mode: cinemaLook, flare: flareStrength, volumetric: volStrength, sun: flareOrigin, sunVis, rayVis, sunDirWorld: sunDir, sunColor: sky.uniforms.glow.value }
         : undefined,

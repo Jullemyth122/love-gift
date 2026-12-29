@@ -106,6 +106,8 @@ const pairWords: [PairAct, RegExp][] = [
 
 export type Creature = { kind: CreatureKind; species: string; color: string; count: number; tint?: ColorName; size?: CreatureSize; feeling?: Move };
 
+export type FogKind = "mist" | "fog" | "smoke" | "dryice";
+
 export type FlowerSpec = {
   flowers: FlowerEntry[];
   kinds: FlowerKind[];
@@ -240,6 +242,8 @@ export type FlowerSpec = {
   fluorescentSelf?: true;
   /** Explicit color requested for the aurora borealis / northern lights (e.g. "green aurora borealis", "red aurora borealis"), independent of the flowers' own colors. */
   auroraColor?: AuroraColor;
+  /** Post-processing volumetric 3D cloud/smoke fog configuration (mist, rolling cloud fog, billowing smoke, or low dry ice) with optional user-specified tint hex. */
+  fog?: { kind: FogKind; color?: string };
 };
 
 /** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
@@ -710,6 +714,84 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       }
     }
   });
+  // Volumetric 3D cloud fog, mist, dry ice, and customizable colored smoke fog ("pink smoke fog", "purple mist", "dark smoke", "rolling fog").
+  const fogHexMap = (word: string, concept?: { group: string; id?: string }): string | undefined => {
+    const w = word.toLowerCase();
+    if (/^(?:black|noir|onyx|ebony|obsidian|charcoal|dark)$/.test(w)) return "#252a36";
+    if (/^(?:gray|grey|slate|ash|graphite)$/.test(w)) return "#8f98a8";
+    if (/^(?:white|ivory|cream|pearl|silver|snowy|snow)$/.test(w)) return "#f2f5fb";
+    if (/^(?:pink|blush|rose|pastel|magenta|fuchsia)$/.test(w) || concept?.id === "pink") return "#f2a4be";
+    if (/^(?:purple|violet|lavender|lilac|plum|amethyst)$/.test(w) || concept?.id === "lavender") return "#b692ec";
+    if (/^(?:blue|cyan|aqua|teal|turquoise|sky|indigo|navy|cobalt|ice)$/.test(w) || concept?.id === "blue") return "#7eb6f2";
+    if (/^(?:green|emerald|mint|jade|sage|forest)$/.test(w)) return "#7cd6a4";
+    if (/^(?:gold|golden|yellow|amber|honey|warm|sunlit)$/.test(w) || concept?.id === "yellow") return "#f5ce78";
+    if (/^(?:orange|peach|coral|terracotta|sunset)$/.test(w) || concept?.id === "orange") return "#f29e6a";
+    if (/^(?:red|crimson|ruby|scarlet|burgundy|wine)$/.test(w) || concept?.id === "red") return "#d95b6e";
+    return undefined;
+  };
+  let fogKind: FogKind | undefined;
+  let fogColor: string | undefined;
+  const fogBridge = new Set(["morning", "evening", "soft", "gentle", "light", "heavy", "thick", "dense", "rolling", "swirling", "billowing", "volumetric", "cloud", "mystical", "dreamy", "ethereal", "low", "ground", "floor", "stage", "colored", "tinted"]);
+  const smokeNounBlock = new Set(["paper", "wrap", "wrapping", "ribbon", "bow", "box", "vase", "rose", "roses", "tulip", "tulips", "lily", "lilies", "peony", "peonies", "flower", "flowers", "gray", "grey"]);
+  // Catch "<color> smoke" (e.g. "red roses with pink smoke", "white lilies in dark smoke") without interfering with "smoke gray paper".
+  matches.forEach((m, i) => {
+    if (claimed.has(i)) return;
+    if (m.concept.group === "hue" && (m.text === "smoke" || m.text === "smoky")) {
+      const nextTok = tokens[m.at + 1] ?? "";
+      if (smokeNounBlock.has(nextTok)) return;
+      const prevIdx = matches.findIndex((x, idx) => !claimed.has(idx) && idx < i && x.at + x.text.split(" ").length === m.at && readsOn(x.at, m.at));
+      const prevTok = m.at > 0 ? tokens[m.at - 1] : "";
+      const mapped = prevIdx >= 0
+        ? fogHexMap(matches[prevIdx].text, matches[prevIdx].concept as { group: string; id?: string })
+        : (prevTok && readsOn(m.at - 1, m.at) ? fogHexMap(prevTok) : undefined);
+      if (mapped || /^(?:in|with|through|of|and)$/.test(prevTok)) {
+        fogKind = "smoke";
+        weather.add("mist");
+        claimed.add(i);
+        if (mapped) {
+          fogColor ??= mapped;
+          if (prevIdx >= 0) claimed.add(prevIdx);
+        }
+      }
+    }
+  });
+  // Inspect weather:"mist" matches to pick the exact volumetric preset ("dryice" | "smoke" | "fog" | "mist") and claim any preceding fog/smoke tint color.
+  matches.forEach((m, i) => {
+    if (claimed.has(i) || m.concept.group !== "weather" || m.concept.id !== "mist") return;
+    const t = m.text.toLowerCase();
+    if (/dry ice|floor fog|low fog|ground fog/.test(t)) fogKind = "dryice";
+    else if (/smoke|smoky|incense/.test(t) && fogKind !== "dryice") fogKind = "smoke";
+    else if (/fog|foggy/.test(t) && fogKind !== "dryice" && fogKind !== "smoke") fogKind = "fog";
+    else fogKind ??= "mist";
+
+    // Claim an immediately preceding color/mood tint for the fog/smoke (e.g. "pink smoke fog", "purple mist", "golden morning mist", "dark rolling fog").
+    let start = m.at;
+    for (let j = i - 1; j >= 0 && start - matches[j].at <= 3; j--) {
+      const prev = matches[j];
+      if (claimed.has(j) || !readsOn(prev.at, m.at)) break;
+      if (prev.concept.group === "color" || prev.concept.group === "hue") {
+        const prevEnd = prev.at + prev.text.split(" ").length;
+        const between = tokens.slice(prevEnd, m.at);
+        if (between.every(tok => fogBridge.has(tok))) {
+          const mapped = fogHexMap(prev.text, prev.concept as { group: string; id?: string });
+          if (mapped) {
+            fogColor ??= mapped;
+            claimed.add(j);
+            start = prev.at;
+          }
+        }
+      }
+      break;
+    }
+    if (!fogColor) {
+      for (let k = m.at - 1; k >= Math.max(0, m.at - 2); k--) {
+        if (!readsOn(k, m.at)) break;
+        const mapped = fogHexMap(tokens[k]);
+        if (mapped) { fogColor = mapped; break; }
+        if (!fogBridge.has(tokens[k])) break;
+      }
+    }
+  });
   let unbox = false, photos = false, flurry = false, popup = false, room = false;
   let pattern: WrapPattern | undefined, wrapShape: WrapShape | undefined, filler: Filler | undefined, tie: Tie | undefined;
   let sleeve = false, backdrop = false, surface: Surface | undefined;
@@ -1147,9 +1229,11 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     const isSpiderLily = flowers.some(f => f.form === "spiderlily");
     count = isSpiderLily && askedPlural ? 5 : askedPlural ? 3 : 1;
   }
-  if (setting === "portrait" && weather.has("mist") && !/\b(?:mist|misty|fog|foggy|haze|hazy|steam|vapor)\b/i.test(lowerAll)) {
+  if (setting === "portrait" && weather.has("mist") && !/\b(?:mist|misty|fog|foggy|haze|hazy|steam|vapor|smoke|smoky|dry\s+ice|incense)\b/i.test(lowerAll)) {
     // Keep fine-art obsidian portraits crisp (words like "ethereal" in "ethereal light wisps" shouldn't lay floor fog).
     weather.delete("mist");
+    fogKind = undefined;
+    fogColor = undefined;
   }
   if (setting === "single" && settings.has("lanternhill")) setting = "lanternhill";
   if (setting === "lanternhill" && !flowers.length) {
@@ -1196,6 +1280,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   if (setting === "underwater") {
     creatures.clear(); weather.clear(); effects.delete("fireflies"); effects.delete("seeds"); gifts.length = 0;
     unbox = false; popup = false; room = false; surface = undefined;
+    fogKind = undefined; fogColor = undefined;
   }
 
   // Robots appear exactly as named, WALL-E listed first.
@@ -1504,6 +1589,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(fluorescentHex ? { fluorescent: fluorescentHex } : {}),
     ...(fluorescentSelf ? { fluorescentSelf: true as const } : {}),
     ...(effects.has("aurora") && auroraColor ? { auroraColor } : {}),
+    ...(weather.has("mist") ? { fog: { kind: fogKind ?? "mist", ...(fogColor ? { color: fogColor } : {}) } } : {}),
     seed: hash(text.trim() || "aphrodite"),
   };
 }

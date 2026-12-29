@@ -10,6 +10,7 @@ import { GlintPass } from "./glints";
 import { createArtPass, type ArtMode } from "./art-pass";
 import { createSpectrumPass } from "./spectrum-pass";
 import { createCinemaPass } from "./cinema-pass";
+import { VolumetricFogPass, type VolumetricFogKind } from "./volumetric-fog-pass";
 import { LensPass, ScenePass } from "./lens";
 import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting, type SpectrumMode } from "@/lib/flower-spec";
 import { SAND, seaSky } from "./undersea";
@@ -675,6 +676,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   composer.addPass(ink);
   const sanitize = new ShaderPass(SanitizeShader);
   composer.addPass(sanitize);
+  // Post-processing Volumetric 3D Cloud & Smoke Fog (3D Tri-Noise raymarch + 5x5 Joint Bilateral Upsampling).
+  const volumetricFog = new VolumetricFogPass(scenePass.depthTexture, Boolean(options.lite));
+  composer.addPass(volumetricFog);
   composer.addPass(bloom);
   // Star glints on the brightest lights, at night only (by day nothing is bright enough to need one).
   const glint = new GlintPass(options.lite);
@@ -719,6 +723,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       // About one CSS pixel of line, a touch more on sharp screens.
       ink.uniforms.width.value = Math.max(1.6, pixelRatio * 1.5);
       cinemaPass.setSize(width, height, pixelRatio);
+      volumetricFog.setSize(w, h);
       artPass.setSize(width, height, pixelRatio);
       spectrumPass.setSize(width, height, pixelRatio);
     },
@@ -732,6 +737,16 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       wash?: number;
       /** Painted (the robots' open field): gouache (0) by day to oil (1) at sunset. Absent: not painted. */
       paint?: { oil: number };
+      /** Post-processing volumetric 3D cloud/smoke fog (Depth Reconstruction + 3D Tri-Noise + JBU). */
+      fog?: {
+        kind: VolumetricFogKind;
+        groundY: number;
+        subjectPos: THREE.Vector3;
+        clearRadius: number;
+        sunDirWorld: THREE.Vector3;
+        fogColor: THREE.Color;
+        shadowColor: THREE.Color;
+      };
       /** Cinematic photography, 360-degree volumetric god rays & atmospheric GI, and depth-occluded optical lens flare. */
       cinema?: { mode?: CinemaLook; flare?: number; volumetric?: number; sun: THREE.Vector2 | null; sunVis?: number; rayVis?: number; sunDirWorld?: THREE.Vector3; sunColor: THREE.Color };
       /** Real-time art modes: ASCII, Pixel, ASCII+Pixel fusion, and/or Broken Glass fracture refraction. */
@@ -802,6 +817,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       glint.enabled = look.night;
       glint.threshold = look.glow ? look.glow.threshold * 1.2 : 3.3;
       glint.strength = 0.08 * (1 - toon * 0.4);
+      volumetricFog.update(look.fog ? { ...look.fog, time, camera, night: look.night } : undefined);
       cinemaPass.update({
         mode: look.cinema?.mode,
         flare: look.cinema?.flare ?? 0,
@@ -853,7 +869,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         return Promise.all(waits).then(() => object, () => object);
       } finally { renderer.setRenderTarget(was); }
     },
-    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); spectrumPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
+    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); volumetricFog.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); spectrumPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
   };
 }
 
