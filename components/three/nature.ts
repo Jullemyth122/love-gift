@@ -292,19 +292,186 @@ export function snow(options: { count: number; top: number; floor: number; radiu
 }
 
 export function mist(options: { floor: number; tint: string }): Layer {
-  const group = new THREE.Group(), rnd = random(41), map = cloudTexture(9);
-  const material = new THREE.SpriteMaterial({ map, color: options.tint, transparent: true, opacity: 0.45, depthWrite: false });
-  const wisps = Array.from({ length: 10 }, () => {
-    const sprite = new THREE.Sprite(material);
-    sprite.scale.set(3 + rnd() * 2, 0.9 + rnd() * 0.5, 1);
-    sprite.position.set((rnd() - 0.5) * 6, options.floor + 0.15 + rnd() * 0.5, -1.2 + rnd() * 2.4);
-    group.add(sprite);
-    return { sprite, speed: 0.05 + rnd() * 0.06 };
+  // Volumetric layered ground mist & soft background vapor curtains (custom GLSL FBM shader):
+  // - Floats smoothly parallel to the floor with soft grazing-angle fade so NO vertical billboard quad ever slices
+  //   a sharp horizontal line across wood floors, grass, or water.
+  // - Keeps a clean radial breathing halo around the hero bouquet & characters so blooms and companions stay crisp
+  //   and never wash out into milky white fog.
+  const group = new THREE.Group();
+  const baseColor = new THREE.Color(options.tint);
+  const layers: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; geo: THREE.BufferGeometry }[] = [];
+
+  const groundVert = /* glsl */`
+    varying vec2 vUv;
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNormal;
+    void main() {
+      vUv = uv;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      vWorldNormal = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `;
+
+  const groundFrag = /* glsl */`
+    uniform float uTime;
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    uniform float uSeed;
+    uniform float uInnerClear;
+    uniform float uOuterClear;
+    varying vec2 vUv;
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNormal;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = rot * p * 2.04 + vec2(13.7, 9.2);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      vec2 centered = (vUv - 0.5) * 2.0;
+      float r = length(centered);
+      // Soft radial outer feather so rectangle edges are 100% invisible
+      float outerFade = 1.0 - smoothstep(0.45, 0.98, r);
+      // Center clearing halo around the bouquet & companions so mist curls around them instead of washing them out
+      float centerHalo = mix(0.18, 1.0, smoothstep(uInnerClear, uOuterClear, r));
+      // Subtle bias so mist is richer behind the subject (vUv.y < 0.5 in rotated plane = -Z background)
+      float backBias = mix(1.18, 0.52, smoothstep(0.22, 0.86, vUv.y));
+
+      // Two counter-drifting silky curl octaves
+      vec2 flow1 = centered * 2.35 + vec2(uTime * 0.055 + uSeed * 3.1, -uTime * 0.022 + uSeed * 1.7);
+      vec2 warp = vec2(fbm(flow1 + vec2(2.4, 5.1)), fbm(flow1 + vec2(7.3, 1.9))) - 0.5;
+      float wisps = fbm(centered * 2.75 + warp * 0.95 + vec2(uTime * 0.042, uSeed * 5.0));
+      float cloud = smoothstep(0.32, 0.78, wisps);
+
+      // Grazing-angle fade prevents seeing a flat horizontal sheet edge at low camera elevations
+      vec3 viewDir = normalize(cameraPosition - vWorldPos);
+      float grazing = smoothstep(0.05, 0.32, abs(dot(normalize(vWorldNormal), viewDir)));
+
+      float alpha = cloud * outerFade * centerHalo * backBias * grazing * uOpacity;
+      if (alpha < 0.004) discard;
+      // Gentle luminous highlight on thicker vapor crests
+      vec3 col = mix(uColor * 0.94, uColor * 1.04, cloud);
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+  // 3 undulating low-lying silky mist blankets hugging the ground around & behind the subject
+  const sheetSpecs = [
+    { y: 0.07, w: 12.5, d: 11.0, z: -0.9, op: 0.22, inner: 0.16, outer: 0.44, seed: 1.1 },
+    { y: 0.24, w: 13.5, d: 11.5, z: -1.4, op: 0.17, inner: 0.24, outer: 0.56, seed: 2.7 },
+    { y: 0.46, w: 14.5, d: 12.0, z: -2.0, op: 0.12, inner: 0.30, outer: 0.64, seed: 4.3 },
+  ];
+  for (const s of sheetSpecs) {
+    const geo = new THREE.PlaneGeometry(s.w, s.d, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: groundVert,
+      fragmentShader: groundFrag,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: baseColor.clone() },
+        uOpacity: { value: s.op },
+        uSeed: { value: s.seed },
+        uInnerClear: { value: s.inner },
+        uOuterClear: { value: s.outer },
+      },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(0, options.floor + s.y, s.z);
+    mesh.renderOrder = 2;
+    mesh.userData.noAO = true;
+    mesh.userData.noInk = true;
+    group.add(mesh);
+    layers.push({ mesh, mat, geo });
+  }
+
+  // Soft curved atmospheric background vapor curtain far behind the hero flowers (NEVER intersects floor!)
+  const curtainFrag = /* glsl */`
+    uniform float uTime;
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    varying vec3 vWorldPos;
+    varying vec3 vWorldNormal;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+      for (int i = 0; i < 4; i++) { v += a * noise(p); p = rot * p * 2.02 + vec2(9.1, 4.3); a *= 0.5; }
+      return v;
+    }
+    void main() {
+      // Smooth fade at bottom edge (above floor), top edge, and left/right wings
+      float vFade = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+      float hFade = smoothstep(0.0, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 1.0, vUv.x));
+      vec2 p = vec2(vUv.x * 4.2 - uTime * 0.035, vUv.y * 2.2 - uTime * 0.015);
+      float n = fbm(p + vec2(fbm(p * 1.4 + 3.0) * 0.45, 0.0));
+      float wisp = smoothstep(0.36, 0.80, n);
+      float alpha = wisp * vFade * hFade * uOpacity;
+      if (alpha < 0.004) discard;
+      gl_FragColor = vec4(uColor, alpha);
+    }
+  `;
+  const bgGeo = new THREE.PlaneGeometry(11.5, 2.4, 1, 1);
+  const bgMat = new THREE.ShaderMaterial({
+    vertexShader: groundVert,
+    fragmentShader: curtainFrag,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: baseColor.clone() },
+      uOpacity: { value: 0.22 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
+  const bgMesh = new THREE.Mesh(bgGeo, bgMat);
+  bgMesh.position.set(0, options.floor + 1.24, -2.85);
+  bgMesh.renderOrder = 1;
+  bgMesh.userData.noAO = true;
+  bgMesh.userData.noInk = true;
+  group.add(bgMesh);
+  layers.push({ mesh: bgMesh, mat: bgMat, geo: bgGeo });
+
   return {
     object: group,
-    update(_t, dt) { for (const w of wisps) { w.sprite.position.x += w.speed * dt; if (w.sprite.position.x > 3.6) w.sprite.position.x = -3.6; } },
-    dispose() { material.dispose(); map.dispose(); },
+    update(t) {
+      for (const l of layers) l.mat.uniforms.uTime.value = t;
+    },
+    dispose() {
+      for (const l of layers) { l.geo.dispose(); l.mat.dispose(); }
+    },
   };
 }
 

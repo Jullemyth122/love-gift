@@ -46,14 +46,17 @@ type Part = string;
 
 /* ---------- Skins ---------- */
 
+type FaceSpec = { skin: string; hair: string; eye: string; brow?: string; lashes?: boolean; blush?: boolean; mouth?: string; hairFront: (x: number, y: number) => boolean };
+type FacePainter = Painter & { faceSpec?: FaceSpec };
+
 /** An extra piece a skin adds (ears, horns, a hat's cone, a cape): its box in pixels, where on its host it sits, tilted. */
 type Extra = { part: string; host: "head" | "body"; size: [number, number, number]; centre: [number, number, number]; tilt?: [number, number, number] };
-type Skin = { body: BlockyBody; parts: Partial<Record<Part, Painter>>; extras?: Extra[] };
+type Skin = { body: BlockyBody; parts: Partial<Record<Part, FacePainter>>; extras?: Extra[] };
 
-/** The face shared by every skin: eyes with a highlight, brows, a nose shadow, a mouth. */
-function face(f: { skin: string; hair: string; eye: string; brow?: string; lashes?: boolean; blush?: boolean; mouth?: string; hairFront: (x: number, y: number) => boolean }): Painter {
-  const skin = hex(f.skin), hair = hex(f.hair), shade = hex(f.skin).map((v, i) => (i < 3 ? v * 0.88 : v)) as RGBA;
-  return (side, x, y, w, h) => {
+/** The face shared by every skin: warm friendly eyes, soft brows, subtle nose, gentle smile. Also carries `faceSpec` for the crisp 16×16 animated face overlay. */
+function face(f: FaceSpec): FacePainter {
+  const skin = hex(f.skin), hair = hex(f.hair), shade = hex(f.skin).map((v, i) => (i < 3 ? v * 0.92 : v)) as RGBA;
+  const painter: FacePainter = (side, x, y, w, h) => {
     if (side === "top") return hair;
     if (side === "bottom") return skin;
     if (side === "back") return y < h - 1 ? hair : skin;
@@ -65,17 +68,15 @@ function face(f: { skin: string; hair: string; eye: string; brow?: string; lashe
       return skin;
     }
     if (f.hairFront(x, y)) return hair;
-    if (y === 3 && (x === 1 || x === 2 || x === 5 || x === 6)) return hex(f.brow ?? f.hair);
     if (y === 4) {
-      if (x === 1 || x === 6) return hex("#f7f7f2");
+      if (x === 1 || x === 6) return hex("#f9f9f6");
       if (x === 2 || x === 5) return hex(f.eye);
     }
-    if (f.lashes && y === 4 && (x === 0 || x === 7)) return hex(f.brow ?? f.hair);
-    if (f.blush && y === 5 && (x === 1 || x === 6)) return hex("#f29a9a");
-    if (y === 5 && (x === 3 || x === 4)) return shade;
-    if (y === 6 && (x === 3 || x === 4)) return hex(f.mouth ?? "#9a4a43");
+    if (y === 6 && (x === 3 || x === 4)) return hex(f.mouth ?? "#a66256");
     return skin;
   };
+  painter.faceSpec = f;
+  return painter;
 }
 
 /** Plain or patterned box faces: one color, with optional rows and pixels painted over it. */
@@ -334,7 +335,7 @@ function skinFor(name: BlockySkin): Skin {
       return {
         body: "girl",
         parts: {
-          head: face({ skin, hair: "#2b1f33", eye: "#b0306a", lashes: true, blush: true, mouth: "#c4566a", hairFront: (x, y) => y < 2 || (y === 2 && (x < 3 || x > 4)) }),
+          head: face({ skin, hair: "#2b1f33", eye: "#7354c4", lashes: true, blush: true, mouth: "#bf6678", hairFront: (x, y) => y < 2 || (y === 2 && (x < 3 || x > 4)) }),
           hat: hood(black, "#7b3fa0"),
           hornL: horn, hornR: horn,
           body: hoodie(black, "#1a181e", (x, y) => (heart(x, y) ? "#ff6fae" : null)),
@@ -485,7 +486,6 @@ function build(skin: Skin) {
   const parts = layout(skin.body, skin);
   const faces: Face[] = ["left", "right", "top", "bottom", "front", "back"]; // BoxGeometry's order: +x, -x, +y, -y, +z, -z
   const S = 256;
-  let headFront: { x: number; y: number } | null = null;
   const data = new Uint8Array(S * S * 4);
   let cx = 0, cy = 0, row = 0;
   const geometries: Partial<Record<Part, THREE.BoxGeometry>> = {};
@@ -497,7 +497,6 @@ function build(skin: Skin) {
     faces.forEach((f, i) => {
       const fw = f === "left" || f === "right" ? d : w, fh = f === "top" || f === "bottom" ? d : h;
       if (cx + fw > S) { cx = 0; cy += row + 1; row = 0; }
-      if (p.part === "head" && f === "front") headFront = { x: cx, y: cy };
       const paint = skin.parts[p.part]!;
       for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
         const c = grain(paint(f, x, y, fw, fh), x + cx, y + cy, salt);
@@ -520,13 +519,8 @@ function build(skin: Skin) {
   texture.generateMipmaps = false;
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
-  // The face as painted (8×8, top row first), for the expressions laid over it.
-  const faceRGBA = new Uint8Array(8 * 8 * 4), hf = headFront as { x: number; y: number } | null; // (set in the loop above)
-  if (hf) for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    const o = ((S - 1 - (hf.y + y)) * S + hf.x + x) * 4;
-    faceRGBA.set(data.subarray(o, o + 4), (y * 8 + x) * 4);
-  }
-  return { parts, geometries, texture, face: hf ? faceRGBA : null };
+  const faceSpec = skin.parts.head?.faceSpec ?? null;
+  return { parts, geometries, texture, faceSpec };
 }
 
 /** A blocky flower to hold: a stem with a leaf, a head of petals in the flowers' color, a yellow heart. */
@@ -554,35 +548,260 @@ function blockyFlower(color: string) {
 export type Expression = "neutral" | "happy" | "laugh" | "shy" | "love" | "sad" | "surprised" | "sleepy" | "angry" | "unimpressed" | "playful";
 
 /**
- * Paints an expression over a face (8×8 pixels, top row first): brows on row 3, eyes on row 4 (white outside, pupil
- * inside), the nose's shadow on row 5, the mouth on row 6. Its own colors are read from the face it changes.
+ * Paints a crisp 16×16 pixel-art face (top row first) with genuinely warm, friendly sparkling eyes, soft brows,
+ * gentle curved smiles, and zero harsh red eyes. Hair bangs scale 2× from the skin's 8×8 `hairFront` so the hairline
+ * stays pixel-aligned with the top/side hair and any hood or helmet.
  */
-function expressionFace(base: Uint8Array, kind: Expression, blink: boolean) {
-  const out = new Uint8Array(base);
-  const at = (x: number, y: number) => (y * 8 + x) * 4;
-  const get = (x: number, y: number) => Array.from(base.subarray(at(x, y), at(x, y) + 4));
-  const set = (x: number, y: number, c: number[]) => out.set(c, at(x, y));
-  const mixc = (c: number[], d: number[], k: number) => c.map((v, i) => (i < 3 ? Math.round(v + (d[i] - v) * k) : 255));
-  const skin = get(3, 7), eye = get(2, 4), white = get(1, 4), mouth = get(3, 6);
-  const line = mixc(eye, [20, 14, 12, 255], 0.45), pink = mixc(skin, [242, 120, 140, 255], 0.65);
-  const red = [224, 73, 107, 255], deep = [122, 38, 44, 255], tear = [127, 200, 248, 255];
-  const closed = () => { for (const x of [1, 2, 5, 6]) set(x, 4, line); };
-  const blush = (wide = false) => { set(1, 5, pink); set(6, 5, pink); if (wide) { set(0, 5, pink); set(7, 5, pink); } };
-  const smile = () => { set(2, 5, mouth); set(5, 5, mouth); set(3, 6, mouth); set(4, 6, mouth); };
-  switch (kind) {
-    case "happy": closed(); blush(); smile(); break;
-    case "laugh": closed(); blush(); set(2, 6, deep); set(5, 6, deep); set(3, 6, [250, 248, 244, 255]); set(4, 6, [250, 248, 244, 255]); set(3, 7, deep); set(4, 7, deep); break;
-    case "shy": set(1, 4, eye); set(2, 4, white); set(5, 4, eye); set(6, 4, white); blush(true); set(4, 6, skin); break;
-    case "love": for (const x of [1, 2, 5, 6]) { set(x, 3, red); set(x, 4, red); } blush(); smile(); break;
-    case "sad": { const brow = get(1, 3); set(1, 3, skin); set(6, 3, skin); set(2, 2, brow); set(5, 2, brow); set(2, 5, tear); set(2, 7, mouth); set(5, 7, mouth); break; }
-    case "surprised": for (const x of [1, 2, 5, 6]) set(x, 3, white); set(3, 6, deep); set(4, 6, deep); set(3, 7, deep); set(4, 7, deep); break;
-    case "sleepy": closed(); set(4, 6, skin); break;
-    case "angry": set(1, 3, skin); set(6, 3, skin); set(1, 2, get(1, 3)); set(6, 2, get(6, 3)); set(2, 3, line); set(5, 3, line); set(2, 6, mouth); set(5, 6, mouth); break;
-    case "unimpressed": for (const x of [1, 2, 5, 6]) set(x, 4, line); set(2, 6, mouth); set(5, 6, mouth); break;
-    case "playful": set(5, 4, line); set(6, 4, line); smile(); set(4, 7, [235, 110, 130, 255]); break;
+const FACE_RES = 16;
+
+function mixRGBA(a: RGBA, b: RGBA, k: number): RGBA {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+    255,
+  ];
+}
+
+function expressionFace16(spec: FaceSpec, kind: Expression, blink: boolean, salt: number): Uint8Array {
+  const out = new Uint8Array(FACE_RES * FACE_RES * 4);
+  const skinBase = hex(spec.skin);
+  const hairBase = hex(spec.hair);
+  const eyeMain = hex(spec.eye);
+  const browBase = hex(spec.brow ?? spec.hair);
+  const mouthBase = hex(spec.mouth ?? "#b36a5e");
+
+  const browSoft = mixRGBA(browBase, skinBase, 0.30);
+  const browFade = mixRGBA(browBase, skinBase, 0.56);
+  const eyeDeep = mixRGBA(eyeMain, [18, 18, 30, 255], 0.36);
+  const eyePupil = mixRGBA(eyeMain, [14, 15, 26, 255], 0.54);
+  const eyeLight = mixRGBA(eyeMain, [236, 246, 255, 255], 0.42);
+  const eyePinkGlow = mixRGBA(eyeMain, [255, 214, 232, 255], 0.45);
+  const catchlight: RGBA = [255, 255, 255, 255];
+  const miniGlint = mixRGBA(eyeLight, catchlight, 0.62);
+  const sclera: RGBA = [251, 251, 248, 255];
+  const scleraSoft: RGBA = [242, 243, 240, 255];
+  const lashLine = mixRGBA(browBase, [26, 20, 22, 255], 0.32);
+  const lashSoft = mixRGBA(lashLine, skinBase, 0.36);
+  const noseTint = mixRGBA(skinBase, [156, 98, 76, 255], 0.14);
+  const blushSoft = mixRGBA(skinBase, [244, 154, 168, 255], spec.blush ? 0.34 : 0.16);
+  const blushWarm = mixRGBA(skinBase, [244, 134, 156, 255], 0.48);
+  const mouthCorner = mixRGBA(skinBase, mouthBase, 0.50);
+  const mouthDeep = mixRGBA(mouthBase, [120, 44, 56, 255], 0.38);
+  const tongue: RGBA = [242, 136, 150, 255];
+  const teeth: RGBA = [252, 250, 246, 255];
+  const tear: RGBA = [132, 204, 248, 255];
+  const tearGlint: RGBA = [226, 246, 255, 255];
+
+  const isHair = (x: number, y: number) => spec.hairFront(x >> 1, y >> 1);
+  const set = (x: number, y: number, c: RGBA, respectHair = true) => {
+    if (x < 0 || x >= FACE_RES || y < 0 || y >= FACE_RES) return;
+    if (respectHair && isHair(x, y)) return;
+    out.set(c, (y * FACE_RES + x) * 4);
+  };
+
+  // 1. Base skin + 2x-aligned hair bangs with subtle cloth/skin grain
+  for (let y = 0; y < FACE_RES; y++) {
+    for (let x = 0; x < FACE_RES; x++) {
+      const hair = isHair(x, y);
+      const base = hair ? hairBase : skinBase;
+      const g = grain(base, x >> 1, y >> 1, salt, hair ? 0.05 : 0.024);
+      out.set(g, (y * FACE_RES + x) * 4);
+    }
   }
-  // A blink shuts eyes that are open.
-  if (blink && !["happy", "laugh", "sleepy", "unimpressed"].includes(kind)) { for (const x of [1, 2, 5, 6]) set(x, 3, kind === "surprised" ? skin : get(x, 3)); closed(); }
+
+  // Soft helper routines
+  const drawFriendlyBrows = (y = 5) => {
+    set(3, y, browFade); set(4, y, browSoft); set(5, y, browSoft);
+    set(10, y, browSoft); set(11, y, browSoft); set(12, y, browFade);
+  };
+
+  const drawSparkleEye = (side: "L" | "R", opts?: { shiftX?: number; tall?: boolean; starry?: boolean }) => {
+    const dx = opts?.shiftX ?? 0;
+    const ox = (side === "L" ? 3 : 10) + dx; // 3px iris origin
+    const scX = (side === "L" ? 2 : 13) + dx; // outer sclera column
+    const topY = opts?.tall ? 6 : 7;
+
+    // Soft outer sclera (rounded top corner: no hard rectangular corner)
+    if (opts?.tall) set(scX, 7, sclera);
+    set(scX, 8, sclera);
+    set(scX, 9, scleraSoft);
+
+    // Optional delicate outer lash hint (warm soft brown, never harsh)
+    if (spec.lashes && !opts?.tall) {
+      set(scX, 7, lashSoft);
+    }
+
+    // Glossy 3×3 (or 3×4 when surprised) friendly iris
+    if (opts?.tall) {
+      set(ox, 6, eyeDeep); set(ox + 1, 6, eyeDeep); set(ox + 2, 6, eyeDeep);
+    }
+    set(ox, topY === 6 ? 7 : 7, catchlight);
+    set(ox + 1, 7, eyeDeep);
+    set(ox + 2, 7, opts?.starry ? miniGlint : eyeDeep);
+
+    set(ox, 8, eyeMain);
+    set(ox + 1, 8, eyePupil);
+    set(ox + 2, 8, eyeMain);
+
+    const low = opts?.starry ? eyePinkGlow : eyeLight;
+    set(ox, 9, low);
+    set(ox + 1, 9, low);
+    set(ox + 2, 9, opts?.starry ? catchlight : miniGlint);
+  };
+
+  const drawHappyEye = (side: "L" | "R") => {
+    // Cheerful curved smiling eye (^ ^)
+    if (side === "L") {
+      set(2, 9, lashSoft); set(3, 8, lashLine); set(4, 7, lashLine); set(5, 8, lashLine);
+    } else {
+      set(10, 8, lashLine); set(11, 7, lashLine); set(12, 8, lashLine); set(13, 9, lashSoft);
+    }
+  };
+
+  const drawClosedEye = (side: "L" | "R", calm = false) => {
+    // Gentle peaceful closed eyelid
+    if (side === "L") {
+      set(2, 8, lashSoft); set(3, calm ? 9 : 8, lashLine); set(4, calm ? 9 : 8, lashLine); set(5, 8, lashLine);
+    } else {
+      set(10, 8, lashLine); set(11, calm ? 9 : 8, lashLine); set(12, calm ? 9 : 8, lashLine); set(13, 8, lashSoft);
+    }
+  };
+
+  const drawCheeks = (mode: "soft" | "warm" | "wide") => {
+    if (mode === "soft") {
+      set(2, 11, blushSoft); set(3, 11, blushSoft);
+      set(12, 11, blushSoft); set(13, 11, blushSoft);
+    } else if (mode === "warm") {
+      set(2, 11, blushWarm); set(3, 11, blushWarm);
+      set(12, 11, blushWarm); set(13, 11, blushWarm);
+    } else {
+      set(2, 10, blushSoft); set(3, 10, blushSoft); set(12, 10, blushSoft); set(13, 10, blushSoft);
+      set(2, 11, blushWarm); set(3, 11, blushWarm); set(4, 11, blushSoft);
+      set(11, 11, blushSoft); set(12, 11, blushWarm); set(13, 11, blushWarm);
+    }
+  };
+
+  const drawWarmSmile = (wide = false) => {
+    if (wide) {
+      set(5, 11, mouthCorner); set(10, 11, mouthCorner);
+      set(6, 12, mouthBase); set(7, 12, mouthBase); set(8, 12, mouthBase); set(9, 12, mouthBase);
+    } else {
+      set(6, 11, mouthCorner); set(9, 11, mouthCorner);
+      set(7, 12, mouthBase); set(8, 12, mouthBase);
+    }
+  };
+
+  // Subtle soft nose hint (row 10, center)
+  set(7, 10, noseTint); set(8, 10, noseTint);
+
+  // 2. Expression-specific eyes, brows, cheeks, and mouth
+  const forceBlink = blink && !["happy", "laugh", "sleepy", "unimpressed"].includes(kind);
+
+  switch (kind) {
+    case "neutral": {
+      drawFriendlyBrows(5);
+      if (forceBlink) { drawClosedEye("L"); drawClosedEye("R"); }
+      else { drawSparkleEye("L"); drawSparkleEye("R"); }
+      drawCheeks("soft");
+      drawWarmSmile(false);
+      break;
+    }
+    case "happy": {
+      drawFriendlyBrows(5);
+      drawHappyEye("L"); drawHappyEye("R");
+      drawCheeks("warm");
+      drawWarmSmile(true);
+      break;
+    }
+    case "laugh": {
+      drawFriendlyBrows(4);
+      drawHappyEye("L"); drawHappyEye("R");
+      drawCheeks("warm");
+      set(5, 11, mouthCorner); set(10, 11, mouthCorner);
+      set(6, 11, teeth); set(7, 11, teeth); set(8, 11, teeth); set(9, 11, teeth);
+      set(6, 12, mouthDeep); set(7, 12, tongue); set(8, 12, tongue); set(9, 12, mouthDeep);
+      set(7, 13, mouthDeep); set(8, 13, mouthDeep);
+      break;
+    }
+    case "shy": {
+      drawFriendlyBrows(5);
+      if (forceBlink) { drawClosedEye("L"); drawClosedEye("R"); }
+      else { drawSparkleEye("L", { shiftX: 1 }); drawSparkleEye("R", { shiftX: -1 }); }
+      drawCheeks("wide");
+      set(7, 12, mouthBase); set(8, 12, mouthCorner);
+      break;
+    }
+    case "love": {
+      // Warm sparkling starry eyes + glowing rosy cheeks + beaming smile (NEVER creepy red eyeballs!)
+      drawFriendlyBrows(4);
+      if (forceBlink) { drawHappyEye("L"); drawHappyEye("R"); }
+      else { drawSparkleEye("L", { starry: true }); drawSparkleEye("R", { starry: true }); }
+      drawCheeks("wide");
+      drawWarmSmile(true);
+      set(7, 13, tongue); set(8, 13, tongue);
+      break;
+    }
+    case "sad": {
+      // Gentle puppy-dog brows
+      set(3, 6, browFade); set(4, 5, browSoft); set(5, 4, browSoft);
+      set(10, 4, browSoft); set(11, 5, browSoft); set(12, 6, browFade);
+      if (forceBlink) { drawClosedEye("L", true); drawClosedEye("R", true); }
+      else { drawSparkleEye("L"); drawSparkleEye("R"); }
+      // Tiny sky-blue teardrop
+      set(3, 10, tearGlint); set(3, 11, tear);
+      set(6, 12, mouthCorner); set(7, 11, mouthBase); set(8, 11, mouthBase); set(9, 12, mouthCorner);
+      break;
+    }
+    case "surprised": {
+      drawFriendlyBrows(4);
+      if (forceBlink) { drawClosedEye("L"); drawClosedEye("R"); }
+      else { drawSparkleEye("L", { tall: true }); drawSparkleEye("R", { tall: true }); }
+      drawCheeks("soft");
+      set(7, 11, mouthDeep); set(8, 11, mouthDeep);
+      set(7, 12, tongue); set(8, 12, tongue);
+      set(7, 13, mouthDeep); set(8, 13, mouthDeep);
+      break;
+    }
+    case "sleepy": {
+      drawFriendlyBrows(6);
+      drawClosedEye("L", true); drawClosedEye("R", true);
+      drawCheeks("soft");
+      set(7, 12, mouthCorner); set(8, 12, mouthBase);
+      break;
+    }
+    case "angry": {
+      // Cute playful pouty brows, still friendly natural colored eyes
+      set(3, 5, browSoft); set(4, 5, browSoft); set(5, 6, lashLine);
+      set(10, 6, lashLine); set(11, 5, browSoft); set(12, 5, browSoft);
+      if (forceBlink) { drawClosedEye("L"); drawClosedEye("R"); }
+      else { drawSparkleEye("L"); drawSparkleEye("R"); }
+      set(6, 12, mouthBase); set(7, 12, mouthBase); set(8, 12, mouthBase); set(9, 12, mouthBase);
+      set(6, 13, mouthCorner); set(9, 13, mouthCorner);
+      break;
+    }
+    case "unimpressed": {
+      drawFriendlyBrows(5);
+      // Calm half-lidded eyes
+      set(2, 8, lashSoft); set(3, 8, lashLine); set(4, 8, lashLine); set(5, 8, lashLine);
+      set(10, 8, lashLine); set(11, 8, lashLine); set(12, 8, lashLine); set(13, 8, lashSoft);
+      set(2, 9, scleraSoft); set(3, 9, eyeMain); set(4, 9, eyePupil); set(5, 9, eyeMain);
+      set(10, 9, eyeMain); set(11, 9, eyePupil); set(12, 9, eyeMain); set(13, 9, scleraSoft);
+      set(6, 12, mouthBase); set(7, 12, mouthBase); set(8, 12, mouthBase); set(9, 12, mouthBase);
+      break;
+    }
+    case "playful": {
+      drawFriendlyBrows(5);
+      if (forceBlink) { drawClosedEye("L"); }
+      else { drawSparkleEye("L"); }
+      drawHappyEye("R");
+      drawCheeks("warm");
+      drawWarmSmile(true);
+      set(8, 13, tongue);
+      break;
+    }
+  }
+
   return out;
 }
 
@@ -620,7 +839,8 @@ const ROUND = 12, WAVE: [number, number] = [3.2, 5.4], HOP: [number, number] = [
 /** A blocky character beside the flowers, facing +z. */
 export function blockyCast(cast: BlockyCast, motion = true): Critter {
   const skin = skinFor(cast.skin);
-  const { parts, geometries, texture, face } = build(skin);
+  const { parts, geometries, texture, faceSpec } = build(skin);
+  const faceSalt = skin.body === "girl" ? 7 : 3;
   texture.userData.owned = true;
   const material = new THREE.MeshStandardMaterial({ map: texture, roughness: cast.skin === "knight" ? 0.45 : 0.85, metalness: cast.skin === "knight" ? 0.35 : 0, alphaTest: 0.5, side: THREE.FrontSide });
   const group = new THREE.Group(), rig = new THREE.Group();
@@ -637,12 +857,12 @@ export function blockyCast(cast: BlockyCast, motion = true): Critter {
     joint.add(mesh);
   }
   const head = joints.get("head")!, body = joints.get("body")!, armR = joints.get("armR")!, armL = joints.get("armL")!, legR = joints.get("legR")!, legL = joints.get("legL")!;
-  // Their face: a layer over the painted one (just in front of it, under any hat or helmet) that can change: blinks, how
-  // they feel, a smile when you tap them.
+  // Their face: a crisp 16×16 pixel-art layer over the front of the head (under any hat or helmet) that blinks and
+  // shows warm, friendly expressions.
   let faceTex: THREE.DataTexture | null = null, faceKey = "";
   const feel: Expression | undefined = cast.feeling ? FEELING_FACE[cast.feeling] : undefined;
-  if (face) {
-    faceTex = new THREE.DataTexture(new Uint8Array(face.length), 8, 8, THREE.RGBAFormat);
+  if (faceSpec) {
+    faceTex = new THREE.DataTexture(new Uint8Array(FACE_RES * FACE_RES * 4), FACE_RES, FACE_RES, THREE.RGBAFormat);
     faceTex.magFilter = faceTex.minFilter = THREE.NearestFilter;
     faceTex.generateMipmaps = false;
     faceTex.colorSpace = THREE.SRGBColorSpace;
@@ -653,13 +873,14 @@ export function blockyCast(cast: BlockyCast, motion = true): Critter {
     faceMesh.position.set(0, 4 * PX, 4 * PX + 0.02 * PX);
     head.add(faceMesh);
   }
-  /** Shows an expression (top row of the 8×8 face first; the texture's rows run bottom up). */
+  /** Shows an expression (top row of the 16×16 face first; the texture's rows run bottom up). */
   const showFace = (kind: Expression, blink: boolean) => {
     const key = kind + (blink ? "-" : "");
-    if (!faceTex || !face || key === faceKey) return;
+    if (!faceTex || !faceSpec || key === faceKey) return;
     faceKey = key;
-    const painted = expressionFace(face, kind, blink), data = faceTex.image.data as Uint8Array;
-    for (let y = 0; y < 8; y++) data.set(painted.subarray(y * 32, y * 32 + 32), (7 - y) * 32);
+    const painted = expressionFace16(faceSpec, kind, blink, faceSalt), data = faceTex.image.data as Uint8Array;
+    const stride = FACE_RES * 4;
+    for (let y = 0; y < FACE_RES; y++) data.set(painted.subarray(y * stride, y * stride + stride), (FACE_RES - 1 - y) * stride);
     faceTex.needsUpdate = true;
   };
   // Feelings that keep still: no waving or hopping of their own (a tap still cheers them into one).

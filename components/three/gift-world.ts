@@ -131,7 +131,7 @@ const atmospheres: Record<Mood, Atmosphere> = {
   passion: { key: "#ffe7e2", keyI: 2.8, rim: "#ff8ea8", rimI: 2.6, sky: "#fff0f3", ground: "#d9b3c2", kicker: "#ff9db2", exposure: 1.02, env: 0.55, air: "motes", airColor: "#f39ab0", speed: 1 },
   joy: { key: "#fff8e8", keyI: 3, rim: "#9fd0ff", rimI: 2.4, sky: "#fffaf0", ground: "#d6dcef", kicker: "#ffe6a6", exposure: 1.06, env: 0.6, air: "confetti", airColor: "#ffffff", speed: 1.4 },
   gratitude: { key: "#ffe4ba", keyI: 2.8, rim: "#ffd08a", rimI: 2, sky: "#fff6e6", ground: "#d8c7a8", kicker: "#ffd79e", exposure: 1.03, env: 0.55, air: "motes", airColor: "#e2ae48", speed: 0.9 },
-  serene: { key: "#eef7ff", keyI: 2.2, rim: "#9fe0e0", rimI: 2, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 1, env: 0.6, air: "mist", airColor: "#ffffff", speed: 0.6 },
+  serene: { key: "#eef7ff", keyI: 2.2, rim: "#9fe0e0", rimI: 2, sky: "#eef8f8", ground: "#b5cfd6", kicker: "#d9f2ff", exposure: 1, env: 0.6, air: "motes", airColor: "#fff4de", speed: 0.55 },
 };
 // The time of day and the weather repaint the light on top of the feeling.
 const skies: Record<Exclude<Sky, "day">, Partial<Atmosphere>> = {
@@ -375,8 +375,8 @@ function makeAir(air: Air, color: string, hero: boolean) {
   if (air === "none") return { points: new THREE.Group() as THREE.Object3D, update() {}, dispose() {} };
   if (air === "hearts") return makeHearts(color, hero);
   if (air === "fireflies") return makeFireflies(hero);
-  // Mist is many large, faint discs that overlap into one soft band: a few strong ones read as smudges on a lens.
-  const count = air === "mist" ? 26 : hero ? 70 : 36;
+  // Gentle floating air motes (never huge floor-clipping white squares that wash out the flowers or characters).
+  const count = air === "mist" ? (hero ? 42 : 24) : hero ? 70 : 36;
   const rnd = random(air.length * 13), seeds = Array.from({ length: count }, () => [rnd(), rnd(), rnd(), rnd()]);
   const positions = new Float32Array(count * 3);
   const geometry = new THREE.BufferGeometry();
@@ -389,8 +389,8 @@ function makeAir(air: Air, color: string, hero: boolean) {
   const material = new THREE.PointsMaterial({
     map: sprite, transparent: true, depthWrite: false, vertexColors: air === "confetti",
     color: air === "confetti" ? "#ffffff" : color,
-    size: { dust: 0.06, fireflies: 0.11, hearts: 0.38, confetti: 0.07, motes: 0.05, mist: 3.8 }[air],
-    opacity: { dust: 0.7, fireflies: 0.95, hearts: 0.95, confetti: 0.9, motes: 0.85, mist: 0.075 }[air],
+    size: { dust: 0.06, fireflies: 0.11, hearts: 0.38, confetti: 0.07, motes: 0.055, mist: 0.09 }[air],
+    opacity: { dust: 0.68, fireflies: 0.95, hearts: 0.95, confetti: 0.9, motes: 0.78, mist: 0.32 }[air],
   });
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false; // particles move every frame
@@ -402,8 +402,8 @@ function makeAir(air: Air, color: string, hero: boolean) {
         let x = x0, y = 0, z = z0;
         if (air === "dust") { y = -2.6 + ((b + t * 0.012) % 1) * 4.8; x += Math.sin(t * 0.2 + ph) * 0.1; }
         else if (air === "confetti") { y = 2.3 - ((b + t * 0.09) % 1) * 4.9; x += Math.sin(t * 1.3 + ph * 5) * 0.25; }
-        else if (air === "motes") { x += Math.sin(t * 0.15 + ph) * 0.3; y = -2.2 + b * 4 + Math.sin(t * 0.2 + ph * 2) * 0.2; }
-        else { x = ((x0 + t * 0.06 + 3) % 6) - 3; y = -2.2 + b * 0.9; z = z0 - 0.5; }
+        else if (air === "motes") { x += Math.sin(t * 0.15 + ph) * 0.3; y = -1.6 + b * 3.8 + Math.sin(t * 0.2 + ph * 2) * 0.2; }
+        else { x = ((x0 + t * 0.08 + 3) % 6) - 3; y = -1.2 + b * 3.2 + Math.sin(t * 0.35 + ph) * 0.16; z = -0.8 - c * 2.2; }
         positions.set([x, y, z], i * 3);
       });
       geometry.attributes.position.needsUpdate = true;
