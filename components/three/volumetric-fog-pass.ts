@@ -8,8 +8,9 @@
 //    so every flower petal, stem, vase rim, and character silhouette stays razor-sharp at 60fps.
 import * as THREE from "three";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { buildNoise3DTextureWebGPU } from "./volumetric-fog-webgpu";
 
-export type VolumetricFogKind = "mist" | "fog" | "smoke" | "dryice";
+export type VolumetricFogKind = "serene" | "mist" | "fog" | "smoke" | "dryice";
 
 export type VolumetricFogOptions = {
   kind: VolumetricFogKind;
@@ -39,6 +40,19 @@ type PresetParams = {
 };
 
 const PRESETS: Record<VolumetricFogKind, PresetParams> = {
+  serene: {
+    fogHeight: 2.55,
+    fogDensity: 0.78,
+    heightFalloff: 1.60,
+    cloudScale: 0.046,
+    cloudThreshold: 0.64,
+    speed: 0.030,
+    maxOpacity: 0.34,
+    centerKeep: 0.06,
+    rangeNear: 30.0,
+    rangeFar: 68.0,
+    nearClear: 1.85,
+  },
   mist: {
     fogHeight: 2.8,
     fogDensity: 1.15,
@@ -411,13 +425,17 @@ export class VolumetricFogPass extends Pass {
   private fullWidth = 2;
   private fullHeight = 2;
 
+  private disposed = false;
+
   constructor(depthTexture: THREE.DepthTexture, lite = false) {
     super();
     this.enabled = false;
     this.needsSwap = true;
     this.resolutionScale = lite ? 0.35 : 0.45;
 
-    const noise3D = getNoise3DTexture(64);
+    // Instant non-blocking 48^3 seed texture, immediately upgraded live to a high-detail 96^3
+    // hardware WebGPU WGSL compute volume when `navigator.gpu` is available.
+    const noise3D = getNoise3DTexture(48);
     this.lowResTarget = new THREE.WebGLRenderTarget(2, 2, {
       type: THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
@@ -480,6 +498,13 @@ export class VolumetricFogPass extends Pass {
 
     this.raymarchQuad = new FullScreenQuad(this.raymarchMaterial);
     this.compositeQuad = new FullScreenQuad(this.compositeMaterial);
+
+    // Upgrade asynchronously to real WebGPU WGSL-computed 96^3 3D Tri-Noise volume (zero CPU stall).
+    void buildNoise3DTextureWebGPU(96).then(gpuTex => {
+      if (gpuTex && !this.disposed) {
+        this.raymarchMaterial.uniforms.tNoise3D.value = gpuTex;
+      }
+    });
   }
 
   get materials(): THREE.Material[] {
@@ -556,6 +581,7 @@ export class VolumetricFogPass extends Pass {
   }
 
   dispose() {
+    this.disposed = true;
     this.lowResTarget.dispose();
     this.raymarchMaterial.dispose();
     this.compositeMaterial.dispose();

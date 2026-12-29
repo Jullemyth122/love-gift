@@ -3206,9 +3206,21 @@ export function createGiftWorld(host: HTMLElement, options: {
       },
       // (Gouache while the sun is high, turning to oil as it sinks: tied to the sun's height, so it changes with it.)
       paint: painted ? { oil: paintMedium ?? 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.12, 0.38) } : undefined,
-      fog: latest && latest.setting !== "underwater" && (latest.fog || latest.weather.includes("mist"))
+      fog: latest && latest.setting !== "underwater" && (
+        latest.fog
+        || latest.weather.includes("mist")
+        || (
+          latest.mood === "serene"
+          && latest.setting !== "portrait"
+          && latest.setting !== "moonpond"
+          && latest.setting !== "christmas"
+          && latest.setting !== "diorama"
+          && !latest.popup
+        )
+      )
         ? (() => {
-          const kind = latest.fog?.kind ?? "mist";
+          const explicitFog = Boolean(latest.fog || latest.weather.includes("mist"));
+          const kind = explicitFog ? (latest.fog?.kind ?? "mist") : "serene";
           const isSmoke = kind === "smoke";
           const customHex = latest.fog?.color;
           if (customHex) {
@@ -3227,6 +3239,10 @@ export function createGiftWorld(host: HTMLElement, options: {
           } else if (latest.sky === "sunset" || latest.sky === "dawn") {
             fogColorTmp.set(isSmoke ? "#f2c6a6" : "#ffdcc0");
             fogShadowTmp.set(isSmoke ? "#6b5064" : "#9b748e");
+          } else if (latest.surface === "window") {
+            // Warm cozy sunlit window air mist (matches natural afternoon sunlight streaming across the wooden sill)
+            fogColorTmp.set(isSmoke ? "#e8dec8" : "#ffefd4");
+            fogShadowTmp.set(isSmoke ? "#84786a" : "#d4bfa3");
           } else {
             fogColorTmp.set(isSmoke ? "#dde3ec" : "#f5f2ec");
             fogShadowTmp.set(isSmoke ? "#687285" : "#b2bccb");
