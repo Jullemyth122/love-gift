@@ -848,6 +848,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   /** The orbit's tilt: where it's asked to be, and where it is, easing after it. */
   let tiltY = 0, tiltNow = 0;
   let camDistance = 8;
+  let skyHeroFraming = 0;
   const corner = new THREE.Vector3(), centerFix = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
   // Smooth cinematic camera-follow state for flying characters (e.g. Jirachi soaring along organic 3D curves).
   const baseCamPos = new THREE.Vector3(), baseCamLook = new THREE.Vector3();
@@ -939,6 +940,13 @@ export function createGiftWorld(host: HTMLElement, options: {
         .addScaledVector(camUp, ((outline.minY + outline.maxY) / 2) * halfH);
       camera.position.add(centerFix);
     }
+    // Low-angle sky composition for Jirachi / shooting-star skies: keep the camera below eye level looking gently up
+    // while giving generous starry-sky headroom behind & above Jirachi for the Genshin-style wish star sweep!
+    if (skyHeroFraming > 0 && !exactFrame) {
+      const skyHalfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * reachNow;
+      camera.position.addScaledVector(camUp, skyHalfH * 0.16 * skyHeroFraming);
+      if (camera.position.y < floor + 0.42) camera.position.y = floor + 0.42;
+    }
     camDistance = reachNow;
     // Orbiting up and down (and the mouse's gentle look): the eye rises or sinks on an arc around the subject's
     // middle, still looking straight at it, so the gift stays centered. It starts at eye level; only the viewer lifts it.
@@ -986,6 +994,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     layers = []; critters = [];
     pokeables = []; pokeHearts = []; lovers = [];
     flyTarget = null;
+    skyHeroFraming = 0;
     camFollow.x = camFollow.y = camFollow.z = camFollow.vx = camFollow.vy = camFollow.vz = 0;
     flyFocusBlend = 0;
     for (const w of wobbles) w.o.rotation.z = w.base;
@@ -1187,8 +1196,9 @@ export function createGiftWorld(host: HTMLElement, options: {
       && !spec.popup
       && !(spec.setting === "diorama" && spec.diorama === "papercraftCozyHome");
     let shootingStarsLayer: ShootingStarsLayer | undefined;
+    skyHeroFraming = 0;
     if (wantShootingStars) {
-      const starZ = -Math.max(4.6, arrangement.view.radius * 3.0);
+      const starZ = -Math.max(28, arrangement.view.radius * 8.0);
       const starTopY = camY + (depth - starZ) * Math.tan(pitch + halfFov * 0.64);
       shootingStarsLayer = createShootingStars({
         centerY,
@@ -1196,9 +1206,30 @@ export function createGiftWorld(host: HTMLElement, options: {
         radius: arrangement.view.radius,
         night: night || spec.sky === "sunset" || spec.sky === "dawn" || spec.effects.includes("aurora"),
         jirachiMode: hasJirachi && !spec.effects.includes("shootingstars"),
+        camera,
         seed: spec.seed + 385,
       });
       add(shootingStarsLayer);
+      // Heroic low-angle sky camera: position the viewer slightly below looking gently up at Jirachi so the deep
+      // starry sky stretches cleanly behind & above Jirachi for the sweeping Genshin-style wish star!
+      const openSky = !spec.surface && spec.setting !== "portrait" && spec.setting !== "lanternhill";
+      if (hasJirachi && (spec.effects.includes("shootingstars") || (openSky && (night || spec.effects.includes("aurora"))))) {
+        skyHeroFraming = 1;
+        arrangement.pitch = -0.108;
+        arrangement.cameraLimits = {
+          ...arrangement.cameraLimits,
+          minTilt: Math.min(arrangement.cameraLimits?.minTilt ?? TILT_MIN, THREE.MathUtils.degToRad(-8)),
+          maxTilt: Math.max(arrangement.cameraLimits?.maxTilt ?? TILT_MAX, THREE.MathUtils.degToRad(26)),
+        };
+      } else if (spec.effects.includes("shootingstars") && openSky) {
+        skyHeroFraming = 0.55;
+        arrangement.pitch = -0.052;
+        arrangement.cameraLimits = {
+          ...arrangement.cameraLimits,
+          minTilt: Math.min(arrangement.cameraLimits?.minTilt ?? TILT_MIN, THREE.MathUtils.degToRad(-6)),
+          maxTilt: Math.max(arrangement.cameraLimits?.maxTilt ?? TILT_MAX, THREE.MathUtils.degToRad(24)),
+        };
+      }
     }
     for (const extra of ["fireflies", "hearts"] as const) {
       if (!spec.effects.includes(extra) || mood.air === extra || (ownLight && extra === "fireflies")) continue;
@@ -3912,7 +3943,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       const fw = flyTarget.weight;
       camera.position.set(
         baseCamPos.x + camFollow.x * (0.6 * fw),
-        Math.max(floor + 0.34, baseCamPos.y + camFollow.y * (0.46 * fw)),
+        Math.max(floor + (skyHeroFraming > 0 ? 0.42 : 0.34), baseCamPos.y + camFollow.y * (0.46 * fw)),
         baseCamPos.z + camFollow.z * (0.68 * fw),
       );
       flyLookPos.set(
