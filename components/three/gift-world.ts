@@ -29,6 +29,8 @@ const BLOCKY_SKINS: Record<string, BlockySkin[]> = {
 };
 import { clouds, rain, shimmer, snow, type Layer, type Surface } from "./nature";
 import { createShootingStars, type ShootingStarsLayer } from "./shooting-stars";
+import { createFireworks, createNewYearSparkler, type FireworksLayer, type SparklerLayer } from "./fireworks";
+import { createSkyLanterns } from "./sky-lanterns";
 import { createFinish, createSky, createSkyLight, groundFor, hazeOf, robotsOutdoors, skyFor, studioSweep } from "./environment";
 import { auroraPaletteFor, createAuroraSky, type AuroraSkyLayer } from "./aurora";
 import { detectDeviceGpuProfile, probeWebGPUComputeDevice } from "./device-profile";
@@ -574,6 +576,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   let placeSetSun: ((dir: THREE.Vector3, col: THREE.Color) => void) | undefined;
   let placeDispose: (() => void) | undefined;
   let auroraLayer: AuroraSkyLayer | null = null;
+  let activeFireworks: FireworksLayer | null = null;
+  let activeSparkler: SparklerLayer | null = null;
   let bouquetPhysics: BouquetPhysicsController | null = null;
   let heldDofBlend = 0;
   let heldDofFocus = 6;
@@ -768,6 +772,42 @@ export function createGiftWorld(host: HTMLElement, options: {
     }
   };
   window.addEventListener("keydown", onSpectrumKey);
+  const onSnapshot = (ev: Event) => {
+    if (!hero && !reveal) return;
+    if (!visible || width < 32 || height < 32) return;
+    try {
+      render();
+      const out = document.createElement("canvas");
+      out.width = canvas.width;
+      out.height = canvas.height;
+      const ctx = out.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(canvas, 0, 0);
+      const title = (ev as CustomEvent<{ title?: string }>).detail?.title?.trim() || "";
+      const pad = Math.round(out.width * 0.028);
+      const brandSize = Math.max(18, Math.round(out.width * 0.024));
+      ctx.save();
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.shadowColor = "rgba(8, 12, 26, 0.58)";
+      ctx.shadowBlur = Math.max(8, brandSize * 0.45);
+      ctx.fillStyle = "rgba(255, 252, 246, 0.92)";
+      ctx.font = `italic 500 ${brandSize}px Georgia, "Times New Roman", serif`;
+      ctx.fillText("aphrodite.", out.width - pad, out.height - pad);
+      if (title) {
+        const subSize = Math.max(12, Math.round(brandSize * 0.48));
+        ctx.fillStyle = "rgba(255, 252, 246, 0.72)";
+        ctx.font = `400 ${subSize}px system-ui, -apple-system, sans-serif`;
+        ctx.fillText(title, out.width - pad, out.height - pad - brandSize * 1.05);
+      }
+      ctx.restore();
+      const a = document.createElement("a");
+      a.download = `aphrodite-${(title || "gift").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "gift"}.png`;
+      a.href = out.toDataURL("image/png");
+      a.click();
+    } catch { /* ignore tainted canvas or blocked downloads */ }
+  };
+  window.addEventListener("aphrodite:snapshot", onSnapshot);
   let glassStart: number | null = null, glassSoundPlayed = false;
   const GLASS_DELAY = 1.6, GLASS_DUR = 1.15;
   armShatterAudio();
@@ -995,6 +1035,8 @@ export function createGiftWorld(host: HTMLElement, options: {
     pokeables = []; pokeHearts = []; lovers = [];
     flyTarget = null;
     skyHeroFraming = 0;
+    activeFireworks = null;
+    activeSparkler = null;
     camFollow.x = camFollow.y = camFollow.z = camFollow.vx = camFollow.vy = camFollow.vz = 0;
     flyFocusBlend = 0;
     for (const w of wobbles) w.o.rotation.z = w.base;
@@ -1211,7 +1253,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       });
       add(shootingStarsLayer);
       // Heroic low-angle sky camera: position the viewer slightly below looking gently up at Jirachi so the deep
-      // starry sky stretches cleanly behind & above Jirachi for the sweeping Genshin-style wish star!
+      // starry sky stretches cleanly behind & above Jirachi for the sweeping Scene7 / Genshin wish star!
       const openSky = !spec.surface && spec.setting !== "portrait" && spec.setting !== "lanternhill";
       if (hasJirachi && (spec.effects.includes("shootingstars") || (openSky && (night || spec.effects.includes("aurora"))))) {
         skyHeroFraming = 1;
@@ -1230,6 +1272,43 @@ export function createGiftWorld(host: HTMLElement, options: {
           maxTilt: Math.max(arrangement.cameraLimits?.maxTilt ?? TILT_MAX, THREE.MathUtils.degToRad(24)),
         };
       }
+    }
+    // Phase 2: Real 3D New Year Midnight Fireworks, Floating Wish Sky Lanterns & Golden Bouquet Sparkler!
+    const outdoorFestive = spec.setting !== "underwater" && !spec.popup && !(spec.setting === "diorama" && spec.diorama === "papercraftCozyHome");
+    if (spec.effects.includes("fireworks") && outdoorFestive) {
+      activeFireworks = createFireworks({ centerY, camera, seed: spec.seed + 2027 });
+      add(activeFireworks);
+      if (skyHeroFraming < 0.55 && !spec.surface && spec.setting !== "portrait" && spec.setting !== "lanternhill") {
+        skyHeroFraming = Math.max(skyHeroFraming, 0.52);
+        arrangement.pitch = Math.min(arrangement.pitch ?? 0, -0.058);
+      }
+    }
+    if (spec.effects.includes("skylanterns") && outdoorFestive) {
+      add(createSkyLanterns({
+        floor,
+        centerY,
+        radius: arrangement.view.radius,
+        count: hero ? 30 : 20,
+        camera,
+        seed: spec.seed + 2028,
+      }));
+      if (skyHeroFraming < 0.45 && !spec.surface && spec.setting !== "portrait" && spec.setting !== "lanternhill") {
+        skyHeroFraming = Math.max(skyHeroFraming, 0.48);
+        arrangement.pitch = Math.min(arrangement.pitch ?? 0, -0.048);
+      }
+    }
+    if (spec.effects.includes("sparkler") && outdoorFestive) {
+      // Tuck the fizzing golden sparkler wand cleanly on the upper-right flank rising clearly above the blooms!
+      const spX = Math.min(0.84, Math.max(0.42, arrangement.view.radius * 0.42));
+      const spY = Math.max(floor + 0.46, centerY + 0.14);
+      const spZ = 0.28;
+      activeSparkler = createNewYearSparkler({
+        origin: new THREE.Vector3(spX, spY, spZ),
+        tiltZ: -0.28,
+        scale: hero ? 1.08 : 0.94,
+        seed: spec.seed + 2029,
+      });
+      add(activeSparkler);
     }
     for (const extra of ["fireflies", "hearts"] as const) {
       if (!spec.effects.includes(extra) || mood.air === extra || (ownLight && extra === "fireflies")) continue;
@@ -1940,7 +2019,17 @@ export function createGiftWorld(host: HTMLElement, options: {
       spec.spectrum !== "ukiyoe" &&
       !spec.effects.includes("aurora")
     );
-    pedestal.visible = hero && current.pedestal && !spec.spectrum;
+    // Phase 3 Polish: Hide the harsh bright circular marble pedestal slab in night, aurora, volumetric fog,
+    // shooting-star, and New Year celebration scenes so floating bouquets hover naturally with just a soft contact shadow!
+    const hideMarblePedestal =
+      Boolean(spec.spectrum) ||
+      spec.sky === "night" ||
+      spec.effects.includes("aurora") ||
+      spec.effects.includes("shootingstars") ||
+      spec.effects.includes("fireworks") ||
+      spec.effects.includes("skylanterns") ||
+      Boolean(spec.fog);
+    pedestal.visible = hero && current.pedestal && !hideMarblePedestal;
     contact.visible = current.floats && !spec.spectrum;
     Object.assign(viewTarget, current.view, { shift: 0 });
     // How tall it stands, measured at full size before anything perches on it.
@@ -3596,6 +3685,8 @@ export function createGiftWorld(host: HTMLElement, options: {
     const rect = canvas.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
     camera.updateMatrixWorld();
     let best: { kind: "poke"; item: (typeof pokeables)[number]; z: number; dx: number; dy: number } | { kind: "bloom"; o: THREE.Object3D; z: number } | null = null;
+    if (activeFireworks) activeFireworks.triggerBurst(clock);
+    if (activeSparkler) activeSparkler.flare(clock);
     for (const item of pokeables) {
       if (!item.object.visible || !item.object.parent) continue;
       item.object.getWorldPosition(pokeA); item.object.getWorldScale(pokeScale);
@@ -4120,6 +4211,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKey);
       window.removeEventListener("keydown", onSpectrumKey);
+      window.removeEventListener("aphrodite:snapshot", onSnapshot);
       clearSurroundings();
       if (current) disposeArrangement(current.group, kit);
       disposeArrangement(pedestal, kit);

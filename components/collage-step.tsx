@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, CloudUpload, Flower2, Heart, ImagePlus, Images, LayoutGrid, Loader2, Lock, Orbit, Play, Sparkles, StickyNote, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CloudUpload, Flame, Flower2, Heart, ImagePlus, Images, LayoutGrid, Loader2, Lock, Orbit, Play, Sparkles, StickyNote, X } from "lucide-react";
 import { CAPTION_MAX, collageLabels, collageLayouts, VIDEOS_MAX, type CollageLayout } from "@/lib/collage";
 import { isVideoFile, preparePhoto, prepareVideo, releasePhoto, sampleLocalPhotos, type LocalPhoto } from "@/lib/photos";
 import { connectDrive, driveAvailable, driveConnected, preloadDrive } from "@/lib/drive";
@@ -9,7 +9,7 @@ import { CreatorCode } from "@/components/creator-code";
 import { ComposerSection } from "@/components/composer-section";
 
 import { t, useLanguage } from "@/lib/i18n";
-const layoutIcons: Record<CollageLayout, typeof Heart> = { tucked: Flower2, halo: Orbit, lights: Sparkles, heart: Heart, scrapbook: StickyNote };
+const layoutIcons: Record<CollageLayout, typeof Heart> = { tucked: Flower2, halo: Orbit, lanterns: Flame, lights: Sparkles, heart: Heart, scrapbook: StickyNote };
 
 /**
  * The studio's photo step: choose photos (they stay on this device until the gift is sent), arrange them, caption

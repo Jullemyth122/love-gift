@@ -1278,7 +1278,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   // A color said with the fish ("pink fish"), or said with no flower named, is the fish's.
   const fishColor = setting === "underwater" ? [...creatures.values()].find(c => c.kind === "koi")?.tint ?? (flowers.length ? undefined : colors[0]) : undefined;
   if (setting === "underwater") {
-    creatures.clear(); weather.clear(); effects.delete("fireflies"); effects.delete("seeds"); effects.delete("shootingstars"); gifts.length = 0;
+    creatures.clear(); weather.clear(); effects.delete("fireflies"); effects.delete("seeds"); effects.delete("shootingstars"); effects.delete("fireworks"); effects.delete("skylanterns"); effects.delete("sparkler"); gifts.length = 0;
     unbox = false; popup = false; room = false; surface = undefined;
     fogKind = undefined; fogColor = undefined;
   }
@@ -1744,7 +1744,7 @@ const giftWords: Record<GiftProp, { said: (color?: string) => string; tag: strin
   luckystars: { said: () => "a jar of lucky stars", tag: "Lucky stars" },
 };
 const effectWords: Record<Effect, string> = {
-  fireflies: "fireflies", shimmer: "shimmer", stars: "stars", shootingstars: "shooting stars", hearts: "hearts", petals: "falling petals",
+  fireflies: "fireflies", shimmer: "shimmer", stars: "stars", shootingstars: "shooting stars", fireworks: "midnight fireworks", skylanterns: "floating wish lanterns", sparkler: "golden sparkler", hearts: "hearts", petals: "falling petals",
   dew: "morning dew", glass: "broken glass", seeds: "flying dandelion seeds",
   lensflare: "optical lens flare", fresnel: "Fresnel rim glow", photosynthesis: "sunlit leaf photosynthesis",
   crystaldew: "crystal dew glow", prism: "prismatic rainbow aura", biolum: "bioluminescent glow", aurora: "northern lights aurora",

@@ -132,8 +132,8 @@ export function skyFor(spec: FlowerSpec): SkyLook {
   if (spec.style === "toon" && spec.sky === "day") return dressed(spec.weather.some(w => w !== "mist") ? toonOvercast : toonPaper, themeColor(spec), 0.16);
   // The open field by night (the robots, a meadow, a pond, a waterfall, or a Christmas winter diorama/holiday tree village):
   // the tender moonlit blue nocturne with glowing full moon and silver horizon over the snowy hills.
-  // Deep cosmic-violet starry night when shooting stars are requested so Scene7 prismatic beams & chromatic cross-flares blaze vividly!
-  if (spec.effects.includes("shootingstars") && spec.sky === "night" && spec.style !== "toon" && !spec.effects.includes("aurora")) {
+  // Deep cosmic-violet starry night when shooting stars, fireworks, or wish sky lanterns are requested so additive beams, bursts & golden lanterns blaze vividly!
+  if ((spec.effects.includes("shootingstars") || spec.effects.includes("fireworks") || spec.effects.includes("skylanterns")) && spec.sky === "night" && spec.style !== "toon" && !spec.effects.includes("aurora")) {
     return {
       top: "#040312",
       horizon: "#1c1846",

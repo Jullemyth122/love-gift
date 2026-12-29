@@ -7,7 +7,7 @@ import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } fr
 import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, planSalePct, PLANS, sendBlockedMessage, sendCostLine, timedPlanIds, TRIAL, type PlanId } from "@/lib/plans";
 import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import GiftScene from "@/components/gift-scene";
@@ -109,7 +109,28 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated front-page highlights — romantic bouquets with bear & chocolates, Jirachi under the aurora, playful Bulbasaur, green aurora dandelion & WALL-E/EVE sleigh.)
+  // (Curated front-page highlights — Jirachi & shooting stars first, New Year fireworks & wish lanterns, bouquets, playful Bulbasaur & green aurora dandelion.)
+  {
+    label: "Jirachi & shooting stars",
+    featured: true,
+    swatch: "gold",
+    occasion: "Thinking of you",
+    prompt: "Jirachi under shooting stars with white lilies",
+  },
+  {
+    label: "New Year fireworks",
+    featured: true,
+    swatch: "gold",
+    occasion: "Happy New Year",
+    prompt: "Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year",
+  },
+  {
+    label: "Wish sky lanterns",
+    featured: true,
+    swatch: "gold",
+    occasion: "Happy New Year",
+    prompt: "White lilies and pink peonies with floating wish lanterns under the stars",
+  },
   {
     label: "Pink peonies & teddy bear",
     featured: true,
@@ -125,25 +146,11 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "Deep red roses with a box of chocolates and candles at golden hour",
   },
   {
-    label: "Jirachi under the aurora",
-    featured: true,
-    swatch: "gold",
-    occasion: "Thinking of you",
-    prompt: "Jirachi flying under the aurora borealis with dandelions",
-  },
-  {
     label: "Playful Bulbasaur & heart",
     featured: true,
     swatch: "pine",
     occasion: "I love you",
     prompt: "Bulbasaur in love with a vine heart",
-  },
-  {
-    label: "Bulbasaur & peony bouquet",
-    featured: true,
-    swatch: "pink",
-    occasion: "Just because",
-    prompt: "Bulbasaur with a bouquet of pink peonies",
   },
   {
     label: "Dandelion & green aurora",
@@ -152,14 +159,25 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "Thinking of you",
     prompt: "A single dandelion blowing in the wind with snowflakes under the green aurora borealis",
   },
+  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
+  {
+    label: "Jirachi under the aurora",
+    swatch: "gold",
+    occasion: "Thinking of you",
+    prompt: "Jirachi flying under the aurora borealis with dandelions",
+  },
+  {
+    label: "Bulbasaur & peony bouquet",
+    swatch: "pink",
+    occasion: "Just because",
+    prompt: "Bulbasaur with a bouquet of pink peonies",
+  },
   {
     label: "WALL-E, EVE & Santa sleigh",
-    featured: true,
     swatch: "red",
     occasion: "Merry Christmas",
     prompt: "Wall-E and Eve with Santa hats, velvet capes and flying papercraft Santa sleigh",
   },
-  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
   {
     label: "Christmas Day sunset & sleigh",
     swatch: "gold",
@@ -607,6 +625,7 @@ export default function Home() {
   const stageTimer = useRef<number | null>(null);
   const isFullscreen = stageMode !== "inline";
   const [cleanView, setCleanView] = useState(false);
+  const [snapDone, setSnapDone] = useState(false);
   const [rotateHint, setRotateHint] = useState(false);
   const stageModeRef = useRef(stageMode);
   useEffect(() => { stageModeRef.current = stageMode; }, [stageMode]);
@@ -659,7 +678,7 @@ export default function Home() {
   // photos (only here, in the studio; a gift is never sent with them unless they're chosen in the photo step).
   const samplePreview = useMemo<ShownPhoto[]>(() => sampleLocalPhotos(6).map(p => ({ url: p.sceneUrl, full: p.fullUrl, ratio: p.ratio, caption: p.caption })), []);
   const ownPhotos = withPhotos && scenePhotos.length > 0;
-  const previewPhotos = ownPhotos ? scenePhotos : spec.setting === "photobouquet" ? samplePreview : [];
+  const previewPhotos = ownPhotos ? scenePhotos : (spec.setting === "photobouquet" || spec.collage?.layout === "lanterns") ? samplePreview : [];
   const studioCollage = useMemo(() => (previewPhotos.length ? { layout: layoutUsed, photos: previewPhotos } : null), [previewPhotos, layoutUsed]);
   const viewStudioPhoto = useCallback((index: number) => setViewing({ photos: withPhotos && shownPhotos.length ? shownPhotos : previewPhotos, index }), [withPhotos, shownPhotos, previewPhotos]);
   const noteFields = useMemo(() => ({
@@ -1472,6 +1491,19 @@ export default function Home() {
                     {t("Write your love note")}{" "}<ArrowRight size={15} />
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="stage-expand-btn glass stage-eye-btn"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
+                    setSnapDone(true);
+                    window.setTimeout(() => setSnapDone(false), 1800);
+                  }}
+                  aria-label={t("Save postcard snapshot")}
+                  title={t("Save postcard snapshot")}
+                >
+                  {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
+                </button>
                 <button
                   type="button"
                   className={`stage-expand-btn glass stage-eye-btn${cleanView ? " is-active" : ""}`}

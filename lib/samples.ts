@@ -49,6 +49,8 @@ export const occasionIdeas: OccasionIdea[] = [
     tip: "Soft pastel colors and gentle company: a butterfly, a little bird, floating bubbles.", extras: ["with bubbles", "with a butterfly", "at dawn"] },
   { label: "Merry Christmas", swatch: "red", occasion: "Merry Christmas", text: "Red roses and white amaryllis in falling snow — merry Christmas.",
     tip: "Red, white and a little gold: snow, sparkles, or a surprise box under the tree.", extras: ["with sparkles", "in a surprise gift box", "by moonlight"] },
+  { label: "Happy New Year", swatch: "yellow", occasion: "Happy New Year", text: "Golden peonies and red roses with midnight fireworks and a golden sparkler — happy New Year!",
+    tip: "Ring in the New Year with midnight fireworks, floating wish lanterns, shooting stars, or New Year photo lanterns.", extras: ["with floating wish lanterns", "with shooting stars", "with champagne"] },
 ];
 
 /**
@@ -73,10 +75,16 @@ export type SampleGroup = { title: string; tip?: string; prompts: string[] };
 
 export const sampleGroups: SampleGroup[] = [
   {
-    // The studio's ready-made scenes (its seven video highlights are chips on the page; these lead Favorites).
+    // The studio's ready-made scenes (its highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “under the aurora borealis”, “with snowflakes under the red/green/pink aurora”, “on the beach at sunset”, “with crystal dew”, “two roses bending into a heart”, or “golden sunflare”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “Jirachi under shooting stars”, “with midnight fireworks”, “with floating wish lanterns”, “with a golden sparkler”, “under the aurora borealis”, or “New Year photo lanterns”.",
     prompts: [
+      "Jirachi under shooting stars with white lilies",
+      "Jirachi holding a red rose under shooting stars",
+      "Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year",
+      "White lilies and pink peonies with floating wish lanterns under midnight fireworks — happy New Year",
+      "Jirachi with a bouquet of pink peonies under shooting stars",
+      "New Year photo lanterns with red roses and midnight fireworks — our memories",
       "A single dandelion under the aurora borealis — wish you were here",
       "A cluster of dandelions under the aurora borealis — thinking of you",
       "A group of dandelions with snowflakes under the red aurora borealis",
@@ -346,6 +354,20 @@ export const sampleGroups: SampleGroup[] = [
 /** Prompts that show what each part of the vocabulary does: the robots and their moves, company, wrapping, sky. */
 export const guideGroups: SampleGroup[] = [
   {
+    title: "New Year & Wishes",
+    tip: "Celebrate the New Year with blazing 3D shooting stars, midnight fireworks, warm floating wish sky lanterns, a golden fizzing sparkler, or glowing New Year photo lanterns holding your favorite memories together.",
+    prompts: [
+      "Jirachi under shooting stars with white lilies and fireflies — happy New Year",
+      "Jirachi holding a pink peony under shooting stars — make a wish",
+      "Golden roses and white peonies with midnight fireworks and a golden sparkler — welcome 2027",
+      "White lilies and lavender tulips with floating wish lanterns under the stars",
+      "Jirachi with a bouquet of white lilies and floating wish lanterns under midnight fireworks",
+      "New Year photo lanterns with pink peonies and midnight fireworks — cheers to us",
+      "Ocean blue roses with midnight fireworks and champagne — let’s celebrate",
+      "A bouquet of golden sunflowers with a golden sparkler and shooting stars",
+    ],
+  },
+  {
     title: "Moonlit nights",
     tip: "Add “by moonlight” or “under the stars” to any scene for glowing volumetric moonbeams from every camera angle, silvery night light, fireflies, and shimmering night sky. Combine with “lens flare”, “blowing in the wind”, “bending into a heart”, “lotus pond”, “waterfall”, or “WALL-E and EVE”.",
     prompts: [
@@ -497,8 +519,8 @@ export const guideGroups: SampleGroup[] = [
     title: "Jirachi",
     tip: "Name Jirachi to summon the rigged floating wish star: blinking and smiling eyes, animated mouth with voice lip-sync, peeking True Belly Eye, flowing back ribbons, and 3 star-tip wish papers that light up pure radiant white in sync with streaking 3D shooting stars. Tap Jirachi to launch a shooting star wish!",
     prompts: [
-      "Jirachi under shooting stars with white lilies",
-      "Jirachi holding a red rose under shooting stars",
+      "Jirachi under shooting stars in a meadow of white lilies",
+      "Jirachi holding a crimson rose under shooting stars",
       "Jirachi with a bouquet of pink peonies",
       "Jirachi holding a golden sunflower at sunset",
       "Jirachi flying under the aurora borealis with dandelions",

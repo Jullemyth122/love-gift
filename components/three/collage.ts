@@ -72,7 +72,7 @@ type Card = {
 };
 
 /** Layouts built around the flowers (centered on them) rather than standing beside them. */
-export const aroundFlowers = (layout: string) => layout === "halo" || layout === "tucked" || layout === "carousel";
+export const aroundFlowers = (layout: string) => layout === "halo" || layout === "tucked" || layout === "carousel" || layout === "lanterns";
 /** The flowers' outline, in world units from the floor and their upright axis, for the layouts built around them. */
 export type FlowerOutline = { top: number; left: number; right: number; front: number; wide?: boolean };
 /** One photo's place, chosen by an arrangement that holds the photos itself (the photo bouquet): its center, tilt, size. */
@@ -711,6 +711,123 @@ export function createCollage(
       c.group.rotation.set(c.rot.x, c.rot.y, c.rot.z + Math.sin(time * 0.7 + i * 1.1) * 0.012 * arrived, "YXZ");
       const v = arrived <= 0 ? 0.0001 : c.scale * (0.85 + 0.15 * e) * (1 + lift * 0.07);
       c.group.scale.set(v, v, 1);
+    };
+  } else if (layout === "lanterns") {
+    // Phase 3: New Year Memories Photo Lanterns — warm glowing 3D gilded rice-paper wish lanterns cradling each
+    // keepsake photo, drifting gracefully in a wide luminous semicircle around & behind the flowers!
+    let hovered: number | null = null;
+    hover = (index: number | null) => { hovered = index; };
+    const a = o.around ?? { top: 2.2, left: -1.1, right: 1.1, front: 0.7 };
+    const half = Math.max(-a.left, a.right, 0.95);
+    const top = Math.max(a.top, 1.85);
+    const sc = o.narrow
+      ? (n <= 2 ? 0.82 : n <= 4 ? 0.72 : n <= 8 ? 0.62 : 0.54)
+      : (n <= 2 ? 0.94 : n <= 4 ? 0.84 : n <= 8 ? 0.74 : 0.64);
+
+    // Translucent warm amber rice-paper lantern housing + golden flame + silk tassel shared geometries
+    const lanternW = CARD_W * 1.24, lanternH = CARD_H * 1.22, lanternD = 0.28;
+    const hoodGeo = keep(new THREE.BoxGeometry(lanternW, lanternH, lanternD));
+    const hoodMat = keep(new THREE.MeshStandardMaterial({
+      color: "#ffb95a",
+      emissive: new THREE.Color("#ff8a24"),
+      emissiveIntensity: theme.night ? 1.18 : 0.65,
+      roughness: 0.68,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.9,
+    }));
+    const capGeo = keep(new THREE.BoxGeometry(lanternW * 1.08, 0.055, lanternD * 1.08));
+    const flameGeo = keep(new THREE.SphereGeometry(0.08, 12, 10));
+    const flameMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.52, 0.95), toneMapped: false }));
+    const tasselCordGeo = keep(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 6));
+    const tasselKnotGeo = keep(new THREE.SphereGeometry(0.026, 10, 8));
+    const tasselFringeGeo = keep(new THREE.ConeGeometry(0.036, 0.14, 10));
+    const tasselMat = keep(new THREE.MeshStandardMaterial({ color: "#e8b44c", emissive: "#5c3808", emissiveIntensity: 0.25, roughness: 0.45, metalness: 0.45 }));
+
+    const arcRadius = Math.max(half + CARD_W * sc * 0.95, o.narrow ? 1.45 : 1.95);
+    const tierCount = n <= 5 ? 1 : 2;
+    let minX = -half, maxX = half, maxTop = top, maxFront = a.front;
+
+    for (let i = 0; i < n; i++) {
+      const tier = tierCount === 1 ? 0 : (i % 2);
+      const inTier = tierCount === 1 ? n : Math.ceil((n - tier) / 2);
+      const idxInTier = tierCount === 1 ? i : Math.floor(i / 2);
+      const u = inTier === 1 ? 0 : (idxInTier / (inTier - 1)) * 2 - 1; // -1..+1 across semicircle
+
+      // Wide balanced crescent arching cleanly ABOVE & around the flowers (outer lanterns flank left/right, inner lanterns float high above the bouquet crown!)
+      const angle = u * (o.narrow ? 1.06 : 1.18);
+      const rNow = arcRadius + tier * (CARD_W * sc * 0.55);
+      const lx = Math.sin(angle) * rNow;
+      const lz = -Math.cos(angle) * rNow * 0.42 - 0.16 - tier * 0.34;
+      const centerLift = Math.pow(Math.max(0, Math.cos(angle * 0.95)), 1.3);
+      const ly = top * (0.52 + 0.62 * centerLift) + tier * (CARD_H * sc * 1.05) + 0.28;
+
+      const c = card(photos[i], i, "center");
+      c.pos.set(lx, ly, lz);
+      c.rot.set(0, -angle * 0.38, (rnd() - 0.5) * 0.05);
+      c.scale = sc;
+      c.delay = 0.16 + i * 0.09;
+
+      // Wrap the keepsake photo cleanly inside its warm glowing 3D Wish Lantern body (card sits flush on the front face!)
+      const body = new THREE.Mesh(hoodGeo, hoodMat);
+      body.position.set(0, 0, -lanternD * 0.5 - THICK * 0.55);
+      body.userData.noAO = true;
+      const topCap = new THREE.Mesh(capGeo, walnut);
+      topCap.position.set(0, lanternH * 0.5 + 0.02, -lanternD * 0.5);
+      const topTrim = new THREE.Mesh(keep(new THREE.BoxGeometry(lanternW * 1.02, 0.02, lanternD * 1.04)), brass);
+      topTrim.position.set(0, lanternH * 0.5 - 0.015, -lanternD * 0.5);
+      const botCap = new THREE.Mesh(capGeo, walnut);
+      botCap.position.set(0, -lanternH * 0.5 - 0.02, -lanternD * 0.5);
+      const botTrim = new THREE.Mesh(keep(new THREE.BoxGeometry(lanternW * 1.02, 0.02, lanternD * 1.04)), brass);
+      botTrim.position.set(0, -lanternH * 0.5 + 0.015, -lanternD * 0.5);
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.set(0, -lanternH * 0.34, -lanternD * 0.45);
+      flame.userData.noAO = true;
+      // Golden silk wish tassel hanging softly below the lantern
+      const tassel = new THREE.Group();
+      tassel.position.set(0, -lanternH * 0.5 - 0.05, -lanternD * 0.45);
+      const cord = new THREE.Mesh(tasselCordGeo, tasselMat);
+      cord.position.y = -0.12;
+      const knot = new THREE.Mesh(tasselKnotGeo, brass);
+      knot.position.y = -0.22;
+      const fringe = new THREE.Mesh(tasselFringeGeo, tasselMat);
+      fringe.position.y = -0.31;
+      tassel.add(cord, knot, fringe);
+
+      c.group.add(body, topCap, topTrim, botCap, botTrim, flame, tassel);
+      c.extra = [tassel];
+      cards.push(c);
+
+      const hw = lanternW * sc * 0.62, hh = lanternH * sc * 0.68;
+      minX = Math.min(minX, lx - hw);
+      maxX = Math.max(maxX, lx + hw);
+      maxTop = Math.max(maxTop, ly + hh);
+      maxFront = Math.max(maxFront, lz + 0.35);
+    }
+    width = maxX - minX;
+    height = maxTop;
+    frame = { top: maxTop, minX, maxX, front: maxFront };
+    move = (c, i, arrived, time) => {
+      const e = smoother(arrived);
+      c.hoverAmt += ((hovered === i ? 1 : 0) - c.hoverAmt) * 0.16;
+      const lift = c.hoverAmt;
+      const bob = Math.sin(time * 0.95 + i * 1.45) * 0.085;
+      const sway = Math.cos(time * 0.65 + i * 1.1) * 0.055;
+      c.group.position.set(
+        c.pos.x + sway * arrived,
+        c.pos.y - (1 - e) * 0.95 + bob * arrived + lift * 0.08,
+        c.pos.z + lift * 0.18,
+      );
+      c.group.rotation.set(
+        Math.sin(time * 0.7 + i) * 0.03 * arrived,
+        c.rot.y + Math.sin(time * 0.55 + i * 1.7) * 0.05 * arrived,
+        c.rot.z + Math.cos(time * 0.8 + i) * 0.03 * arrived,
+      );
+      if (c.extra?.[0]) {
+        c.extra[0].rotation.z = Math.sin(time * 1.4 + i * 1.3) * 0.09;
+      }
+      const v = arrived <= 0 ? 0.0001 : c.scale * (0.45 + 0.55 * easeOutBack(e)) * (1 + lift * 0.08);
+      c.group.scale.set(v, v, v);
     };
   } else if (layout === "lights") {
     // Curved Botanical Brass Arch with warm glowing fairy lights, eucalyptus leaf sprigs & brushed-brass gallery clips.

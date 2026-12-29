@@ -7,7 +7,7 @@ import type { CollageLayout } from "./collage";
 
 export type Sky = "day" | "dawn" | "sunset" | "night";
 export type Weather = "rain" | "clouds" | "snow" | "mist";
-export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "shootingstars" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
+export type Effect = "fireflies" | "shimmer" | "hearts" | "stars" | "shootingstars" | "fireworks" | "skylanterns" | "sparkler" | "petals" | "dew" | "glass" | "seeds" | "lensflare" | "fresnel" | "photosynthesis" | "crystaldew" | "prism" | "biolum" | "aurora";
 export type CreatureKind = "toad" | "bird" | "butterfly" | "koi" | "cat" | "robot" | "blocky";
 /** What bursts out as the gift appears: the flowers' own petals, confetti, little hearts, soap bubbles or sparkles. */
 export type Burst = "petals" | "confetti" | "hearts" | "bubbles" | "sparkles";
@@ -742,6 +742,15 @@ export const concepts: Concept[] = [
   { group: "effect", id: "shimmer", words: ["shimmer", "shimmering", "shimmers", "sparkle", "sparkles", "sparkling", "sparkly", "glitter", "glittering", "glimmer", "glimmering", "glisten", "glistening", "twinkle", "twinkling", "magic", "magical", "enchanted", "fairy", "fairytale", "glowing", "glow", "luminous", "radiant", "shining", "shiny", "dazzling", "gleaming", "stardust"] },
   { group: "effect", id: "stars", words: ["star", "stars", "starry", "starlight", "starlit", "constellation", "constellations", "galaxy", "milky way", "cosmos sky"], implies: { sky: "night" } },
   { group: "effect", id: "shootingstars", words: ["shooting star", "shooting stars", "falling star", "falling stars", "wishing star", "wishing stars", "wish upon a star", "meteor shower", "meteors", "meteor", "comets", "comet", "bulalakaw"], implies: { sky: "night" } },
+  { group: "effect", id: "fireworks", words: ["fireworks", "firework", "midnight fireworks", "new year fireworks", "new year's eve fireworks", "new years eve fireworks", "new year's eve", "new years eve", "firework show", "fireworks show", "fireworks display", "pyrotechnics", "paputok"], implies: { sky: "night" } },
+  { group: "effect", id: "skylanterns", words: [
+    "sky lanterns", "sky lantern", "wish lanterns", "wish lantern",
+    "floating lanterns", "floating lantern", "floating wish lanterns", "floating wish lantern",
+    "floating sky lanterns", "floating sky lantern", "floating paper lanterns", "floating paper lantern",
+    "floating glowing lanterns", "glowing wish lanterns", "glowing sky lanterns",
+    "paper lanterns", "paper lantern", "new year lanterns", "lantern festival", "tangled lanterns", "flying lanterns", "glowing lanterns",
+  ], implies: { sky: "night" } },
+  { group: "effect", id: "sparkler", words: ["sparkler", "sparklers", "new year sparkler", "new year sparklers", "golden sparkler", "golden sparklers", "hand sparkler", "birthday sparkler", "lusis"] },
   { group: "effect", id: "hearts", words: ["hearts", "heart shaped", "heart-shaped", "little hearts", "floating hearts"] },
   { group: "effect", id: "petals", words: [
     "petals", "falling petals", "flying petals", "blowing petals", "wind-blown petals", "drifting petals",
@@ -968,6 +977,7 @@ export const concepts: Concept[] = [
     "polaroids around the flowers", "pictures around the flowers", "floating photos", "floating polaroids", "photos floating", "arch of photos", "photo arch",
     "photo carousel", "memory carousel", "carousel of photos", "carousel of memories", "polaroid carousel", "carousel",
     "spinning photos", "photo wheel", "circle of photos", "ring of photos", "photos in a circle", "turning photos", "rotating photos"] },
+  { group: "collage", id: "lanterns", words: ["photo lanterns", "memory lanterns", "lantern collage", "photos on lanterns", "photos in lanterns", "new year photo lanterns", "new year memories", "wish lantern photos", "polaroid lanterns", "floating photo lanterns"] },
   { group: "collage", id: "scrapbook", words: ["scrapbook", "scrap book", "scrapbooking", "photo board", "memory board", "corkboard", "cork board",
     "polaroid board", "mood board", "photo wall", "memory wall", "pinboard", "pin board", "bulletin board"] },
   { group: "collage", words: ["collage", "photo collage", "photos", "pictures", "our photos", "our pictures", "polaroids", "polaroid photos", "photo album", "our memories",

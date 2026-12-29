@@ -1663,3 +1663,24 @@ test('shooting stars parse as their own night effect and combine cleanly with Ji
  assert.equal(u.setting,'underwater');
  assert.ok(!u.effects.includes('shootingstars'));
 });
+
+test('New Year Phase 2 & 3 effects (fireworks, sky lanterns, sparkler, photo lanterns) parse cleanly and combine with flowers & Jirachi',()=>{
+ const fw=flowerSpec('Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year');
+ assert.ok(fw.effects.includes('fireworks'));
+ assert.ok(fw.effects.includes('sparkler'));
+ assert.equal(fw.sky,'night');
+
+ const sl=flowerSpec('White lilies and pink peonies with floating wish lanterns under the stars');
+ assert.ok(sl.effects.includes('skylanterns'));
+ assert.equal(sl.sky,'night');
+ assert.equal(sl.setting,'bouquet');
+
+ const pl=flowerSpec('New Year photo lanterns with red roses and midnight fireworks');
+ assert.equal(pl.collage?.layout,'lanterns');
+ assert.ok(pl.effects.includes('fireworks'));
+
+ const jl=flowerSpec('Jirachi with a bouquet of white lilies and floating wish lanterns under midnight fireworks');
+ assert.ok(jl.creatures.some(c=>c.species==='Jirachi'));
+ assert.ok(jl.effects.includes('skylanterns'));
+ assert.ok(jl.effects.includes('fireworks'));
+});
