@@ -1281,6 +1281,8 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     creatures.clear(); weather.clear(); effects.delete("fireflies"); effects.delete("seeds"); effects.delete("shootingstars"); effects.delete("fireworks"); effects.delete("skylanterns"); effects.delete("sparkler"); gifts.length = 0;
     unbox = false; popup = false; room = false; surface = undefined;
     fogKind = undefined; fogColor = undefined;
+    // Stripped sky-only effects (fireworks/shootingstars/skylanterns) should not drag a sunlit reef into night unless night/stars/moon was explicitly asked.
+    if (!sky && !effects.has("stars")) impliedSky = undefined;
   }
 
   // Robots appear exactly as named, WALL-E listed first.

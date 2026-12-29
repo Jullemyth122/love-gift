@@ -1684,3 +1684,50 @@ test('New Year Phase 2 & 3 effects (fireworks, sky lanterns, sparkler, photo lan
  assert.ok(jl.effects.includes('skylanterns'));
  assert.ok(jl.effects.includes('fireworks'));
 });
+
+test('all new vocabulary (New Year, shooting stars, fireworks, wish/photo lanterns, sparkler, volumetric smoke/fog, Jirachi, Bulbasaur) combines cleanly without color or setting conflicts',()=>{
+ const col0=s=>s.flowers[0]?.color??s.flowers[0]?.colors?.[0];
+
+ // Mega combination: Jirachi + Bulbasaur + all 4 New Year effects + photo lanterns + colored smoke fog
+ const mega=flowerSpec('Jirachi and Bulbasaur holding red roses with midnight fireworks, floating wish lanterns, a golden sparkler, shooting stars, and New Year photo lanterns in swirling pink smoke fog');
+ for(const fx of ['fireworks','skylanterns','sparkler','shootingstars'])assert.ok(mega.effects.includes(fx),fx);
+ assert.equal(mega.fog?.kind,'smoke');
+ assert.equal(mega.fog?.color,'#f2a4be');
+ assert.equal(mega.collage?.layout,'lanterns');
+ assert.ok(mega.creatures.some(c=>c.species==='Jirachi'));
+ assert.ok(mega.creatures.some(c=>c.species==='Bulbasaur'));
+
+ // Multi-character per-clause flower holding + shooting stars + wish lanterns
+ const dual=flowerSpec('Bulbasaur holding two red roses with Jirachi holding a white lily under shooting stars and floating wish lanterns');
+ assert.equal(dual.holds?.length,2);
+ assert.ok(dual.holds.some(h=>h.robot==='Bulbasaur'&&h.carry==='pair'));
+ assert.ok(dual.holds.some(h=>h.robot==='Jirachi'&&h.carry==='single'));
+ assert.ok(dual.effects.includes('shootingstars')&&dual.effects.includes('skylanterns'));
+
+ // Strict color isolation across flowers, wrap, ribbon, colored smoke fog, teddy bear, fireworks & sparkler
+ const iso=flowerSpec('Ocean blue roses in blush paper with a silver ribbon in swirling pink smoke fog with a white teddy bear, midnight fireworks, and a golden sparkler');
+ assert.equal(col0(iso),'blue');
+ assert.equal(iso.wrap?.name,'blush');
+ assert.equal(iso.ribbon?.name,'silver');
+ assert.equal(iso.fog?.kind,'smoke');
+ assert.equal(iso.fog?.color,'#f2a4be');
+ assert.ok(iso.gifts?.some(g=>g.kind==='teddy'&&g.color?.name==='white'));
+ assert.ok(iso.effects.includes('fireworks')&&iso.effects.includes('sparkler'));
+
+ // Synonyms & no setting hijack ("wish photo lanterns", "gold sparkler", "futuristic 4-slice", underwater stays day)
+ const syn=flowerSpec('Wish photo lanterns with crimson roses, gold sparkler, new year fireworks, and tangled lanterns');
+ assert.equal(syn.setting,'bouquet');
+ assert.equal(syn.collage?.layout,'lanterns');
+ assert.equal(col0(syn),'red');
+ for(const fx of ['sparkler','fireworks','skylanterns'])assert.ok(syn.effects.includes(fx),fx);
+
+ const spec4=flowerSpec('Futuristic 4-slice red roses with midnight fireworks and shooting stars');
+ assert.equal(spec4.spectrum,'futuristic');
+ assert.ok(spec4.effects.includes('fireworks')&&spec4.effects.includes('shootingstars'));
+
+ const uw=flowerSpec('Blue roses under the sea with fish, fireworks, and smoke fog');
+ assert.equal(uw.setting,'underwater');
+ assert.equal(uw.sky,'day');
+ assert.equal(uw.fog,undefined);
+ assert.ok(!uw.effects.includes('fireworks'));
+});

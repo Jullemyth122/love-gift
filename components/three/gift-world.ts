@@ -1266,9 +1266,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       // Heroic low-angle sky camera: position the viewer slightly below looking gently up at Jirachi so the deep
       // starry sky stretches cleanly behind & above Jirachi for the sweeping Scene7 / Genshin wish star!
       const openSky = !spec.surface && spec.setting !== "portrait" && spec.setting !== "lanternhill";
+      const hasGroundCompanions = spec.creatures.some(c => c.species === "Bulbasaur" || c.species === "WALL-E" || c.species === "Snowman" || c.kind === "cat" || c.kind === "blocky");
+      const hasPhotoLanterns = spec.collage?.layout === "lanterns";
       if (hasJirachi && (spec.effects.includes("shootingstars") || (openSky && (night || spec.effects.includes("aurora"))))) {
-        skyHeroFraming = 1;
-        arrangement.pitch = -0.108;
+        const balanced = hasGroundCompanions || hasPhotoLanterns;
+        skyHeroFraming = hasPhotoLanterns ? 0.18 : balanced ? 0.55 : 1;
+        arrangement.pitch = hasPhotoLanterns ? -0.018 : balanced ? -0.058 : -0.108;
         arrangement.cameraLimits = {
           ...arrangement.cameraLimits,
           minTilt: Math.min(arrangement.cameraLimits?.minTilt ?? TILT_MIN, THREE.MathUtils.degToRad(-8)),
@@ -1309,9 +1312,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       }
     }
     if (spec.effects.includes("sparkler") && outdoorFestive) {
-      // Tuck the fizzing golden sparkler wand cleanly on the upper-right flank rising clearly above the blooms!
-      const spX = Math.min(0.84, Math.max(0.42, arrangement.view.radius * 0.42));
-      const spY = Math.max(floor + 0.46, centerY + 0.14);
+      // Tuck the fizzing golden sparkler wand cleanly on the upper-right flank rising clearly above the blooms
+      // (or beside the character cast when there is no central flower arrangement).
+      const spX = spec.bare
+        ? Math.min(1.18, Math.max(0.82, arrangement.view.radius * 0.68))
+        : Math.min(0.84, Math.max(0.42, arrangement.view.radius * 0.42));
+      const spY = spec.bare ? floor + 0.52 : Math.max(floor + 0.46, centerY + 0.14);
       const spZ = 0.28;
       activeSparkler = createNewYearSparkler({
         origin: new THREE.Vector3(spX, spY, spZ),
