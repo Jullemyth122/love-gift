@@ -59,8 +59,19 @@ export function GuidePage({ crumbs, children }: { crumbs: Crumb[]; children: Rea
           <Link href={MEANINGS_PATH}>Flower meanings</Link>
         </nav>
         <nav className="legal-links" aria-label="Site">
-          <Link href="/">Aphrodite</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/data-deletion">Data deletion</Link>
+          <Link href="/">Aphrodite</Link>
+          <Link href="/refund-policy">Return, Refund, and Cancellation Policy</Link>
+          <Link href="/terms">Terms and Conditions</Link>
+          <Link href="/privacy">Privacy Policy</Link>
+          <Link href="/data-deletion">Data deletion</Link>
         </nav>
+        <div className="footer-compliance">
+          <span>&copy; 2026 Aphrodite</span>
+          <span className="footer-sep" aria-hidden="true">&middot;</span>
+          <address>PMS Bldg Brgy 186 Tala, Caloocan City, Philippines, NCR</address>
+          <span className="footer-sep" aria-hidden="true">&middot;</span>
+          <a href="mailto:mythicalxenon12@gmail.com">mythicalxenon12@gmail.com</a>
+        </div>
       </footer>
     </>
   );

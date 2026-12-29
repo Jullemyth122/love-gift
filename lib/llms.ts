@@ -33,8 +33,9 @@ export function llmsText() {
     ...faqs.flatMap(f => [`### ${f.question}`, "", f.answer, ""]),
     "## Optional",
     "",
+    `- [Return, Refund, and Cancellation Policy](${link("/refund-policy")})`,
+    `- [Terms and Conditions](${link("/terms")})`,
     `- [Privacy Policy](${link("/privacy")})`,
-    `- [Terms of Service](${link("/terms")})`,
     `- [Data deletion](${link("/data-deletion")})`,
     "",
   ].join("\n");

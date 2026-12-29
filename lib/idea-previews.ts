@@ -21,6 +21,12 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
     groups: ["Favorites"],
   },
   {
+    id: "newyear",
+    label: "New Year & Wishes",
+    description: "Blazing 3D shooting stars, midnight fireworks, floating wish sky lanterns, golden sparklers & New Year photo lanterns.",
+    groups: ["New Year & Wishes"],
+  },
+  {
     id: "optics",
     label: "Optics & Film",
     description: "Volumetric northern lights aurora, luminous crystal dew & bioluminescence, moonlit nights, golden sunflare bokeh & 35mm film grain.",
@@ -103,6 +109,14 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   else if (spec.effects.includes("petals")) {
     tags.push(spec.setting === "single" ? "Blowing petals" : "Falling petals");
   }
+  if (spec.effects.includes("shootingstars")) tags.push("Shooting stars");
+  if (spec.effects.includes("fireworks")) tags.push("Midnight fireworks");
+  if (spec.effects.includes("skylanterns")) tags.push("Wish lanterns");
+  if (spec.effects.includes("sparkler")) tags.push("Golden sparkler");
+  if (spec.collage?.layout === "lanterns") tags.push("Photo lanterns");
+  if (spec.fog) tags.push(spec.fog.kind === "smoke" ? "Smoke fog" : spec.fog.kind === "dryice" ? "Dry ice fog" : "Volumetric fog");
+  if (spec.creatures.some(c => c.species === "Jirachi")) tags.push("Jirachi");
+  if (spec.creatures.some(c => c.species === "Bulbasaur")) tags.push("Bulbasaur");
   if (spec.effects.includes("aurora")) tags.push("Aurora");
   if (spec.fluorescent) tags.push("Fluorescent");
   if (spec.effects.includes("crystaldew")) tags.push("Crystal dew");

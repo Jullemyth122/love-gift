@@ -147,7 +147,7 @@ export function PromptIdeas({ open, onOpenChange, onPick }: { open: boolean; onO
                 type="search"
                 value={query}
                 onChange={e => { setQuery(e.target.value); setPage(0); }}
-                placeholder={t("Search beach, roses, moonlight, Christmas…")}
+                placeholder={t("Search Jirachi, fireworks, lanterns, smoke, beach, roses…")}
                 autoComplete="off"
                 spellCheck={false}
               />

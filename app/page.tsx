@@ -7,7 +7,7 @@ import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } fr
 import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, planSalePct, PLANS, sendBlockedMessage, sendCostLine, timedPlanIds, TRIAL, type PlanId } from "@/lib/plans";
 import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Orbit, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, Volume2, VolumeX, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import GiftScene from "@/components/gift-scene";
@@ -32,6 +32,7 @@ import { HUB_PATH, MEANINGS_PATH, occasionPages, occasionPath } from "@/lib/seo-
 import { describeSpec, flowerSpec } from "@/lib/flower-spec";
 import { allSamples, randomSample } from "@/lib/samples";
 import { PromptIdeas } from "@/components/prompt-ideas";
+import { ambienceForSpec, SceneAmbience } from "@/lib/ambient-audio";
 import { t, useLanguage } from "@/lib/i18n";
 import { LanguageMenu } from "@/components/language-menu";
 import {
@@ -109,7 +110,7 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated front-page highlights — Jirachi & shooting stars first, New Year fireworks & wish lanterns, bouquets, playful Bulbasaur & green aurora dandelion.)
+  // (Curated front-page highlights — today's New Year, Jirachi shooting stars, fireworks, wish lanterns, photo lanterns, volumetric smoke fog, playful Bulbasaur & classic bouquets.)
   {
     label: "Jirachi & shooting stars",
     featured: true,
@@ -132,6 +133,27 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "White lilies and pink peonies with floating wish lanterns under the stars",
   },
   {
+    label: "New Year photo lanterns",
+    featured: true,
+    swatch: "gold",
+    occasion: "Happy New Year",
+    prompt: "New Year photo lanterns with red roses and midnight fireworks — our memories",
+  },
+  {
+    label: "Pink smoke & red roses",
+    featured: true,
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "Red roses in swirling pink smoke fog by moonlight",
+  },
+  {
+    label: "Playful Bulbasaur & heart",
+    featured: true,
+    swatch: "pine",
+    occasion: "I love you",
+    prompt: "Bulbasaur in love with a vine heart",
+  },
+  {
     label: "Pink peonies & teddy bear",
     featured: true,
     swatch: "pink",
@@ -145,21 +167,13 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "I love you",
     prompt: "Deep red roses with a box of chocolates and candles at golden hour",
   },
-  {
-    label: "Playful Bulbasaur & heart",
-    featured: true,
-    swatch: "pine",
-    occasion: "I love you",
-    prompt: "Bulbasaur in love with a vine heart",
-  },
+  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
   {
     label: "Dandelion & green aurora",
-    featured: true,
     swatch: "pine",
     occasion: "Thinking of you",
     prompt: "A single dandelion blowing in the wind with snowflakes under the green aurora borealis",
   },
-  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
   {
     label: "Jirachi under the aurora",
     swatch: "gold",
@@ -626,6 +640,9 @@ export default function Home() {
   const isFullscreen = stageMode !== "inline";
   const [cleanView, setCleanView] = useState(false);
   const [snapDone, setSnapDone] = useState(false);
+  const [cinemaMode, setCinemaMode] = useState(false);
+  const [ambienceOn, setAmbienceOn] = useState(false);
+  const ambienceRef = useRef<SceneAmbience | null>(null);
   const [rotateHint, setRotateHint] = useState(false);
   const stageModeRef = useRef(stageMode);
   useEffect(() => { stageModeRef.current = stageMode; }, [stageMode]);
@@ -640,6 +657,23 @@ export default function Home() {
   useEffect(() => { const t = setTimeout(() => setSettled(prompt), TYPING_SETTLE_MS); return () => clearTimeout(t); }, [prompt]);
   const growNow = (text: string) => { setPrompt(text); setSettled(text); };
   const spec = useMemo(() => flowerSpec(settled.trim() ? settled : DEFAULT_PROMPT, mood), [settled, mood]);
+  const ambienceKind = useMemo(() => ambienceForSpec(spec), [spec]);
+  useEffect(() => {
+    const onCinemaState = (ev: Event) => {
+      setCinemaMode(Boolean((ev as CustomEvent<{ enabled?: boolean }>).detail?.enabled));
+    };
+    window.addEventListener("aphrodite:cinema-state", onCinemaState);
+    return () => window.removeEventListener("aphrodite:cinema-state", onCinemaState);
+  }, []);
+  useEffect(() => {
+    if (!ambienceOn) {
+      ambienceRef.current?.stop();
+      return;
+    }
+    if (!ambienceRef.current) ambienceRef.current = new SceneAmbience();
+    ambienceRef.current.start(ambienceKind);
+  }, [ambienceOn, ambienceKind]);
+  useEffect(() => () => { ambienceRef.current?.dispose(); ambienceRef.current = null; }, []);
   const scene = describeSpec(spec);
   const growing = settled !== prompt;
   // The backdrop follows the sky first (night, sunset, dawn), then the weather, then the feeling.
@@ -1493,6 +1527,30 @@ export default function Home() {
                 )}
                 <button
                   type="button"
+                  className={`stage-expand-btn glass stage-eye-btn${cinemaMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    const next = !cinemaMode;
+                    setCinemaMode(next);
+                    window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: next } }));
+                  }}
+                  aria-pressed={cinemaMode}
+                  aria-label={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                  title={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                >
+                  <Orbit size={15} strokeWidth={1.8} />
+                </button>
+                <button
+                  type="button"
+                  className={`stage-expand-btn glass stage-eye-btn${ambienceOn ? " is-active" : ""}`}
+                  onClick={() => setAmbienceOn(v => !v)}
+                  aria-pressed={ambienceOn}
+                  aria-label={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                  title={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                >
+                  {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
+                </button>
+                <button
+                  type="button"
                   className="stage-expand-btn glass stage-eye-btn"
                   onClick={() => {
                     window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
@@ -2104,7 +2162,28 @@ export default function Home() {
 
         <section className="closing-note page-width"><Heart size={22} strokeWidth={1} /><p>{t("You don’t need a reason.")}<br /><em>{t("Just someone.")}</em></p><a href="#create" onClick={jumpToStudio}>{t("Send a little love")}{" "}<ArrowRight size={15} /></a></section>
       </main>
-      <footer className="site-footer page-width"><a className="footer-wordmark" href="/" translate="no">{t("aphrodite.")}</a><p>{t("For the people who make life beautiful.")}</p><nav><Link href={HUB_PATH}>{t("Occasions")}</Link><Link href={MEANINGS_PATH}>{t("Flower meanings")}</Link><Link href="/privacy">{t("Privacy")}</Link><Link href="/terms">{t("Terms")}</Link><Link href="/data-deletion">{t("Data deletion")}</Link></nav><span>{t("Digital flowers. Real love.")}</span>
+      <footer className="site-footer page-width">
+        <div className="footer-top">
+          <div className="footer-brand">
+            <a className="footer-wordmark" href="/" translate="no">{t("aphrodite.")}</a>
+            <p>{t("For the people who make life beautiful.")}</p>
+          </div>
+          <nav aria-label={t("Footer")}>
+            <Link href={HUB_PATH}>{t("Occasions")}</Link>
+            <Link href={MEANINGS_PATH}>{t("Flower meanings")}</Link>
+            <Link href="/refund-policy">Return, Refund, and Cancellation Policy</Link>
+            <Link href="/terms">Terms and Conditions</Link>
+            <Link href="/privacy">Privacy Policy</Link>
+            <Link href="/data-deletion">{t("Data deletion")}</Link>
+          </nav>
+        </div>
+        <div className="footer-compliance">
+          <span>&copy; 2026 Aphrodite</span>
+          <span className="footer-sep" aria-hidden="true">&middot;</span>
+          <address>PMS Bldg Brgy 186 Tala, Caloocan City, Philippines, NCR</address>
+          <span className="footer-sep" aria-hidden="true">&middot;</span>
+          <a href="mailto:mythicalxenon12@gmail.com">mythicalxenon12@gmail.com</a>
+        </div>
         <p className="footer-credits">
           {t("3D models:")}{" "}{modelCredits.map((m, i) => <span key={m.title}>{i > 0 && (i === modelCredits.length - 1 ? t(" and ") : ", ")}“<a href={m.url} target="_blank" rel="noopener noreferrer">{m.title}</a>{t("” by")}{" "}<a href={m.authorUrl} target="_blank" rel="noopener noreferrer">{m.author}</a></span>)}{t(", licensed")}{" "}<a href={LICENSE.url} target="_blank" rel="noopener noreferrer">{LICENSE.name}</a> {t("and optimized for the web.")}{" "}{TRADEMARKS}
         </p>

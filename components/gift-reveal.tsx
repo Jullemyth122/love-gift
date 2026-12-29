@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, Eye, EyeOff, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Play, Rotate3D, RotateCcw, Sparkles } from "lucide-react";
+import { BookOpen, Camera, Check, ChevronDown, ChevronUp, Eye, EyeOff, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Orbit, Play, Rotate3D, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { ambienceForSpec, playCountdownChime, SceneAmbience } from "@/lib/ambient-audio";
 import GiftScene from "@/components/gift-scene";
 import { enterImmersive, leaveImmersive, onImmersiveExit } from "@/lib/immersive";
 import LoveNote from "@/components/love-note";
@@ -32,6 +33,11 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   useEffect(() => () => onExpandedChange?.(false), [onExpandedChange]);
   const [noteMinimized, setNoteMinimized] = useState(false);
   const [cleanView, setCleanView] = useState(false);
+  const [snapDone, setSnapDone] = useState(false);
+  const [cinemaMode, setCinemaMode] = useState(false);
+  const [ambienceOn, setAmbienceOn] = useState(false);
+  const ambienceRef = useRef<SceneAmbience | null>(null);
+  const [countdownStep, setCountdownStep] = useState<3 | 2 | 1 | 0 | null>(null);
   const [reading, setReading] = useState(false);
   const closeReader = useCallback(() => setReading(false), []);
   const longNote = data.message.length > LONG_NOTE;
@@ -41,6 +47,46 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   }, [data.message]);
   const spec = useMemo(() => specForGift(data), [data]);
   const scene = useMemo(() => describeSpec(spec), [spec]);
+  const ambienceKind = useMemo(() => ambienceForSpec(spec), [spec]);
+  const isNewYearReveal = useMemo(() => (
+    data.mood === "Happy New Year" ||
+    spec.effects.includes("fireworks") ||
+    spec.effects.includes("skylanterns") ||
+    spec.effects.includes("sparkler") ||
+    spec.effects.includes("shootingstars")
+  ), [data.mood, spec]);
+
+  useEffect(() => {
+    const onCinemaState = (ev: Event) => {
+      setCinemaMode(Boolean((ev as CustomEvent<{ enabled?: boolean }>).detail?.enabled));
+    };
+    window.addEventListener("aphrodite:cinema-state", onCinemaState);
+    return () => window.removeEventListener("aphrodite:cinema-state", onCinemaState);
+  }, []);
+
+  useEffect(() => {
+    if (!opened || !ambienceOn) {
+      ambienceRef.current?.stop();
+      return;
+    }
+    if (!ambienceRef.current) ambienceRef.current = new SceneAmbience();
+    ambienceRef.current.start(ambienceKind);
+  }, [opened, ambienceOn, ambienceKind]);
+
+  useEffect(() => () => { ambienceRef.current?.dispose(); ambienceRef.current = null; }, []);
+
+  useEffect(() => {
+    if (!opened || countdownStep === null) return;
+    playCountdownChime(countdownStep);
+    const delay = countdownStep === 0 ? 1400 : 780;
+    const id = window.setTimeout(() => {
+      if (countdownStep === 3) setCountdownStep(2);
+      else if (countdownStep === 2) setCountdownStep(1);
+      else if (countdownStep === 1) setCountdownStep(0);
+      else setCountdownStep(null);
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [opened, countdownStep]);
   const backdrop = spec.sky !== "day" ? spec.sky : spec.weather.some(w => w !== "mist") ? "overcast" : spec.mood;
   const words = giftWords(data.recipient);
   // A gift that asked to arrive in a box waits, closed, until it's tapped open; its note waits inside it. The moonlit
@@ -142,7 +188,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
           <div className={`seal-icon${spec.unbox ? " is-box" : ""}`} aria-hidden="true">{spec.unbox ? <Gift size={44} strokeWidth={1.1} /> : <Heart size={44} strokeWidth={1.1} />}</div>
           <h2>{data.to}{t(", this is for you.")}</h2>
           <p>{spec.unbox ? t("A surprise box of flowers{0} and a personal note", { 0: collage ? t(", photos") : "" }) : t("Flowers{0} and a personal note", { 0: collage ? t(", photos") : "" })}, {t(words.wrapped)} <strong>{data.from}</strong>.</p>
-          <button type="button" className="primary-button" onClick={() => { setBoxOpen(false); setOpened(true); music.start(); }}>
+          <button type="button" className="primary-button" onClick={() => { setBoxOpen(false); setOpened(true); if (motion && isNewYearReveal) setCountdownStep(3); music.start(); }}>
             {spec.unbox ? <>{t("Open your surprise")}{" "}<Gift size={16} /></> : <>{t("Open your flowers & note")}{" "}<Heart size={16} /></>}
           </button>
           <span className="fine-print">{t("Take a breath. This moment is yours.")}</span>
@@ -186,6 +232,43 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 )}
                 <button
                   type="button"
+                  className={`reveal-eye-btn${cinemaMode ? " is-active" : ""}`}
+                  onClick={() => {
+                    const next = !cinemaMode;
+                    setCinemaMode(next);
+                    window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: next } }));
+                  }}
+                  aria-pressed={cinemaMode}
+                  aria-label={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                  title={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                >
+                  <Orbit size={15} strokeWidth={1.8} />
+                </button>
+                <button
+                  type="button"
+                  className={`reveal-eye-btn${ambienceOn ? " is-active" : ""}`}
+                  onClick={() => setAmbienceOn(v => !v)}
+                  aria-pressed={ambienceOn}
+                  aria-label={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                  title={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                >
+                  {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
+                </button>
+                <button
+                  type="button"
+                  className="reveal-eye-btn"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
+                    setSnapDone(true);
+                    window.setTimeout(() => setSnapDone(false), 1800);
+                  }}
+                  aria-label={t("Save postcard snapshot")}
+                  title={t("Save postcard snapshot")}
+                >
+                  {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
+                </button>
+                <button
+                  type="button"
                   className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
                   onClick={() => setCleanView(v => !v)}
                   aria-pressed={cleanView}
@@ -198,6 +281,21 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
             </div>
             <div className="reveal-scene">
               <GiftScene gift={data.gift} motion={motion} spec={spec} stage="reveal" opening="tap" onOpened={onBoxOpened} openRequest={openRequest} collage={collage} onPhoto={viewPhoto} insetRight={insetRight} />
+              {countdownStep !== null && (
+                <div className={`ny-countdown${countdownStep === 0 ? " is-celebrate" : ""}`} role="status" aria-live="polite">
+                  <div className="ny-countdown-card" key={countdownStep}>
+                    <span className="ny-countdown-eyebrow">
+                      <Sparkles size={12} aria-hidden="true" /> {countdownStep === 0 ? t("MAKE A WISH") : t("COUNTING DOWN")}
+                    </span>
+                    <strong className="ny-countdown-num">
+                      {countdownStep === 0 ? t("Happy New Year 2027!") : countdownStep}
+                    </strong>
+                    <button type="button" className="ny-countdown-skip" onClick={() => setCountdownStep(null)}>
+                      {t("Skip")}
+                    </button>
+                  </div>
+                </div>
+              )}
               {waiting && (
                 <button type="button" className="tap-box-hint" onClick={() => setOpenRequest(n => n + 1)}>
                   {bud ? <><Flower2 size={15} strokeWidth={1.8} aria-hidden="true" /> {t("Tap the flower to open it")}</>
@@ -275,7 +373,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 <button
                   type="button"
                   className="text-button reveal-replay-btn"
-                  onClick={() => { setExpanded(false); setNoteMinimized(false); setCleanView(false); setReading(false); setOpened(false); music.stop(); }}
+                  onClick={() => { setExpanded(false); setNoteMinimized(false); setCleanView(false); setReading(false); setCountdownStep(null); setAmbienceOn(false); setCinemaMode(false); window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: false } })); setOpened(false); music.stop(); }}
                 >
                   <RotateCcw size={14} /> {t("Experience the reveal again")}
                 </button>

@@ -26,7 +26,7 @@ export const SITE_IMAGE = `${SITE_URL}/opengraph-image.jpg`;
 export const SITE_LOGO = `${SITE_URL}/icons/icon-512.png`;
 
 /** Every page search engines should find. Gifts are private and never listed. */
-export const publicPaths = ["/", "/privacy", "/terms", "/data-deletion"];
+export const publicPaths = ["/", "/refund-policy", "/privacy", "/terms", "/data-deletion"];
 
 /** The guide pages: the occasions hub, one page per occasion, and the flower meanings guide (see seo-pages.ts). */
 export const guidePaths = [HUB_PATH, ...occasionPages.map(p => occasionPath(p.slug)), MEANINGS_PATH];

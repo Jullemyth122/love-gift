@@ -770,17 +770,24 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .closing-note em { color: var(--aegean); }
 .closing-note a { display: inline-flex; gap: 12px; align-items: center; padding: 13px 22px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; font-weight: 600; color: var(--aegean); }
 .closing-note a:hover { border-color: var(--aegean); }
-.site-footer { display: flex; gap: 20px; justify-content: space-between; align-items: center; padding-block: 26px 34px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 12px; }
+.site-footer { display: flex; flex-direction: column; gap: 14px; padding-block: 28px 36px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12.5px; }
+.footer-top { display: flex; flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; align-items: baseline; }
+.footer-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.footer-brand p { margin: 0; color: var(--quiet); }
 .footer-wordmark { color: var(--ink); font: 400 30px var(--serif); }
 .site-footer p { margin: 0; }
-.site-footer nav { display: flex; gap: 14px; }
-.site-footer nav a { color: var(--quiet); }
-.site-footer nav a:hover { color: var(--ink); }
-.site-footer { flex-wrap: wrap; }
-.footer-credits { width: 100%; margin: 0; color: var(--faint); font-size: 11px; line-height: 1.6; }
-.footer-credits a { color: var(--quiet); text-decoration: underline; text-underline-offset: 2px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.site-footer nav a { color: var(--ink-soft); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.site-footer nav a:hover { color: var(--aegean); text-decoration-color: currentColor; }
+.footer-compliance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12.5px; line-height: 1.55; }
+.footer-compliance address { font-style: normal; margin: 0; }
+.footer-compliance a { color: var(--aegean); text-decoration: underline; text-underline-offset: 3px; }
+.footer-compliance a:hover { color: var(--ink); }
+.footer-sep { color: var(--line-strong); }
+.footer-credits { width: 100%; margin: 0; color: var(--quiet); font-size: 11px; line-height: 1.6; }
+.footer-credits a { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 2px; }
 .footer-credits a:hover { color: var(--ink); }
-/* Policy pages: privacy, terms, data deletion. */
+/* Policy pages: refund policy, terms, privacy, data deletion. */
 .legal-page { max-width: 720px; padding-block: 40px 56px; color: var(--ink); line-height: 1.65; }
 .legal-page h1 { margin: 28px 0 4px; font: 400 clamp(38px, 7vw, 56px) / 1.05 var(--serif); }
 .legal-page h2 { margin: 30px 0 6px; font: 600 17px var(--sans, inherit); }
@@ -789,7 +796,19 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .legal-page a { text-decoration: underline; text-underline-offset: 3px; }
 .legal-page .footer-wordmark { text-decoration: none; }
 .legal-updated { color: var(--quiet); font-size: 13px; }
-.legal-links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; }
+.legal-operator { margin-top: 36px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink-soft); }
+.legal-operator h2 { margin: 0 0 12px; font: 600 13px var(--sans, inherit); letter-spacing: .04em; text-transform: uppercase; color: var(--quiet); }
+.legal-operator-list { margin: 0; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.5; }
+.legal-operator-list > div { display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 4px 16px; }
+.legal-operator-list dt { color: var(--quiet); font-weight: 500; }
+.legal-operator-list dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.legal-operator-list a { color: var(--aegean); }
+.legal-footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: var(--ink-soft); }
+.legal-links a { color: var(--ink-soft); text-decoration: none; }
+.legal-links a:hover { color: var(--aegean); text-decoration: underline; text-underline-offset: 3px; }
+.guide-footer .legal-links { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+.guide-footer .footer-compliance { margin-top: 12px; }
 
 /* ---------- 3D scene and loading state ---------- */
 .scene-wrap, .three-host { width: 100%; height: 100%; position: relative; min-width: 0; }
@@ -1767,8 +1786,11 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   .love-letter-sheet { padding: 16px; }
   .closing-note { padding-block: 56px; }
   .closing-note p { font-size: 38px; }
-  .site-footer { flex-wrap: wrap; gap: 12px; padding-block: 24px; }
-  .site-footer>span { width: 100%; }
+  .site-footer { gap: 14px; padding-block: 24px 32px; }
+  .footer-top { flex-direction: column; gap: 12px; align-items: flex-start; }
+  .footer-compliance { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .footer-sep { display: none; }
+  .legal-operator-list > div { grid-template-columns: 1fr; gap: 2px; }
   .recipient-page { width: calc(100% - 20px); max-width: 100%; margin-block: 14px 32px; overflow-x: clip; }
   .reveal { padding: 14px; }
   .reveal-letter .song-card,
@@ -2304,9 +2326,8 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
 .guide-footer { padding-block: 32px 48px; border-top: 1px solid var(--line); }
 .guide-footer-title { margin: 0 0 12px; font: 400 22px var(--serif); color: var(--ink); }
 .guide-footer nav:first-of-type { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; }
-.guide-footer nav a { color: var(--quiet); }
-.guide-footer nav a:hover { color: var(--ink); }
-.guide-footer .legal-links { margin-top: 24px; }
+.guide-footer nav a { color: var(--ink-soft); }
+.guide-footer nav a:hover { color: var(--aegean); }
 @media (max-width: 560px) {
   .guide-colors div { grid-template-columns: 1fr; gap: 2px; }
   .guide-answer { font-size: 16.5px !important; }
@@ -3886,4 +3907,66 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .composer { padding: 18px 14px 18px; }
   .composer .form-step h3 { font-size: 26px; }
   .composer .studio-scene { height: 240px; min-height: 240px; }
+}
+
+/* ---------- New Year Countdown Reveal Overlay ---------- */
+.ny-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 45%, rgba(15, 22, 54, .58) 0%, rgba(7, 10, 26, .76) 100%);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: nyFadeIn .35s ease;
+}
+.ny-countdown.is-celebrate {
+  background: radial-gradient(circle at 50% 45%, rgba(36, 26, 68, .38) 0%, rgba(10, 14, 34, .48) 100%);
+}
+.ny-countdown-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: #fffaf0;
+  animation: nyPop .55s cubic-bezier(.22, 1, .36, 1);
+}
+.ny-countdown-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: rgba(255, 232, 184, .88);
+}
+.ny-countdown-num {
+  font: 400 clamp(56px, 12vw, 108px) / 1 var(--serif);
+  letter-spacing: -.02em;
+  color: #fffdf8;
+  text-shadow: 0 0 28px rgba(255, 212, 130, .65), 0 0 64px rgba(176, 140, 255, .45);
+}
+.ny-countdown.is-celebrate .ny-countdown-num {
+  font-size: clamp(34px, 6vw, 58px);
+  line-height: 1.08;
+}
+.ny-countdown-skip {
+  margin-top: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: rgba(255, 255, 255, .1);
+  color: rgba(255, 255, 255, .88);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ny-countdown-skip:hover { background: rgba(255, 255, 255, .2); }
+@keyframes nyFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nyPop {
+  0% { opacity: 0; transform: scale(.78) translateY(10px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }

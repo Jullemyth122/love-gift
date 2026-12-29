@@ -808,6 +808,17 @@ export function createGiftWorld(host: HTMLElement, options: {
     } catch { /* ignore tainted canvas or blocked downloads */ }
   };
   window.addEventListener("aphrodite:snapshot", onSnapshot);
+  let cinemaOrbit = false;
+  const onCinema = (ev: Event) => {
+    if (!hero && !reveal) return;
+    const enabled = Boolean((ev as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
+    cinemaOrbit = enabled;
+    if (enabled) {
+      spin.yaw = spin.tilt = 0;
+      lastSteer = performance.now();
+    }
+  };
+  window.addEventListener("aphrodite:cinema", onCinema);
   let glassStart: number | null = null, glassSoundPlayed = false;
   const GLASS_DELAY = 1.6, GLASS_DUR = 1.15;
   armShatterAudio();
@@ -3564,6 +3575,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
     spin.yaw = spin.tilt = 0;
+    if (cinemaOrbit) {
+      cinemaOrbit = false;
+      window.dispatchEvent(new CustomEvent("aphrodite:cinema-state", { detail: { enabled: false } }));
+    }
     if (fingers.size === 2) { pinchFrom = spread(); pinchZoom = zoomTarget; pinchMid = midpoint(); dragging = false; tap = null; return; }
     if (e.button === 0 && fingers.size === 1 && bouquetPhysics && !unboxing && !booking && phase === "idle" && bouquetPhysics.pointerDown(e.clientX, e.clientY)) {
       dragging = false; tap = null; canvas.style.cursor = "grabbing";
@@ -3634,6 +3649,10 @@ export function createGiftWorld(host: HTMLElement, options: {
         else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
       }
       spin.yaw = spin.tilt = 0;
+    if (cinemaOrbit) {
+      cinemaOrbit = false;
+      window.dispatchEvent(new CustomEvent("aphrodite:cinema-state", { detail: { enabled: false } }));
+    }
     }
     // Held still before letting go (or nothing animates): no glide.
     if (now - lastMoveAt > 90 || !motion || e.type === "pointercancel") spin.yaw = spin.tilt = 0;
@@ -3936,6 +3955,13 @@ export function createGiftWorld(host: HTMLElement, options: {
     const full = !!host.closest(".is-fullscreen");
     if (wasFull && !full) { zoomTarget = 1; panTarget.x = panTarget.y = 0; }
     wasFull = full;
+    // Smooth Cinema Mode continuous orbit (pauses immediately if user drags or holds a flower)
+    if (cinemaOrbit && motion && !dragging && !bouquetPhysics?.holdingFlower) {
+      turnY = turnTo(turnY + dt * 0.24);
+      const targetTilt = Math.sin(t * 0.35) * 0.055;
+      tiltY = tiltTo(tiltY + (targetTilt - tiltY) * (1 - Math.exp(-dt * 1.8)));
+      lastSteer = performance.now();
+    }
     // A flick keeps orbiting a little after letting go, slowing to a stop; it stops at once against an edge.
     if (!dragging && (spin.yaw || spin.tilt)) {
       const yaw = turnY + spin.yaw * dt, tilt = tiltY + spin.tilt * dt;
@@ -4212,6 +4238,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("keydown", onKey);
       window.removeEventListener("keydown", onSpectrumKey);
       window.removeEventListener("aphrodite:snapshot", onSnapshot);
+      window.removeEventListener("aphrodite:cinema", onCinema);
       clearSurroundings();
       if (current) disposeArrangement(current.group, kit);
       disposeArrangement(pedestal, kit);
