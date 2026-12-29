@@ -132,6 +132,19 @@ export function skyFor(spec: FlowerSpec): SkyLook {
   if (spec.style === "toon" && spec.sky === "day") return dressed(spec.weather.some(w => w !== "mist") ? toonOvercast : toonPaper, themeColor(spec), 0.16);
   // The open field by night (the robots, a meadow, a pond, a waterfall, or a Christmas winter diorama/holiday tree village):
   // the tender moonlit blue nocturne with glowing full moon and silver horizon over the snowy hills.
+  // Deep cosmic-violet starry night when shooting stars are requested so Scene7 prismatic beams & chromatic cross-flares blaze vividly!
+  if (spec.effects.includes("shootingstars") && spec.sky === "night" && spec.style !== "toon" && !spec.effects.includes("aurora")) {
+    return {
+      top: "#040312",
+      horizon: "#1c1846",
+      bottom: "#0b0d24",
+      glow: "#ece8ff",
+      glowDir: [0.38, 0.14, -0.91],
+      glowSize: 0.34,
+      stars: 1,
+      haze: 0.24,
+    };
+  }
   const isHolidayVillage = spec.setting === "holidaytree" && spec.holidayTree?.world === "village";
   if (spec.sky === "night" && spec.style !== "toon" && (robotsOutdoors(spec) || (!spec.bare && (["pond", "meadow", "waterfall", "diorama"].includes(spec.setting) || isHolidayVillage)))) {
     const theme = (spec.bare || spec.setting === "diorama" || isHolidayVillage) ? undefined : themeColor(spec);

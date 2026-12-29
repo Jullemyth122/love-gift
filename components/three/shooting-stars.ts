@@ -1,24 +1,31 @@
-// Real 3D Sky Shooting Stars & Genshin-style Wish Meteors
-// Combines analytical optical diffraction star-beam flares (anamorphic streak + chromatic 4-point rays + ciliary corona),
-// camera-billboarded curved ribbon trails with razor-thin incandescent core + flowing energy halo,
-// and twinkling stardust sparks soaring high in the deep starry sky dome behind Jirachi.
+// Real 3D Sky Shooting Stars — faithful GLSL port of Triangles/Scene7.tsx!
+// Features the signature 3-beam Triangle Formation sweeping in dramatic 3D perspective across the deep starry sky,
+// with Scene7's prismatic RGB-dispersed striated light-beam trails (afterImage + rgbShift multi-strand glow),
+// towering razor-crisp chromatic vertical + horizontal cross-hair diffraction flares, incandescent white-to-violet cores,
+// twinkling mini cross-stars, and live synchronization with Jirachi's 3 pure-white glowing wish papers.
 import * as THREE from "three";
 import type { Layer } from "./nature";
 
 export type ShootingStarsLayer = Layer & {
-  /** Immediately launches a dazzling 5-star golden Genshin-style wish meteor high across the sky. */
+  /** Immediately launches the blazing Scene7 3-star triangle wish formation across the sky behind Jirachi. */
   triggerWishStar(time: number): void;
-  /** Returns the current synchronized wish pulse (0..1) and live 3D sky position of the active hero shooting star. */
+  /** Returns the current synchronized wish pulse (0..1) and live 3D sky position of the lead hero star. */
   wishPulse(time: number): { active: number; progress: number; skyTarget: THREE.Vector3 | null };
 };
 
-const TRAIL_SEGMENTS = 64;
-const MAX_STARS = 6;
-const SPARKS_PER_STAR = 26;
+const TRAIL_SEGMENTS = 72;
+const MAX_STARS = 6; // 3 hero Scene7 triangle-formation beams + up to 3 staggered ambient sky streaks
+const SPARKS_PER_STAR = 24;
 const TOTAL_SPARKS = MAX_STARS * SPARKS_PER_STAR;
 
-// 0 = 3★ celestial blue-white, 1 = 4★ violet-lavender, 2 = 5★ Genshin golden wish meteor
-type StarTier = 0 | 1 | 2;
+// Exact Scene7.tsx Triangle Formation offsets (top lead + bottom-left + bottom-right)
+const TRIANGLE_FORMATION: readonly [number, number, number][] = [
+  [0.0, 1.15, 0.0],     // Top lead star
+  [-1.25, -0.68, 0.05], // Bottom-left wingman (slight stagger)
+  [1.20, -0.78, 0.11],  // Bottom-right wingman
+];
+
+type StarPaletteKind = "scene7-violet" | "scene7-rose" | "scene7-cyan";
 
 function makeRng(seed: number) {
   let s = (seed >>> 0) || 1;
@@ -31,15 +38,17 @@ function makeRng(seed: number) {
 type StarSlot = {
   active: boolean;
   hero: boolean;
-  tier: StarTier;
+  formationIndex: number; // 0..2 for Scene7 triangle trio, -1 for solo ambient
   startTime: number;
   duration: number;
   p0: THREE.Vector3;
   p1: THREE.Vector3;
   p2: THREE.Vector3;
   tailSpan: number;
-  width: number;
+  widthHead: number;
+  widthTail: number;
   flareSize: number;
+  wavePhase: number;
   ribbonGeo: THREE.BufferGeometry;
   ribbonMat: THREE.ShaderMaterial;
   ribbonMesh: THREE.Mesh;
@@ -78,75 +87,87 @@ const RIBBON_VERT = /* glsl */`
   }
 `;
 
-// Ribbon shader inspired by Scene11 + Scene8 + Scene4:
-// razor-thin incandescent white-hot core + glowing energy sheath + broad atmospheric halo + traveling luminous wave.
+// Faithful GLSL port of Scene7's laser beam + AfterImage striated multi-strand echo + RGBShift chromatic prism edges!
+// Razor-bright incandescent pure white core -> luminous rose-lavender parallel striations -> electric violet-indigo outer plasma!
 const RIBBON_FRAG = /* glsl */`
   uniform float uTime;
   uniform float uAlpha;
   uniform float uNight;
-  uniform float uProgress;
   uniform vec3 uCoreColor;
   uniform vec3 uMidColor;
   uniform vec3 uTailColor;
-  uniform float uGoldShift;
   varying vec2 vUv;
 
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  // Evaluates the Scene7 striated laser profile at a signed cross-ribbon coordinate x in [-1, 1]
+  float beamProfile(float x, float along, float time) {
+    float ax = abs(x);
+    // Razor incandescent center core + luminous body envelope
+    float core = exp(-ax * ax * 28.0);
+    float body = exp(-ax * ax * 4.2);
+    float outerHalo = exp(-ax * ax * 1.45) * 0.42;
+
+    // Scene7 AfterImage parallel glowing light-echo striations (6-8 luminous harp-string strands along the beam!)
+    float freq = mix(9.5, 5.5, along);
+    float wave = 0.5 + 0.5 * cos(x * freq * 3.14159265 + sin(along * 10.0 - time * 4.5) * 0.35);
+    float strands = mix(0.32, 1.0, pow(wave, 2.2));
+
+    // Near the blazing star head, strands converge tightly into a solid blinding white laser core
+    float strandMix = mix(strands, 1.0, smoothstep(0.76, 1.0, along));
+    return (core * 1.15 + body * 0.85 * strandMix + outerHalo * (0.65 + 0.35 * strandMix));
   }
 
   void main() {
-    // vUv.x: 0 = tail tip -> 1 = comet head; vUv.y: 0..1 across width
+    // vUv.x: 0 = far tail end -> 1 = blazing star head; vUv.y: 0..1 across width
     float along = clamp(vUv.x, 0.0, 1.0);
-    float across = abs(vUv.y - 0.5) * 2.0;
+    float signedX = (vUv.y - 0.5) * 2.0;
 
-    // Sleek width taper from tail to head so the trail feels razor-sharp and long
-    float taper = mix(0.24, 1.0, pow(along, 0.65));
-    float a = across / max(taper, 0.02);
+    // Soft edge window so the quad boundary never clips visibly
+    float edgeMask = 1.0 - smoothstep(0.76, 1.0, abs(signedX));
+    if (edgeMask < 0.002 || uAlpha < 0.002) discard;
 
-    // Three-tier optical cross-section: razor incandescent filament + lush glowing golden/celestial energy sheath + soft halo
-    float core = exp(-a * a * 72.0);
-    float sheath = exp(-a * a * 11.0) * 0.68;
-    float halo = exp(-a * a * 3.2) * 0.26;
+    // Scene7 RGBShift chromatic dispersion across the beam width (red/rose shifted one way, cyan/violet the other!)
+    float disp = mix(0.115, 0.032, pow(along, 0.8));
+    float pR = beamProfile(signedX - disp, along, uTime);
+    float pG = beamProfile(signedX, along, uTime);
+    float pB = beamProfile(signedX + disp, along, uTime);
 
-    // Smooth power-law tail fade & gentle blend right into the optical star flare head
-    float tailFade = smoothstep(0.0, 0.14, along) * pow(along, 1.32);
-    float headCap = 1.0 - smoothstep(0.975, 1.0, along) * 0.18;
+    // Smooth longitudinal fade from far tail into the blazing head
+    float tailFade = smoothstep(0.0, 0.24, along) * mix(0.35, 1.0, pow(along, 0.72));
+    float headBlend = 1.0 - smoothstep(0.985, 1.0, along) * 0.12;
 
-    // Subtle flowing plasma/starlight wave along the ribbon (Scene11 flow)
-    float flow = sin(along * 64.0 - uTime * 13.0) * 0.07 + 0.93;
-
-    // Very subtle micro-shimmer along the inner wake (zero grid blocks!)
-    float shimmer = 0.92 + 0.08 * sin(along * 140.0 - uTime * 22.0 + vUv.y * 12.0);
-
-    // Genshin 5-star wish transition: starts cool celestial blue-white, then ignites quickly into blazing golden amber!
-    float goldMix = uGoldShift * smoothstep(0.05, 0.22, uProgress);
-    vec3 coolMid = vec3(1.15, 2.05, 4.1);
-    vec3 coolTail = vec3(0.42, 0.88, 2.6);
-    vec3 midCol = mix(coolMid, uMidColor, uGoldShift > 0.5 ? goldMix : 1.0);
-    vec3 tailCol = mix(coolTail, uTailColor, uGoldShift > 0.5 ? goldMix : 1.0);
-
+    // Chromatic RGB-separated intensity + Scene7 white -> lavender-rose -> electric violet color ramp
+    vec3 prismMask = vec3(pR, pG, pB);
+    float centerLuma = pG;
     float trailNorm = 1.0 - along;
-    vec3 grad = mix(midCol, tailCol, pow(trailNorm, 1.05));
-    // Keep rich golden/violet hue in the sheath & outer core so the trail reads unmistakably vibrant!
-    vec3 col = mix(grad, uCoreColor, clamp(core * 0.95 + smoothstep(0.84, 1.0, along) * 0.35, 0.0, 1.0));
 
-    float hdrGain = mix(0.95, 1.32, uNight);
-    float energy = (core * 1.15 + sheath + halo) * flow * shimmer;
-    float alpha = energy * tailFade * headCap * uAlpha;
-    if (alpha < 0.003) discard;
+    vec3 grad = mix(uMidColor, uTailColor, pow(trailNorm, 1.15));
+    // Hot pure-white incandescent core right along the beam spine and approaching the star head
+    float hotCore = clamp(exp(-signedX * signedX * 36.0) * 0.92 + smoothstep(0.78, 1.0, along) * 0.55, 0.0, 1.0);
+    vec3 baseCol = mix(grad, uCoreColor, hotCore);
 
-    // Soft-compress peak linear emission cleanly under GlintPass threshold (2.0) so OpticalBloomPass creates lush
-    // golden bloom along the entire sweeping tail with ZERO discrete vertical glint ticks!
-    vec3 outCol = col * alpha * hdrGain;
+    // Subtle prismatic cyan/magenta tint on the dispersed fringes just like Scene7's RGBShiftNode!
+    vec3 prismShift = vec3(
+      max(0.0, pR - pG) * 1.45,
+      max(0.0, pG - 0.5 * (pR + pB)) * 0.55,
+      max(0.0, pB - pG) * 1.65
+    );
+    vec3 outCol = (baseCol * prismMask + prismShift * vec3(1.25, 0.75, 1.45)) * tailFade * headBlend * edgeMask * uAlpha;
+    outCol *= mix(0.95, 1.38, uNight);
+
+    // Compress cleanly below GlintPass's 2.0 grid threshold so OpticalBloomPass creates lush silky glow with ZERO vertical ticks!
     float peak = max(outCol.r, max(outCol.g, outCol.b));
-    if (peak > 1.85) outCol *= (1.85 / peak);
-    gl_FragColor = vec4(outCol, clamp(alpha, 0.0, 1.0));
+    if (peak < 0.003) discard;
+    if (peak > 1.88) outCol *= (1.88 / peak);
+
+    gl_FragColor = vec4(outCol, clamp(peak, 0.0, 1.0));
   }
 `;
 
-// Analytical optical diffraction star-beam flare (Scene12 starBeam + Scene8 anamorphic streak + Scene11 flare):
-// Zero blurry canvas blobs — pinpoint solar core + razor anamorphic horizontal wings + chromatic 4-point rays + ciliary corona!
+// Faithful GLSL port of Scene7's 4-layer Cross-Hair Star Flare + RGBShift chromatic diffraction fringes:
+// 1. Towering razor-thin Vertical Spire (|) with prismatic R/G/B parallel optical split
+// 2. Wide razor-thin Horizontal Streak (-) with prismatic R/G/B optical split
+// 3. Sharp 4-point Star Center (+) with subtle fine parallel diffraction grating comb lines
+// 4. Blazing pure-white-to-violet Incandescent Core Glow Orb!
 const FLARE_VERT = /* glsl */`
   varying vec2 vUv;
   void main() {
@@ -159,88 +180,78 @@ const FLARE_FRAG = /* glsl */`
   uniform float uTime;
   uniform float uAlpha;
   uniform float uNight;
-  uniform float uFlash;
-  uniform float uTilt;
+  uniform float uPulse;
   uniform vec3 uCoreColor;
-  uniform vec3 uSpikeColor;
-  uniform vec3 uWingColor;
+  uniform vec3 uAccentColor;
   varying vec2 vUv;
 
-  float sq(float x) { return x * x; }
+  // Evaluates Scene7's razor cross-hair flare (hStreak + vSpire + crossStar + orb) at offset coordinate p in [-1, 1]
+  float evalScene7Flare(vec2 p, float pulse) {
+    float ax = abs(p.x);
+    float ay = abs(p.y);
+    float r = length(p);
 
-  // Power-law optical diffraction ray from Scene12: thin sharp core + soft glowing sheath with long realistic taper
-  float diffRay(float along, float across, float len, float w) {
-    float falloff = pow(along / max(len, 0.001) + 1.0, -1.78);
-    float coreW = along * 0.011 + w;
-    float core = exp(-sq(across / coreW));
-    float sheath = exp(-sq(across / (coreW * 4.4))) * 0.28;
-    return (core + sheath) * falloff;
+    // 1. Wide razor-thin Horizontal Streak (-) — Scene7 lines 706-708
+    float hWin = clamp(1.0 - ax, 0.0, 1.0);
+    float hStreak = exp(-ax * 4.2) * hWin * (exp(-ay * 145.0) + exp(-ay * 34.0) * 0.24);
+
+    // 2. Towering razor-thin Vertical Spire (|) — Scene7 lines 733-735 (tall & dramatic just like the screenshot!)
+    float vWin = clamp(1.0 - ay, 0.0, 1.0);
+    float vSpire = exp(-ay * 3.6) * vWin * (exp(-ax * 150.0) + exp(-ax * 36.0) * 0.24);
+
+    // 3. Crisp 4-Point Diamond Star Center (+) — Scene7 lines 761-763
+    float crossH = exp(-ax * 11.0) * exp(-ay * 52.0);
+    float crossV = exp(-ay * 10.0) * exp(-ax * 52.0);
+    float crossStar = (crossH + crossV) * 0.95;
+
+    // 4. Fine optical diffraction comb ripples flanking the vertical/horizontal axis near the bright core (exact Scene7 look!)
+    float combH = pow(0.5 + 0.5 * cos(p.y * 190.0), 4.0) * exp(-ax * 10.5) * exp(-ay * 26.0) * 0.28;
+    float combV = pow(0.5 + 0.5 * cos(p.x * 190.0), 4.0) * exp(-ay * 9.5) * exp(-ax * 26.0) * 0.26;
+
+    // 5. Blazing Incandescent Core Glow Orb — Scene7 lines 785-793
+    float orb = exp(-r * 16.0) * 1.65 + exp(-r * 42.0) * 2.25;
+
+    return (hStreak * 1.15 + vSpire * 1.25 + crossStar + combH + combV + orb) * (0.94 + pulse * 0.14);
   }
 
   void main() {
-    // Aspect-stretched quad coordinates: p in [-1, 1], with horizontal aspect stretch handled by mesh scale (2.8 x 1.0)
     vec2 p = (vUv - 0.5) * 2.0;
-    // Soft elliptical edge window so zero quad border is ever visible
-    float edgeFade = (1.0 - smoothstep(0.68, 1.0, abs(p.x))) * (1.0 - smoothstep(0.68, 1.0, abs(p.y)));
-    if (edgeFade < 0.002 || uAlpha < 0.002) discard;
+    float edgeMask = (1.0 - smoothstep(0.84, 1.0, abs(p.x))) * (1.0 - smoothstep(0.84, 1.0, abs(p.y)));
+    if (edgeMask < 0.002 || uAlpha < 0.002) discard;
 
-    // Account for 2.2:1 quad aspect so circular core, vertical spire & diagonals stay optically true
-    vec2 d = vec2(p.x * 2.2, p.y);
-    float r = length(d);
+    // Exact Scene7 RGBShift chromatic dispersion: red/magenta & cyan/green split crisply along the tall vertical spire & horizontal wings!
+    vec2 shiftX = vec2(0.0115, 0.0);
+    vec2 shiftY = vec2(0.0, 0.0095);
 
-    // Subtle rotation for the 4-point star spikes while keeping the horizontal anamorphic lens streak level
-    float cs = cos(uTilt);
-    float sn = sin(uTilt);
-    vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
-    float ax = abs(dr.x);
-    float ay = abs(dr.y);
+    float rCh = evalScene7Flare(p - shiftX - shiftY * 0.4, uPulse);
+    float gCh = evalScene7Flare(p, uPulse);
+    float bCh = evalScene7Flare(p + shiftX + shiftY * 0.4, uPulse);
 
-    // 1. Sleek horizontal anamorphic cinema lens-flare streak (Scene8 + Scene11)
-    float hCore = exp(-abs(d.y) * 38.0) * exp(-abs(d.x) * 1.45);
-    float hSheath = exp(-abs(d.y) * 11.0) * exp(-abs(d.x) * 1.25) * 0.28;
-    float hAnamorphic = (hCore + hSheath) * (1.0 + uFlash * 0.65);
+    vec3 rgbEnergy = vec3(rCh, gCh, bCh);
+    float coreEnergy = gCh;
 
-    // 2. Chromatic 4-point optical diffraction cross (Scene12): R reaches slightly further than B
-    float rayLen = 0.22 + uFlash * 0.14;
-    float spR = diffRay(ax, ay, rayLen * 1.10, 0.0075) * 1.02 + diffRay(ay, ax, rayLen * 0.84, 0.0068) * 0.85;
-    float spG = diffRay(ax, ay, rayLen * 0.98, 0.0070) * 1.02 + diffRay(ay, ax, rayLen * 0.76, 0.0064) * 0.85;
-    float spB = diffRay(ax, ay, rayLen * 0.90, 0.0066) * 1.02 + diffRay(ay, ax, rayLen * 0.70, 0.0060) * 0.85;
-    vec3 spikes = vec3(spR, spG, spB);
+    // Scene7 color ramp: electric violet-lavender wings melting into blinding pure white core!
+    vec3 wingTint = mix(uAccentColor, uCoreColor, clamp(pow(coreEnergy, 1.35), 0.0, 1.0));
+    // Amplify prismatic R/G/B separation on the razor thin spires (just like the rainbow edges in the screenshot!)
+    vec3 chromaticSpire = vec3(
+      rCh * 1.18,
+      gCh * 1.04,
+      bCh * 1.26
+    );
+    vec3 col = mix(wingTint * rgbEnergy, uCoreColor * chromaticSpire, 0.58);
 
-    // 3. Delicate 45-degree secondary diamond rays
-    vec2 q = vec2(dr.x + dr.y, dr.y - dr.x) * 0.70710678;
-    float diag = (diffRay(abs(q.x), abs(q.y), rayLen * 0.34, 0.005) + diffRay(abs(q.y), abs(q.x), rayLen * 0.34, 0.005)) * 0.28;
+    float twinkle = 0.96 + 0.04 * sin(uTime * 14.0);
+    col *= edgeMask * uAlpha * twinkle * mix(1.0, 1.38, uNight);
 
-    // 4. Fine ciliary corona rays hugging the pinpoint core (Scene12)
-    float ang = atan(dr.y, dr.x);
-    float ciliary = pow(abs(sin(ang * 23.0 + sin(ang * 5.0) * 1.5)), 12.0) * exp(-r * 9.5) * 0.38;
+    float peak = max(col.r, max(col.g, col.b));
+    if (peak < 0.003) discard;
+    if (peak > 1.94) col *= (1.94 / peak);
 
-    // 5. Pinpoint incandescent solar core (tiny blinding heart — NEVER a puffy orb!)
-    float pinpoint = exp(-r * 24.0) * 3.1 + (1.0 / (sq(r / 0.048) + 1.0)) * 0.42;
-
-    // 6. Subtle Genshin wish-ignition shockwave ring right as a 5-star meteor blooms into gold!
-    float ringR = 0.14 + uFlash * 0.30;
-    float ring = exp(-sq((r - ringR) / 0.025)) * uFlash * 0.48;
-
-    float twinkle = 1.0 + sin(uTime * 11.5) * 0.05 + sin(uTime * 23.0) * 0.03;
-    float hdrGain = mix(0.85, 1.24, uNight);
-
-    vec3 col =
-      uWingColor * (hAnamorphic * 1.05 + ring) +
-      uSpikeColor * ((spikes + vec3(diag)) * 0.90 + vec3(ciliary * 0.65)) +
-      uCoreColor * (pinpoint * 0.88 + hCore * 0.48);
-
-    col *= edgeFade * uAlpha * twinkle * hdrGain;
-    float maxC = max(col.r, max(col.g, col.b));
-    if (maxC < 0.003) discard;
-    // Keep analytical diffraction spikes silky-smooth (under GlintPass grid threshold) while still triggering lush OpticalBloom!
-    if (maxC > 1.92) col *= (1.92 / maxC);
-
-    gl_FragColor = vec4(col, clamp(maxC, 0.0, 1.0));
+    gl_FragColor = vec4(col, clamp(peak, 0.0, 1.0));
   }
 `;
 
-// Sparkle motes using Scene11's pinpoint exponential profile
+// Mini twinkling 4-point cross-stars from Scene7.tsx lines 804-827
 const SPARK_VERT = /* glsl */`
   attribute float aAlpha;
   attribute float aSize;
@@ -252,7 +263,7 @@ const SPARK_VERT = /* glsl */`
     vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp(aSize * (340.0 / max(-mv.z, 1.0)), 1.5, 11.0);
+    gl_PointSize = clamp(aSize * (420.0 / max(-mv.z, 1.0)), 2.0, 14.0);
   }
 `;
 
@@ -265,48 +276,45 @@ const SPARK_FRAG = /* glsl */`
     vec2 p = (gl_PointCoord - 0.5) * 2.0;
     float r = length(p);
     if (r > 1.0) discard;
-    // Pure delicate pinpoint stardust mote (no thick cross bars that stack under optical bokeh!)
-    float dotCore = exp(-r * r * 14.0) + exp(-r * 5.0) * 0.12;
-    float mask = dotCore * (1.0 - smoothstep(0.65, 1.0, r));
-    float boost = mix(0.75, 1.05, uNight);
-    gl_FragColor = vec4(vColor * mask * vAlpha * boost, clamp(mask * vAlpha, 0.0, 1.0));
+    float crossH = exp(-abs(p.x) * 3.8) * exp(-abs(p.y) * 18.0);
+    float crossV = exp(-abs(p.y) * 3.8) * exp(-abs(p.x) * 18.0);
+    float orb = exp(-r * 5.2);
+    float mask = clamp(crossH + crossV + orb, 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.0, r));
+    vec3 outCol = vColor * mask * vAlpha * mix(0.85, 1.2, uNight);
+    float peak = max(outCol.r, max(outCol.g, outCol.b));
+    if (peak > 1.7) outCol *= (1.7 / peak);
+    gl_FragColor = vec4(outCol, clamp(mask * vAlpha, 0.0, 1.0));
   }
 `;
 
-function paletteForTier(tier: StarTier) {
-  if (tier === 2) {
-    // 5★ Genshin Impact Golden Wish Meteor (rich electric gold + amber wake!)
+function paletteForKind(kind: StarPaletteKind) {
+  if (kind === "scene7-rose") {
+    // Scene7 Warm Rose-Lavender / White-Hot Wish Star
     return {
-      core: new THREE.Vector3(4.6, 4.15, 2.55),
-      mid: new THREE.Vector3(4.5, 2.65, 0.28),
-      tail: new THREE.Vector3(2.85, 0.92, 0.08),
-      spike: new THREE.Vector3(3.9, 2.55, 0.62),
-      wing: new THREE.Vector3(3.8, 2.05, 0.26),
-      spark: new THREE.Color().setRGB(2.2, 1.55, 0.45),
-      goldShift: 1.0,
+      core: new THREE.Vector3(2.4, 2.25, 2.55),
+      mid: new THREE.Vector3(1.95, 1.05, 2.25),
+      tail: new THREE.Vector3(1.15, 0.25, 1.65),
+      accent: new THREE.Vector3(1.75, 0.62, 2.35),
+      spark: new THREE.Color().setRGB(1.8, 1.35, 2.1),
     };
   }
-  if (tier === 1) {
-    // 4★ Genshin Violet-Starlight Meteor (inspired by Scene4 & Scene11 violet-white beams)
+  if (kind === "scene7-cyan") {
+    // Scene7 Starlight Cyan-Lavender Companion
     return {
-      core: new THREE.Vector3(4.3, 4.2, 4.9),
-      mid: new THREE.Vector3(1.55, 0.82, 3.4),
-      tail: new THREE.Vector3(0.62, 0.18, 2.2),
-      spike: new THREE.Vector3(1.85, 1.15, 3.5),
-      wing: new THREE.Vector3(1.35, 0.58, 3.0),
-      spark: new THREE.Color().setRGB(1.65, 1.2, 2.7),
-      goldShift: 0.0,
+      core: new THREE.Vector3(2.3, 2.4, 2.65),
+      mid: new THREE.Vector3(1.05, 1.35, 2.55),
+      tail: new THREE.Vector3(0.42, 0.35, 1.95),
+      accent: new THREE.Vector3(0.95, 1.05, 2.55),
+      spark: new THREE.Color().setRGB(1.35, 1.7, 2.2),
     };
   }
-  // 3★ Celestial Sapphire / Diamond-White Sky Meteor
+  // Exact Scene7.tsx signature White-to-Electric-Violet palette!
   return {
-    core: new THREE.Vector3(4.1, 4.4, 4.9),
-    mid: new THREE.Vector3(0.92, 1.95, 3.8),
-    tail: new THREE.Vector3(0.28, 0.72, 2.2),
-    spike: new THREE.Vector3(1.25, 2.15, 3.7),
-    wing: new THREE.Vector3(0.75, 1.55, 3.2),
-    spark: new THREE.Color().setRGB(1.35, 2.05, 2.8),
-    goldShift: 0.0,
+    core: new THREE.Vector3(2.45, 2.4, 2.7),
+    mid: new THREE.Vector3(1.55, 0.88, 2.6),
+    tail: new THREE.Vector3(0.68, 0.16, 1.85),
+    accent: new THREE.Vector3(1.25, 0.48, 2.6),
+    spark: new THREE.Color().setRGB(1.65, 1.3, 2.35),
   };
 }
 
@@ -346,7 +354,7 @@ export function createShootingStars(options: {
     ribbonGeo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     ribbonGeo.setIndex(indices);
 
-    const pal = paletteForTier(2);
+    const pal = paletteForKind("scene7-violet");
     const ribbonMat = new THREE.ShaderMaterial({
       vertexShader: RIBBON_VERT,
       fragmentShader: RIBBON_FRAG,
@@ -354,11 +362,9 @@ export function createShootingStars(options: {
         uTime: { value: 0 },
         uAlpha: { value: 0 },
         uNight: { value: options.night ? 1 : 0 },
-        uProgress: { value: 0 },
         uCoreColor: { value: pal.core.clone() },
         uMidColor: { value: pal.mid.clone() },
         uTailColor: { value: pal.tail.clone() },
-        uGoldShift: { value: pal.goldShift },
       },
       transparent: true,
       depthWrite: false,
@@ -382,11 +388,9 @@ export function createShootingStars(options: {
         uTime: { value: 0 },
         uAlpha: { value: 0 },
         uNight: { value: options.night ? 1 : 0 },
-        uFlash: { value: 0 },
-        uTilt: { value: 0 },
+        uPulse: { value: 0 },
         uCoreColor: { value: pal.core.clone() },
-        uSpikeColor: { value: pal.spike.clone() },
-        uWingColor: { value: pal.wing.clone() },
+        uAccentColor: { value: pal.accent.clone() },
       },
       transparent: true,
       depthWrite: false,
@@ -406,15 +410,17 @@ export function createShootingStars(options: {
     slots.push({
       active: false,
       hero: false,
-      tier: 2,
+      formationIndex: -1,
       startTime: -99,
-      duration: 2.35,
+      duration: 3.4,
       p0: new THREE.Vector3(),
       p1: new THREE.Vector3(),
       p2: new THREE.Vector3(),
-      tailSpan: 0.44,
-      width: 0.42,
-      flareSize: 2.8,
+      tailSpan: 0.72,
+      widthHead: 0.14,
+      widthTail: 1.05,
+      flareSize: 6.2,
+      wavePhase: 0,
       ribbonGeo,
       ribbonMat,
       ribbonMesh,
@@ -425,16 +431,16 @@ export function createShootingStars(options: {
     });
   }
 
-  // Twinkling stardust sparks shed smoothly along the meteor's curved sky wake
+  // Scattered twinkling Scene7 mini cross-stars trailing gently behind the trio
   const sparks: SparkParticle[] = Array.from({ length: TOTAL_SPARKS }, () => ({
     alive: false,
     born: -99,
     life: 1.1,
     pos: new THREE.Vector3(),
     vel: new THREE.Vector3(),
-    size: 0.45,
+    size: 0.35,
     phase: rng() * Math.PI * 2,
-    color: new THREE.Color(1, 0.92, 0.7),
+    color: new THREE.Color(1.6, 1.35, 2.2),
   }));
   let nextSparkIdx = 0;
   const sparkPos = new Float32Array(TOTAL_SPARKS * 3);
@@ -466,7 +472,6 @@ export function createShootingStars(options: {
   sparkPoints.userData.noInk = true;
   group.add(sparkPoints);
 
-  // Scratch vectors (zero per-frame heap allocations!)
   const tmpPos = new THREE.Vector3();
   const tmpNext = new THREE.Vector3();
   const tmpTan = new THREE.Vector3();
@@ -478,76 +483,132 @@ export function createShootingStars(options: {
   const tmpInvGroupQuat = new THREE.Quaternion();
   const activeHeroTarget = new THREE.Vector3();
 
-  /** Computes the live visible sky-frustum coordinates deep in the sky dome (z = -30..-40) in group-local space! */
+  /** Computes the visible sky frustum in group-local space at a given sky depth plane zPlane. */
   const computeSkyCanvas = (zPlane: number) => {
     const cam = options.camera;
     if (cam) {
       cam.updateMatrixWorld();
       const camPos = cam.position;
       cam.getWorldDirection(tmpFwd);
-      const dist = Math.max(16, camPos.z - zPlane);
+      const dist = Math.max(14, camPos.z - zPlane);
       const halfFov = THREE.MathUtils.degToRad(cam.fov * 0.5);
       const halfH = dist * Math.tan(halfFov);
       const aspect = Math.max(0.55, Math.min(2.2, cam.aspect || 1.6));
       const halfW = halfH * aspect;
-      // Vertical sky center along camera's true view ray at zPlane
       const slopeY = tmpFwd.y / Math.max(0.25, -tmpFwd.z);
       const centerSkyY = camPos.y + dist * slopeY;
       return { centerSkyY, halfH, halfW, dist };
     }
-    const dist = Math.max(24, Math.abs(zPlane) + 7);
+    const dist = Math.max(22, Math.abs(zPlane) + 7);
     const halfH = dist * Math.tan(THREE.MathUtils.degToRad(14));
     const centerSkyY = (options.skyTopY ?? (options.centerY + 4.2)) - halfH * 0.35;
     return { centerSkyY, halfH, halfW: halfH * 1.6, dist };
   };
 
-  let heroSideToggle = 1;
+  let sweepDir = 1; // Starts sweeping from open upper-right sky -> deep upper-left sky above the treeline!
 
-  const spawnStar = (now: number, hero: boolean, forcedTier?: StarTier) => {
-    const slot = slots.find(s => !s.active) ?? slots[0];
-    const tier: StarTier = forcedTier ?? (hero ? 2 : (rng() < 0.48 ? 1 : 0));
-    const pal = paletteForTier(tier);
+  /** Spawns the iconic Scene7 3-Beam Triangle Formation soaring in 3D perspective across the starry sky behind Jirachi! */
+  const spawnScene7Trio = (now: number) => {
+    sweepDir = -sweepDir;
+    const dir = sweepDir;
+    // Near entry plane (closer -> trails fan out boldly in 3D perspective!) to deep cosmic sky plane behind Jirachi
+    const zNear = -17.5;
+    const zMid = -26.5;
+    const zFar = -36.5;
+    const skyNear = computeSkyCanvas(zNear);
+    const skyMid = computeSkyCanvas(zMid);
+    const skyFar = computeSkyCanvas(zFar);
 
-    // Deep in the starry sky dome (well behind Jirachi, flowers & trees, well inside the 60m sky sphere!)
-    const zPlane = hero ? -(30 + rng() * 4.5) : -(33 + rng() * 8.5);
+    const kinds: StarPaletteKind[] = ["scene7-violet", "scene7-rose", "scene7-cyan"];
+    const baseDuration = 3.5;
+
+    for (let idx = 0; idx < 3; idx++) {
+      const slot = slots[idx];
+      const [ox, oy, delay] = TRIANGLE_FORMATION[idx];
+      const pal = paletteForKind(kinds[idx]);
+
+      // Dramatic 3D perspective fanning: tight triangle formation at the heads, sweeping widely back across the open sky!
+      const formScaleNear = skyNear.halfH * 0.22;
+      const formScaleMid = skyMid.halfH * 0.17;
+      const formScaleFar = skyFar.halfH * 0.13;
+
+      // Keep the entire 3-beam trajectory cleanly HIGH in the open starry sky above treetops & behind Jirachi!
+      const startX = -dir * skyNear.halfW * 1.12 + ox * formScaleNear * 1.1;
+      const startY = skyNear.centerSkyY + skyNear.halfH * 0.34 + oy * formScaleNear * 0.72;
+
+      const midX = dir * skyMid.halfW * 0.04 + ox * formScaleMid;
+      const midY = skyMid.centerSkyY + skyMid.halfH * 0.56 + oy * formScaleMid * 0.85;
+
+      const endX = dir * skyFar.halfW * 1.08 + ox * formScaleFar;
+      const endY = skyFar.centerSkyY + skyFar.halfH * 0.82 + oy * formScaleFar * 0.85;
+
+      slot.p0.set(startX, startY, zNear);
+      slot.p1.set(midX, midY, zMid);
+      slot.p2.set(endX, endY, zFar);
+
+      slot.active = true;
+      slot.hero = idx === 0;
+      slot.formationIndex = idx;
+      slot.startTime = now + delay;
+      slot.duration = baseDuration;
+      // Long sweeping dramatic 3D perspective beam trails just like Scene7!
+      slot.tailSpan = 0.76;
+      const distScale = skyMid.dist / 32;
+      // Razor-narrow right at the star head, fanning cleanly wider with taut parallel prism stripes down the tail!
+      slot.widthHead = (idx === 0 ? 0.13 : 0.11) * distScale;
+      slot.widthTail = (idx === 0 ? 0.68 : 0.56) * distScale;
+      // Tall dramatic Scene7 chromatic cross-hair star flare!
+      slot.flareSize = (idx === 0 ? 6.2 : 5.0) * distScale;
+      slot.wavePhase = idx * 2.1 + rng() * 2.0;
+      slot.sparkEmitClock = now + delay;
+
+      slot.ribbonMat.uniforms.uCoreColor.value.copy(pal.core);
+      slot.ribbonMat.uniforms.uMidColor.value.copy(pal.mid);
+      slot.ribbonMat.uniforms.uTailColor.value.copy(pal.tail);
+      slot.headMat.uniforms.uCoreColor.value.copy(pal.core);
+      slot.headMat.uniforms.uAccentColor.value.copy(pal.accent);
+
+      slot.ribbonMesh.visible = true;
+      slot.headMesh.visible = true;
+    }
+  };
+
+  /** Spawns a sleek solo distant ambient Scene7 shooting star during the quiet breath between hero trio sweeps. */
+  const spawnAmbientStar = (now: number) => {
+    const slot = slots.slice(3).find(s => !s.active) ?? slots[3];
+    const kind: StarPaletteKind = rng() < 0.5 ? "scene7-cyan" : "scene7-violet";
+    const pal = paletteForKind(kind);
+    const zPlane = -(31 + rng() * 7);
     const sky = computeSkyCanvas(zPlane);
-    const dir = hero ? (heroSideToggle = -heroSideToggle) : (rng() > 0.5 ? 1 : -1);
+    const dir = rng() > 0.5 ? 1 : -1;
 
-    // Sweep high across the starry sky dome in a graceful diagonal descending arc (Genshin Wish Star silhouette!)
-    const startX = -dir * sky.halfW * (hero ? 0.94 + rng() * 0.12 : 0.74 + rng() * 0.36);
-    const endX = dir * sky.halfW * (hero ? 0.82 + rng() * 0.14 : 0.42 + rng() * 0.48);
-    const midX = (startX + endX) * 0.5 + dir * sky.halfW * (hero ? 0.06 : (rng() - 0.5) * 0.16);
+    const startX = -dir * sky.halfW * (0.85 + rng() * 0.25);
+    const endX = dir * sky.halfW * (0.7 + rng() * 0.35);
+    const startY = sky.centerSkyY + sky.halfH * (0.62 + rng() * 0.30);
+    const endY = sky.centerSkyY + sky.halfH * (0.24 + rng() * 0.28);
 
-    const startY = sky.centerSkyY + sky.halfH * (hero ? 0.86 + rng() * 0.10 : 0.62 + rng() * 0.32);
-    const endY = sky.centerSkyY + sky.halfH * (hero ? 0.16 + rng() * 0.10 : 0.12 + rng() * 0.28);
-    // Gentle celestial dome arch upward at the midpoint
-    const midY = (startY + endY) * 0.5 + sky.halfH * (hero ? 0.16 : 0.10 + rng() * 0.08);
-
-    slot.p0.set(startX, startY, zPlane - 2.6);
-    slot.p1.set(midX, midY, zPlane);
-    slot.p2.set(endX, endY, zPlane + 2.2);
+    slot.p0.set(startX, startY, zPlane + 2.5);
+    slot.p1.set((startX + endX) * 0.5, (startY + endY) * 0.5 + sky.halfH * 0.14, zPlane);
+    slot.p2.set(endX, endY, zPlane - 3.0);
 
     slot.active = true;
-    slot.hero = hero;
-    slot.tier = tier;
+    slot.hero = false;
+    slot.formationIndex = -1;
     slot.startTime = now;
-    // Majestic Genshin-style sweep pace (~2.35s for hero 5★ wish star, ~1.55-2.05s for ambient sky meteors)
-    slot.duration = hero ? 2.35 : 1.55 + rng() * 0.55;
-    slot.tailSpan = hero ? 0.54 : 0.36 + rng() * 0.10;
-    // Sleek luminous golden comet ribbon + tight crisp optical diffraction star head!
-    const distScale = sky.dist / 36;
-    slot.width = (hero ? 0.64 : 0.32 + rng() * 0.10) * distScale;
-    slot.flareSize = (hero ? 2.45 : 1.35 + rng() * 0.42) * distScale;
+    slot.duration = 1.9 + rng() * 0.6;
+    slot.tailSpan = 0.56;
+    const distScale = sky.dist / 34;
+    slot.widthHead = 0.09 * distScale;
+    slot.widthTail = 0.44 * distScale;
+    slot.flareSize = 3.2 * distScale;
+    slot.wavePhase = rng() * 6.28;
     slot.sparkEmitClock = now;
 
     slot.ribbonMat.uniforms.uCoreColor.value.copy(pal.core);
     slot.ribbonMat.uniforms.uMidColor.value.copy(pal.mid);
     slot.ribbonMat.uniforms.uTailColor.value.copy(pal.tail);
-    slot.ribbonMat.uniforms.uGoldShift.value = pal.goldShift;
-
     slot.headMat.uniforms.uCoreColor.value.copy(pal.core);
-    slot.headMat.uniforms.uSpikeColor.value.copy(pal.spike);
-    slot.headMat.uniforms.uWingColor.value.copy(pal.wing);
+    slot.headMat.uniforms.uAccentColor.value.copy(pal.accent);
 
     slot.ribbonMesh.visible = true;
     slot.headMesh.visible = true;
@@ -563,27 +624,24 @@ export function createShootingStars(options: {
     latestTime = t;
     if (born < 0) {
       born = t;
-      nextHeroAt = t + (options.jirachiMode ? 0.85 : 0.55);
-      nextAmbientAt = t + (options.jirachiMode ? 4.4 : 3.2);
+      nextHeroAt = t + (options.jirachiMode ? 0.55 : 0.40);
+      nextAmbientAt = t + (options.jirachiMode ? 5.2 : 4.2);
     }
     const safeDt = Math.min(0.08, Math.max(0, dt));
 
-    // Scheduled hero 5★ Genshin wish star — clean solo celestial sweep so it never crowds or collides with ambient meteors!
     if (t >= nextHeroAt) {
-      spawnStar(t, true, 2);
+      spawnScene7Trio(t);
       lastWishTrigger = t;
-      nextHeroAt = t + (options.jirachiMode ? 6.8 + rng() * 2.2 : 5.0 + rng() * 2.2);
-      // Keep ambient meteors cleanly spaced after the hero 5★ sweep
-      nextAmbientAt = Math.max(nextAmbientAt, t + 2.6 + rng() * 1.4);
+      nextHeroAt = t + (options.jirachiMode ? 7.6 + rng() * 1.8 : 6.2 + rng() * 1.8);
+      nextAmbientAt = Math.max(nextAmbientAt, t + 4.0);
     }
 
-    // Secondary distant 3★/4★ shooting star streaking across a quiet interval in the deep starry sky
     if (t >= nextAmbientAt) {
-      spawnStar(t, false);
-      nextAmbientAt = t + (options.jirachiMode ? 5.6 + rng() * 3.4 : 3.8 + rng() * 2.6);
+      spawnAmbientStar(t);
+      nextAmbientAt = t + (options.jirachiMode ? 6.0 + rng() * 2.5 : 4.6 + rng() * 2.2);
     }
 
-    // Compute camera position & orientation in `group` local space (handles orbit / weatherGroup rotation cleanly!)
+    // Live camera position & quaternion in group-local space (tracks orbit & tilt seamlessly!)
     group.updateWorldMatrix(true, false);
     const cam = options.camera;
     if (cam) {
@@ -604,7 +662,7 @@ export function createShootingStars(options: {
         s.headMesh.visible = false;
         continue;
       }
-      if (u >= 1 + s.tailSpan * 0.7) {
+      if (u >= 1 + s.tailSpan * 0.55) {
         s.active = false;
         s.ribbonMesh.visible = false;
         s.headMesh.visible = false;
@@ -613,29 +671,34 @@ export function createShootingStars(options: {
       s.ribbonMesh.visible = true;
       s.headMesh.visible = u <= 1.02;
 
-      // Gentle Genshin-like acceleration easing along the sky arc (sleek glide across the stars)
+      // Smooth cinematic Scene7 cruise easing across the starry sky
       const easeU = (raw: number) => {
         const c = THREE.MathUtils.clamp(raw, 0, 1);
-        return c * c * (1.28 - 0.28 * c);
+        return c * (0.72 + 0.28 * c);
       };
       const headU = easeU(Math.min(1, u));
       const tailU = easeU(Math.max(0, u - s.tailSpan));
 
       const env =
-        THREE.MathUtils.smoothstep(u, 0.0, 0.10) *
-        (1 - THREE.MathUtils.smoothstep(u, 0.86, 1.0 + s.tailSpan * 0.65));
+        THREE.MathUtils.smoothstep(u, 0.0, 0.09) *
+        (1 - THREE.MathUtils.smoothstep(u, 0.85, 1.0 + s.tailSpan * 0.5));
 
       evalQuadBezier(s.p0, s.p1, s.p2, headU, s.curPos);
 
-      // Update curved 3D ribbon geometry billboarded strictly toward the live camera (Scene11 math!)
+      // Build camera-billboarded 3D ribbon widening smoothly from razor-tight head to dramatic fanned striated tail!
       const posAttr = s.ribbonGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i <= TRAIL_SEGMENTS; i++) {
-        const frac = i / TRAIL_SEGMENTS;
+        const frac = i / TRAIL_SEGMENTS; // 0 = far tail -> 1 = star head
         const sampleU = THREE.MathUtils.lerp(tailU, headU, frac);
         evalQuadBezier(s.p0, s.p1, s.p2, sampleU, tmpPos);
-        evalQuadBezier(s.p0, s.p1, s.p2, Math.min(1, sampleU + 0.012), tmpNext);
+        evalQuadBezier(s.p0, s.p1, s.p2, Math.min(1, sampleU + 0.01), tmpNext);
+
+        // Subtle taut Scene7 laser wave shimmer along the beam (keeps the perspective beam straight & dramatic!)
+        const waveEnv = frac * (1 - frac) * 4.0;
+        const wave = Math.sin(frac * 7.5 - t * 4.5 + s.wavePhase) * 0.055 * waveEnv;
+
         tmpTan.subVectors(tmpNext, tmpPos);
-        if (tmpTan.lengthSq() < 1e-8) tmpTan.set(1, -0.25, 0);
+        if (tmpTan.lengthSq() < 1e-8) tmpTan.set(-1, 0.25, -0.5);
         else tmpTan.normalize();
 
         tmpView.subVectors(tmpLocalCam, tmpPos).normalize();
@@ -643,7 +706,10 @@ export function createShootingStars(options: {
         if (tmpSide.lengthSq() < 1e-6) tmpSide.set(0, 1, 0);
         else tmpSide.normalize();
 
-        const halfW = s.width * (0.25 + 0.75 * Math.pow(frac, 0.55));
+        tmpPos.addScaledVector(tmpSide, wave);
+
+        // Exact Scene7 perspective fan: narrow razor laser at the head, fanning wider & striated back down the wake!
+        const halfW = THREE.MathUtils.lerp(s.widthTail, s.widthHead, Math.pow(frac, 0.78));
         posAttr.setXYZ(i * 2, tmpPos.x - tmpSide.x * halfW, tmpPos.y - tmpSide.y * halfW, tmpPos.z - tmpSide.z * halfW);
         posAttr.setXYZ(i * 2 + 1, tmpPos.x + tmpSide.x * halfW, tmpPos.y + tmpSide.y * halfW, tmpPos.z + tmpSide.z * halfW);
       }
@@ -651,59 +717,38 @@ export function createShootingStars(options: {
 
       s.ribbonMat.uniforms.uTime.value = t;
       s.ribbonMat.uniforms.uAlpha.value = env;
-      s.ribbonMat.uniforms.uProgress.value = Math.min(1, u);
 
-      // Genshin 5★ gold ignition flash pulse around u = 0.14..0.38
-      const goldFlash = s.tier === 2
-        ? Math.sin(THREE.MathUtils.clamp((u - 0.10) / 0.30, 0, 1) * Math.PI)
-        : 0;
       const headAlpha = u <= 1.0
         ? THREE.MathUtils.smoothstep(u, 0.0, 0.08) * (1 - THREE.MathUtils.smoothstep(u, 0.86, 1.0))
         : 0;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 7.5 + s.wavePhase);
 
-      // Update analytical optical diffraction star-beam flare quad facing camera cleanly
-      const flareScale = s.flareSize * (0.88 + goldFlash * 0.38);
+      // Update towering Scene7 cross-hair star flare billboarded strictly to the camera!
       s.headMesh.position.copy(s.curPos);
       s.headMesh.quaternion.copy(tmpWorldQuat);
-      // 2.2:1 aspect ratio for crisp sweeping horizontal anamorphic lens-flare wings!
-      s.headMesh.scale.set(flareScale * 2.2, flareScale, 1);
+      // Tall 1.15 : 1.0 cross-hair silhouette so BOTH the towering vertical spire and wide horizontal streak shine!
+      s.headMesh.scale.set(s.flareSize * 1.15, s.flareSize, 1);
       s.headMat.uniforms.uTime.value = t;
       s.headMat.uniforms.uAlpha.value = headAlpha;
-      s.headMat.uniforms.uFlash.value = goldFlash;
-      s.headMat.uniforms.uTilt.value = Math.sin(t * 1.4 + s.startTime) * 0.12;
+      s.headMat.uniforms.uPulse.value = pulse;
 
-      // Shift 5★ head flare smoothly from celestial diamond-blue to blazing Genshin gold on ignition!
-      if (s.tier === 2) {
-        const gMix = THREE.MathUtils.smoothstep(u, 0.05, 0.22);
-        s.headMat.uniforms.uSpikeColor.value.set(
-          THREE.MathUtils.lerp(1.4, 3.9, gMix),
-          THREE.MathUtils.lerp(2.2, 2.55, gMix),
-          THREE.MathUtils.lerp(4.0, 0.62, gMix),
-        );
-        s.headMat.uniforms.uWingColor.value.set(
-          THREE.MathUtils.lerp(0.85, 3.8, gMix),
-          THREE.MathUtils.lerp(1.75, 2.05, gMix),
-          THREE.MathUtils.lerp(3.6, 0.26, gMix),
-        );
-      }
-
-      // Shed fine organic glittering stardust motes scattered around the deep sky wake
-      if (u > 0.06 && u < 0.94 && t - s.sparkEmitClock >= (s.hero ? 0.065 : 0.095)) {
-        s.sparkEmitClock = t + rng() * 0.04;
+      // Shed delicate twinkling Scene7 mini cross-stars around the wake
+      if (u > 0.06 && u < 0.92 && t - s.sparkEmitClock >= (s.formationIndex >= 0 ? 0.095 : 0.14)) {
+        s.sparkEmitClock = t + rng() * 0.05;
         const p = sparks[nextSparkIdx];
         nextSparkIdx = (nextSparkIdx + 1) % TOTAL_SPARKS;
-        const pal = paletteForTier(s.tier);
+        const pal = paletteForKind(s.formationIndex === 1 ? "scene7-rose" : s.formationIndex === 2 ? "scene7-cyan" : "scene7-violet");
         p.alive = true;
         p.born = t;
-        p.life = 0.75 + rng() * 0.85;
-        p.pos.copy(s.curPos).add(new THREE.Vector3((rng() - 0.5) * 1.4, (rng() - 0.5) * 1.25, (rng() - 0.5) * 0.6));
-        p.vel.set((rng() - 0.5) * 0.65, -0.45 - rng() * 0.65, (rng() - 0.5) * 0.25);
-        p.size = (s.hero ? 0.36 : 0.24) * (0.6 + rng() * 0.75);
+        p.life = 0.85 + rng() * 0.85;
+        p.pos.copy(s.curPos).add(new THREE.Vector3((rng() - 0.5) * 2.2, (rng() - 0.5) * 1.8, (rng() - 0.5) * 1.2));
+        p.vel.set((rng() - 0.5) * 0.55, -0.35 - rng() * 0.5, (rng() - 0.5) * 0.25);
+        p.size = (s.formationIndex >= 0 ? 0.42 : 0.28) * (0.6 + rng() * 0.7);
         p.color.copy(pal.spark);
       }
     }
 
-    // Update detached twinkling sky stardust motes
+    // Update detached twinkling mini cross-stars
     const spAttr = sparkGeo.attributes.position as THREE.BufferAttribute;
     const saAttr = sparkGeo.attributes.aAlpha as THREE.BufferAttribute;
     const ssAttr = sparkGeo.attributes.aSize as THREE.BufferAttribute;
@@ -721,11 +766,11 @@ export function createShootingStars(options: {
         continue;
       }
       p.pos.addScaledVector(p.vel, safeDt);
-      const twinkle = 0.52 + 0.48 * Math.sin(t * 15.0 + p.phase);
-      const fade = THREE.MathUtils.smoothstep(age, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(age, 0.38, 1.0));
+      const twinkle = 0.48 + 0.52 * Math.sin(t * 16.0 + p.phase);
+      const fade = THREE.MathUtils.smoothstep(age, 0, 0.14) * (1 - THREE.MathUtils.smoothstep(age, 0.42, 1.0));
       spAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
       saAttr.setX(i, fade * twinkle);
-      ssAttr.setX(i, p.size * (1 - age * 0.32));
+      ssAttr.setX(i, p.size * (1 - age * 0.3));
       scAttr.setXYZ(i, p.color.r, p.color.g, p.color.b);
     }
     spAttr.needsUpdate = true;
@@ -739,23 +784,23 @@ export function createShootingStars(options: {
     update,
     triggerWishStar(time: number) {
       const now = time > 0 ? time : latestTime;
-      spawnStar(now, true, 2);
+      spawnScene7Trio(now);
       lastWishTrigger = now;
-      nextHeroAt = Math.max(nextHeroAt, now + 6.5);
-      nextAmbientAt = Math.max(nextAmbientAt, now + 2.8);
+      nextHeroAt = Math.max(nextHeroAt, now + 7.2);
+      nextAmbientAt = Math.max(nextAmbientAt, now + 4.2);
     },
     wishPulse(time: number) {
       const elapsed = time - lastWishTrigger;
-      // 3.5-second synchronized anime wish glow envelope matching the 2.35s sky sweep!
-      if (elapsed < 0 || elapsed > 3.5) {
+      // 4.1-second synchronized anime wish glow matching the grand 3.6s Scene7 trio sweep!
+      if (elapsed < 0 || elapsed > 4.1) {
         return { active: 0, progress: 0, skyTarget: null };
       }
-      const progress = elapsed / 3.5;
+      const progress = elapsed / 4.1;
       const up = THREE.MathUtils.smoothstep(elapsed, 0.0, 0.45);
-      const down = 1 - THREE.MathUtils.smoothstep(elapsed, 2.35, 3.5);
-      const heroSlot = slots.find(s => s.active && s.hero);
-      if (heroSlot) activeHeroTarget.copy(heroSlot.curPos);
-      return { active: up * down, progress, skyTarget: heroSlot ? activeHeroTarget : null };
+      const down = 1 - THREE.MathUtils.smoothstep(elapsed, 2.95, 4.1);
+      const leadSlot = slots[0].active ? slots[0] : slots.find(s => s.active);
+      if (leadSlot) activeHeroTarget.copy(leadSlot.curPos);
+      return { active: up * down, progress, skyTarget: leadSlot ? activeHeroTarget : null };
     },
     dispose() {
       for (const s of slots) {
