@@ -2048,12 +2048,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     const meadowPathFn = meadowHasPath ? createFieldPath(look, spec.seed, meadowPathClear, 1.5, false) : undefined;
     const avoidPath = meadowPathFn ? (x: number, z: number) => meadowPathFn(x, z, 0.55) > 0.02 : undefined;
     current = gift === "roses" ? buildArrangement(spec, kit, (hero || reveal) && !coarse, avoidPath) : keepsake(gift);
-    // Approach A: True 3D Impressionism Strokes (`InstancedMesh` + `MeshSurfaceSampler` + alpha-masked oil dabs)!
+    // Approach A: True 3D Impressionism Strokes (`InstancedMesh` + `MeshSurfaceSampler` + alpha-masked oil dabs)
+    // layered directly over the sculpted 6-variation impasto blooms & solid two-tone ceramic / woven cotton vase!
     if (spec.style === "vangogh" && gift === "roses") {
       impressionismStrokes = buildImpressionismStrokes(current.group, {
         seed: spec.seed,
         lite: coarse,
-        hideOriginal: true,
+        maxStrokes: coarse ? 3400 : 6800,
+        hideOriginal: false,
         vaseTopY: spec.setting === "vase" ? 1.28 : 0.25,
       });
     }
@@ -3319,8 +3321,12 @@ export function createGiftWorld(host: HTMLElement, options: {
   const growIn = (fresh: boolean) => {
     if (!current) return;
     const isPapercraft = latest.setting === "diorama" && !!latest.diorama?.startsWith("papercraft");
+    const lockedStrokes = latest.style === "vangogh";
     holder.scale.setScalar(isPapercraft ? 1 : 0.001);
-    current.blooms.forEach(b => { if (fresh || b.userData.scale === undefined) b.userData.scale = b.scale.x; b.scale.setScalar(0.001); });
+    current.blooms.forEach(b => {
+      if (fresh || b.userData.scale === undefined) b.userData.scale = b.scale.x;
+      b.scale.setScalar(lockedStrokes ? (b.userData.scale as number) : 0.001);
+    });
     standing = [...floorGroup.children];
     standing.forEach(o => { if (fresh) delete o.userData.restScale; sizeTo(o, "restScale", 0); });
     phase = "in"; phaseStart = boxNow();
@@ -4057,14 +4063,17 @@ export function createGiftWorld(host: HTMLElement, options: {
       }
     } else if (phase === "in" && current) {
       const isPapercraft = latest.setting === "diorama" && !!latest.diorama?.startsWith("papercraft");
+      const lockedStrokes = latest.style === "vangogh";
       const p = (boxNow() - phaseStart) / GROW;
       holder.scale.setScalar(isPapercraft ? 1 : Math.max(0.001, easeOutCubic(p)));
       let done = p >= 1;
-      current.blooms.forEach((b, i) => {
-        const q = (boxNow() - phaseStart - 0.12 - i * 0.05) / 0.8;
-        b.scale.setScalar(Math.max(0.001, (b.userData.scale as number) * easeOutCubic(q)));
-        if (q < 1) done = false;
-      });
+      if (!lockedStrokes) {
+        current.blooms.forEach((b, i) => {
+          const q = (boxNow() - phaseStart - 0.12 - i * 0.05) / 0.8;
+          b.scale.setScalar(Math.max(0.001, (b.userData.scale as number) * easeOutCubic(q)));
+          if (q < 1) done = false;
+        });
+      }
       standing.forEach((o, i) => {
         const q = (boxNow() - phaseStart - 0.25 - i * 0.1) / 0.7;
         sizeTo(o, "restScale", easeOutCubic(q));

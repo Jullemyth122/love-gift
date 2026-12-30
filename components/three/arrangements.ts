@@ -2398,6 +2398,7 @@ function vase(spec: FlowerSpec, kit: Kit): Arrangement {
     // Re-invented Van Gogh 1888 multi-variation impasto bouquet: 5 distinct 3D botanical variations of the requested flower
     // (shaggy double pompon, wild sweeping radiant bloom, drooping calyx-top waterfall bloom, luminous pale-hearted bloom,
     //  and deep viridian spiky calyx seed-bud) choreographed in dense overlapping 3D museum proportions!
+    // Bold, visibly distinct Van Gogh stems plunging cleanly into the vase mouth (especially the iconic diagonal stem up-right!)
     const mouthY = 1.04 * vScale;
     const totalSlots = Math.min(Math.max(n, 13), VAN_GOGH_1888_SLOTS.length);
     for (let i = 0; i < totalSlots; i++) {
@@ -2408,54 +2409,49 @@ function vase(spec: FlowerSpec, kit: Kit): Arrangement {
       if (kind === "rose" || kind === "peony" || kind === "tulip" || kind === "lotus") {
         head.userData.cuppedBloom = true;
       }
-      const jx = (rnd() - 0.5) * 0.06, jy = (rnd() - 0.5) * 0.06, jz = (rnd() - 0.5) * 0.05;
+      const jx = (rnd() - 0.5) * 0.05, jy = (rnd() - 0.5) * 0.05, jz = (rnd() - 0.5) * 0.04;
       const hx = slot.x + jx, hy = slot.y + jy, hz = slot.z + jz;
       head.position.set(hx, hy, hz);
       const faceDir = new THREE.Vector3(...slot.dir).normalize();
       head.quaternion.setFromUnitVectors(UP, faceDir);
-      head.rotateY((rnd() - 0.5) * 0.6);
-      head.scale.setScalar(slot.scale * (0.94 + rnd() * 0.12));
+      head.rotateY((rnd() - 0.5) * 0.45);
+      head.scale.setScalar(slot.scale * (0.95 + rnd() * 0.10));
       group.add(head);
       blooms.push(head);
-      // Expressive organic painterly stem plunging cleanly into the vase mouth
-      const neckPt = new THREE.Vector3(hx * 0.24, mouthY, hz * 0.24);
-      const midPt = new THREE.Vector3(hx * 0.62, (hy + mouthY) * 0.5, hz * 0.58);
-      const basePt = new THREE.Vector3(hx * 0.15, mouthY * 0.68, hz * 0.15);
-      group.add(stem(kit, [new THREE.Vector3(hx, hy, hz), midPt, neckPt, basePt], 0.022, 0.028));
+      const neckPt = new THREE.Vector3(hx * 0.20, mouthY, hz * 0.20);
+      const midPt = new THREE.Vector3(hx * 0.64, (hy + mouthY) * 0.52, hz * 0.56);
+      const basePt = new THREE.Vector3(hx * 0.12, mouthY * 0.65, hz * 0.12);
+      group.add(stem(kit, [new THREE.Vector3(hx, hy, hz), midPt, neckPt, basePt], 0.028, 0.036));
     }
-    // 16 sweeping impasto viridian & olive leaves bursting diagonally through the bouquet and framing the vase rim!
+    // 14 sweeping broad impasto viridian & olive leaves framing the lower-right, lower-left & vase collar!
     const leafSpots: [number, number, number, number, number, number][] = [
-      // [x, y, z, tiltX, yawY, length]
-      [0.44, 1.44, 0.26, -1.04, 0.95, 0.84],
-      [-0.44, 1.50, 0.24, -0.98, -0.92, 0.80],
-      [0.54, 1.76, 0.16, -0.84, 1.18, 0.78],
-      [-0.52, 1.84, 0.14, -0.88, -1.14, 0.76],
-      [0.32, 1.92, 0.24, -0.74, 0.62, 0.72],
-      [-0.36, 1.66, 0.26, -0.92, -0.58, 0.74],
-      [0.62, 1.32, 0.14, -1.20, 1.42, 0.82],
-      [-0.56, 1.34, 0.16, -1.18, -1.35, 0.78],
-      [0.18, 2.32, 0.10, -0.66, 0.45, 0.68],
-      [-0.22, 2.24, 0.12, -0.70, -0.52, 0.66],
-      [0.72, 2.08, 0.06, -0.80, 1.32, 0.72],
-      [-0.66, 2.04, 0.08, -0.84, -1.28, 0.70],
-      // Back leaves for 360° 3D orbit fullness
+      [0.54, 1.38, 0.26, -1.04, 1.02, 0.92],
+      [-0.56, 1.44, 0.24, -1.00, -0.96, 0.86],
+      [0.68, 1.72, 0.14, -0.84, 1.24, 0.82],
+      [-0.64, 1.80, 0.14, -0.88, -1.18, 0.80],
+      [0.42, 1.90, 0.20, -0.74, 0.68, 0.72],
+      [-0.44, 1.62, 0.22, -0.92, -0.62, 0.74],
+      [0.74, 1.22, 0.16, -1.24, 1.46, 0.86],
+      [-0.68, 1.26, 0.18, -1.20, -1.38, 0.82],
+      [1.06, 2.08, 0.04, -0.76, 1.36, 0.72],
+      [-0.78, 2.04, 0.06, -0.84, -1.30, 0.70],
       [0.26, 1.56, -0.26, -1.02, 2.55, 0.74],
       [-0.30, 1.62, -0.24, -0.96, -2.52, 0.74],
       [0.08, 1.98, -0.28, -0.80, 3.05, 0.70],
-      [-0.12, 1.42, 0.30, -1.14, 0.12, 0.64],
+      [-0.14, 1.38, 0.26, -1.14, 0.16, 0.62],
     ];
     leafSpots.forEach(([lx, ly, lz, tiltX, yawY, len], i) => {
       const { kind, color } = vanGoghSlotFlower(spec, i);
       const leafMesh = buildVanGoghLeaf(color, kind, spec.seed + 700 + i * 29, len, len * 0.30);
       leafMesh.position.set(lx, ly, lz);
-      leafMesh.rotation.set(tiltX, yawY, (rnd() - 0.5) * 0.25, "YXZ");
+      leafMesh.rotation.set(tiltX, yawY, (rnd() - 0.5) * 0.22, "YXZ");
       group.add(leafMesh);
     });
     return {
       group, base: 0, floats: false, pedestal: false, ...(spec.surface ? { surface: spec.surface } : {}),
-      view: { above: 1.36, distance: 8.8, elevation: 0.48, radius: 1.56 },
+      view: { above: 1.48, distance: 9.8, elevation: 0.48, radius: 1.82 },
       blooms, accent: accent!,
-      spots: [new THREE.Vector3(0.75, 0, 0.45), new THREE.Vector3(-0.8, 0, 0.35)], top: new THREE.Vector3(0, 3.10, 0.05),
+      spots: [new THREE.Vector3(0.75, 0, 0.45), new THREE.Vector3(-0.8, 0, 0.35)], top: new THREE.Vector3(0, 3.32, 0.05),
     };
   }
 
@@ -2469,11 +2465,19 @@ function vase(spec: FlowerSpec, kit: Kit): Arrangement {
     const direction = onCap(polar, az);
     const { kind, tone, form } = pick(i);
     accent ??= tone;
-    const head = flower(kit, kind, tone, bud && kind === "rose" && !form ? HERO_ROSE : headVariants[kind] - (rnd() < 0.35 ? 2 : 1), form);
-    head.position.copy(center).addScaledVector(direction, 0.78);
+    const maxV = Math.max(1, headVariants[kind]);
+    // Natural botanical variation inside every vase: mix hero fully-open blooms, mid-open blooms, and young buds!
+    const stageIdx = bud && kind === "rose" && !form
+      ? HERO_ROSE
+      : maxV > 2
+        ? (i % 5 === 0 ? Math.max(0, maxV - 3) : i % 3 === 0 ? Math.max(0, maxV - 2) : maxV - 1)
+        : maxV - (rnd() < 0.35 ? 2 : 1);
+    const head = flower(kit, kind, tone, Math.max(0, stageIdx), form);
+    const stemReach = bud ? 0.78 : (0.72 + (i % 3) * 0.07 + rnd() * 0.05);
+    head.position.copy(center).addScaledVector(direction, stemReach);
     head.quaternion.setFromUnitVectors(UP, direction);
     head.rotateY(rnd() * Math.PI * 2);
-    head.scale.setScalar(size * headScale[kind] * (0.92 + rnd() * 0.12));
+    head.scale.setScalar(size * headScale[kind] * (0.86 + (i % 3 === 0 ? 0.0 : 0.08) + rnd() * 0.16));
     group.add(head); blooms.push(head);
     const girth = 0.018 * stemWeight(kind, form), spread = new THREE.Vector3(direction.x, 0, direction.z), joint = neckOf(kit, head, girth, 0.2);
     const [below, , inside] = joint.points;

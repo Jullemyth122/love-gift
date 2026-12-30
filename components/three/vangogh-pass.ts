@@ -189,45 +189,61 @@ void main() {
   vec3 outerCanvas = uCanvasColor * (0.935 + 0.12 * (weave - 0.5));
   outerCanvas *= 0.985 + 0.03 * vn(vUv * res * 0.014);
 
-  // Broad buttery horizontal oil-paint brushstrokes (smooth organic sweeps — ZERO checkered bricks!)
+  // Organic hand-painted horizontal oil-paint brushwork (wavy overlapping thick brush sweeps — ZERO brick grid!)
   vec2 pxPos = vUv * res / scale;
-  float strokeBand = floor(pxPos.y / 8.5);
-  float bandPhase = h21(vec2(strokeBand, 3.7)) * 11.3;
-  float strokeWave = vn(vec2(pxPos.x / 52.0 + bandPhase, pxPos.y / 9.5));
-  vec2 dabUV = vec2(pxPos.x / 190.0 + bandPhase * 0.17, pxPos.y / 92.0);
-  vec4 hStroke = texture(tAtlas, dabUV);
-  float hBristle = hStroke.g;
-  float hRidge = (hStroke.a - 0.5) * 2.0;
-  vec4 coarseStroke = texture(tAtlas, vec2(pxPos.x / 310.0 + 0.23, pxPos.y / 140.0));
-  float impastoMod = 0.89 + 0.14 * hBristle + 0.08 * coarseStroke.g + 0.06 * hRidge + (strokeWave - 0.5) * 0.09;
+  // Gentle organic brush-hand drift so strokes curve & overlap naturally rather than lining up on rigid rows
+  float handDriftA = (vn(pxPos * vec2(0.011, 0.042)) - 0.5) * 16.0;
+  float handDriftB = (vn(pxPos * vec2(0.017, 0.055) + 7.3) - 0.5) * 13.0;
+  // Layer A: broad thick flat-brush oil strokes (slightly tilted +2.5 deg)
+  vec2 pA = vec2(pxPos.x * 0.999 + pxPos.y * 0.042, pxPos.y + handDriftA);
+  float strokeA = vn(vec2(pA.x / 68.0, pA.y / 8.5));
+  float ridgeA = (vn(vec2(pA.x / 54.0, (pA.y + 3.0) / 7.5)) - vn(vec2(pA.x / 54.0, (pA.y - 3.0) / 7.5))) * 0.11;
+  // Layer B: counter-tilted secondary impasto strokes (-3.2 deg) layered across Layer A
+  vec2 pB = vec2(pxPos.x * 0.998 - pxPos.y * 0.056 + 19.0, pxPos.y + handDriftB);
+  float strokeB = vn(vec2(pB.x / 46.0 + 3.1, pB.y / 6.8 + 5.7));
+  float ridgeB = (vn(vec2(pB.x / 42.0, (pB.y + 2.5) / 6.2)) - vn(vec2(pB.x / 42.0, (pB.y - 2.5) / 6.2))) * 0.09;
+  // Fine hog-bristle filaments from our WebGPU-computed 512x512 impasto atlas
+  vec4 hStroke = texture(tAtlas, vec2(pA.x / 185.0 + strokeB * 0.12, pA.y / 78.0));
+  vec4 hStroke2 = texture(tAtlas, vec2(pB.x / 140.0 + 0.37, pB.y / 62.0 + 0.19));
+  float hBristle = mix(hStroke.g, hStroke2.g, 0.45);
+  float dabTone = mix(strokeA, strokeB, 0.48);
+  float impastoMod = 0.89 + 0.13 * hBristle + (dabTone - 0.5) * 0.15 + ridgeA + ridgeB;
 
   // Horizon dividing wall & tabletop sits cleanly behind the lower vase belly
-  float horizonY = 0.372 + (vn(vec2(vUv.x * 16.0, 2.3)) - 0.5) * 0.005;
+  float horizonY = 0.372 + (vn(vec2(vUv.x * 16.0, 2.3)) - 0.5) * 0.006;
   float aboveHorizon = smoothstep(horizonY - 0.004, horizonY + 0.006, vUv.y);
 
   // Real 3D cast shadow darkened onto the transparent backdrop floor plane (depthWrite=false)
   float bgRefLuma = luma(uCanvasColor);
   float sceneLuma = luma(rawCenter);
   float castShadow = clamp((bgRefLuma - sceneLuma) * 3.1, 0.0, 0.72);
-  // Subtle painterly wall shadow cast softly to the upper-left behind the bouquet (matching upper-right Sun orb!)
-  vec2 wallShdP = (centered - vec2(-0.15, 0.06)) / vec2(0.24, 0.22);
-  float wallShadow = exp(-dot(wallShdP, wallShdP) * 2.6) * aboveHorizon * 0.17 * (1.0 - uNight * 0.65);
+  // Painterly bouquet shadow cast softly onto the left pale yellow wall (matching upper-right Sun orb!)
+  vec2 shd1 = (centered - vec2(-0.18, 0.08)) / vec2(0.16, 0.17);
+  vec2 shd2 = (centered - vec2(-0.12, -0.02)) / vec2(0.18, 0.14);
+  vec2 shd3 = (centered - vec2(-0.22, 0.17)) / vec2(0.11, 0.11);
+  float wallSilhouette = clamp(
+    exp(-dot(shd1, shd1) * 2.2) + exp(-dot(shd2, shd2) * 2.4) * 0.85 + exp(-dot(shd3, shd3) * 2.5) * 0.65,
+    0.0, 1.0
+  );
+  float wallShadow = wallSilhouette * aboveHorizon * (0.14 + 0.05 * strokeB) * (1.0 - uNight * 0.68);
 
-  // Painted wall behind the flowers (warm cream/tinted buttery horizontal oil brushstrokes)
+  // Painted wall behind the flowers (warm cream/tinted chunky oil brushstrokes + subtle left wall shadow!)
   vec3 wallCol = uWallColor * impastoMod;
-  wallCol *= 1.0 - wallShadow - castShadow * 0.22;
+  wallCol = mix(wallCol, wallCol * vec3(0.84, 0.78, 0.68), wallShadow);
+  wallCol *= 1.0 - castShadow * 0.22;
 
-  // Painted tabletop below the horizon (deeper ochre/wood horizontal brushstrokes + bold 3D cast shadow sweeping left!)
-  vec3 tableCol = uTableColor * (impastoMod * 0.99 + (strokeWave - 0.5) * 0.06);
+  // Painted tabletop below the horizon (richer ochre/wood chunky brushstrokes + bold 3D cast shadow sweeping left!)
+  vec3 tableCol = uTableColor * (impastoMod * 0.99 + (strokeA - 0.5) * 0.12);
   tableCol *= 1.0 - castShadow * 0.58;
 
   vec3 paintedBg = mix(tableCol, wallCol, aboveHorizon);
 
-  // Signature cobalt-blue Van Gogh horizon brushline separating wall and tabletop
+  // Signature hand-painted cobalt-blue Van Gogh horizon brushline separating wall and tabletop
   float lineDist = abs(vUv.y - horizonY);
-  float lineBreak = 0.62 + 0.38 * vn(vec2(vUv.x * 38.0, 7.1));
-  float horizonLine = (1.0 - smoothstep(0.0018, 0.0062, lineDist)) * lineBreak;
-  paintedBg = mix(paintedBg, uLineColor, horizonLine * 0.88);
+  float lineWobble = 0.0024 + 0.0030 * vn(vec2(vUv.x * 26.0, 4.1));
+  float lineBreak = smoothstep(0.08, 0.34, vn(vec2(vUv.x * 28.0, 7.1)));
+  float horizonLine = (1.0 - smoothstep(lineWobble * 0.45, lineWobble, lineDist)) * lineBreak;
+  paintedBg = mix(paintedBg, uLineColor * (0.90 + 0.18 * strokeA), horizonLine * 0.86);
 
   // Organic hand-brushed oval vignette mask: smooth horizontal brush sweeps tapering naturally (ZERO blocky columns!)
   vec2 vigCoord = (centered - vec2(0.0, 0.015)) / vec2(0.41, 0.43);

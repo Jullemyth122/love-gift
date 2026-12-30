@@ -123,6 +123,19 @@ function ensureStrokeTextures(): { atlas: THREE.CanvasTexture; bump: THREE.Canva
   drawDab(0, 1, 2);
   drawDab(1, 1, 3);
 
+  // Eliminate dark bilinear alpha-test edge halos: fill zero/low-alpha pixels with warm cream RGB
+  // so WebGL texture filtering along alphaTest edges NEVER bleeds black outlines around paint dabs!
+  const imgData = cg.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 24) {
+      d[i] = 240;
+      d[i + 1] = 238;
+      d[i + 2] = 232;
+    }
+  }
+  cg.putImageData(imgData, 0, 0);
+
   sharedStrokeAtlas = new THREE.CanvasTexture(colCanvas);
   sharedStrokeAtlas.colorSpace = THREE.SRGBColorSpace;
   sharedStrokeAtlas.anisotropy = 4;
@@ -227,7 +240,7 @@ export function buildImpressionismStrokes(
     const surfArea = Math.max(0.02, (sizeV.x * sizeV.y + sizeV.y * sizeV.z + sizeV.x * sizeV.z) * 1.45);
     const isVaseLike = centerV.y < vaseTopY * 0.78 && Math.max(sizeV.x, sizeV.z) > 0.35;
     const isCuppedBloom = Boolean(mesh.userData?.cuppedBloom || mesh.parent?.userData?.cuppedBloom);
-    const weight = surfArea * (isVaseLike ? 2.85 : Math.min(2.2, 0.75 + triCount / 900));
+    const weight = surfArea * (isVaseLike ? 3.8 : Math.min(1.6, 0.55 + triCount / 1400));
 
     const baseColor = std.color ? std.color.clone() : new THREE.Color("#ffffff");
     const hasVertexColors = Boolean(std.vertexColors && geo.attributes.color);
@@ -276,8 +289,8 @@ export function buildImpressionismStrokes(
     map: atlas,
     bumpMap: bump,
     bumpScale: 1.9,
-    alphaTest: 0.34,
-    roughness: 0.91,
+    alphaTest: 0.42,
+    roughness: 0.92,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
@@ -329,14 +342,14 @@ export function buildImpressionismStrokes(
       .replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        // Impressionist color harmony: warm sunlit oil highlights + subtle cool violet-umber shadow lift (zero muddy black!)
+        // Impressionist color harmony: warm sunlit oil highlights + cool violet-grey Van Gogh shadow tint (zero muddy black!)
         {
           float lightLuma = dot( reflectedLight.directDiffuse, vec3( 0.299, 0.587, 0.114 ) );
-          float shadowMask = 1.0 - smoothstep( 0.08, 0.48, lightLuma );
-          vec3 coolShadowTint = vec3( 0.24, 0.19, 0.29 ) * diffuseColor.rgb * 0.55;
-          reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * vec3( 0.94, 0.91, 1.04 ) + coolShadowTint, shadowMask * 0.42 );
+          float shadowMask = 1.0 - smoothstep( 0.06, 0.52, lightLuma );
+          vec3 coolShadowTint = vec3( 0.30, 0.25, 0.42 ) * diffuseColor.rgb * 0.62;
+          reflectedLight.indirectDiffuse = mix( reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * vec3( 0.88, 0.85, 1.08 ) + coolShadowTint, shadowMask * 0.56 );
           // Warm sunlit pigment lift on sunlit facets
-          reflectedLight.directDiffuse *= vec3( 1.04, 1.01, 0.94 );
+          reflectedLight.directDiffuse *= vec3( 1.06, 1.02, 0.93 );
         }`,
       );
   };
@@ -451,13 +464,16 @@ export function buildImpressionismStrokes(
       rotQ.setFromAxisAngle(Z_AXIS, spin);
       quat.multiply(rotQ);
 
-      // Slight outward surface offset so layered 3D paint dabs float over the solid matte underpainting with real parallax!
-      const lift = c.isVaseLike ? (0.012 + rnd() * 0.018) : (0.008 + rnd() * 0.022);
+      // Keep the sculpted 6-variation painterly flowers & leaves VISIBLE so every single petal variation,
+      // dark-umber heart, lime-green heart, drooping calyx dome & visible green stem stays razor-crisp!
+      // Overlay real floating 3D oil-paint brushstrokes right onto the vase belly and select petal surfaces
+      // for genuine 3D parallax paint texture without turning distinct flowers into fuzzy sawdust!
+      const lift = c.isVaseLike ? (0.012 + rnd() * 0.018) : (0.005 + rnd() * 0.012);
       worldPos.addScaledVector(worldNrm, lift);
 
-      // Painterly dab dimensions: broad horizontal strokes on vase, sculpted readable oil dabs on blooms & leaves
-      const baseLen = c.isVaseLike ? (0.145 + rnd() * 0.085) : (0.082 + rnd() * 0.068);
-      const baseWid = c.isVaseLike ? (0.065 + rnd() * 0.032) : (0.048 + rnd() * 0.034);
+      // Broad thick horizontal oil strokes on the vase; delicate tactile impasto highlight dabs on flowers!
+      const baseLen = c.isVaseLike ? (0.145 + rnd() * 0.085) : (0.048 + rnd() * 0.036);
+      const baseWid = c.isVaseLike ? (0.062 + rnd() * 0.030) : (0.024 + rnd() * 0.018);
       scaleV.set(baseLen, baseWid, 1);
 
       mat4.compose(worldPos, quat, scaleV);
@@ -480,10 +496,9 @@ export function buildImpressionismStrokes(
       count++;
     }
 
-    // Keep the solid vase underpainting visible directly beneath the raised floating 3D horizontal paint strokes
-    // so the two-tone ceramic / woven cotton vase NEVER shows see-through gaps, while flowers/leaves are 100% pure
-    // floating 3D paint dabs with ragged painterly silhouettes!
-    if (options.hideOriginal !== false && !c.isVaseLike) {
+    // Keep sculpted 3D flowers, stems, leaves AND vase visible beneath the floating 3D impasto brushstrokes
+    // so every botanical variation remains 100% distinct and readable while orbiting through real 3D paint texture!
+    if (options.hideOriginal === true && !c.isVaseLike) {
       c.mesh.visible = false;
     }
   }
