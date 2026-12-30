@@ -10,13 +10,24 @@ import * as THREE from "three";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { buildNoise3DTextureWebGPU } from "./volumetric-fog-webgpu";
 
-export type VolumetricFogKind = "serene" | "mist" | "fog" | "smoke" | "dryice";
+export type VolumetricFogKind = "mist" | "fog" | "smoke" | "dryice";
 
 export type VolumetricFogOptions = {
   kind: VolumetricFogKind;
   time: number;
   camera: THREE.PerspectiveCamera;
   groundY: number;
+  /** World-space center of the fog bank (x, groundY, z) — anchored in the scene, never attached to the camera. */
+  fogCenter: THREE.Vector3;
+  /** Scene Y-orbit angle (`sky.mesh.rotation.y`) so the 3D volumetric cloud field rotates WITH the world, never glued to the camera! */
+  worldTurn: number;
+  /** World-space vertical thickness (meters above groundY) tailored to the active scene's physical scale. */
+  fogHeight: number;
+  /** World-space horizontal radius (meters from fogCenter.xz) tailored to the active scene's footprint. */
+  fogRadius: number;
+  /** Spatial frequency of 3D fractal cloud/smoke noise scaled to the scene's physical dimensions. */
+  cloudScale: number;
+  /** World-space focal point of the hero flowers/companion for a pure world-space sightline breathing pocket. */
   subjectPos: THREE.Vector3;
   clearRadius: number;
   sunDirWorld: THREE.Vector3;
@@ -26,84 +37,46 @@ export type VolumetricFogOptions = {
 };
 
 type PresetParams = {
-  fogHeight: number;
   fogDensity: number;
   heightFalloff: number;
-  cloudScale: number;
   cloudThreshold: number;
   speed: number;
   maxOpacity: number;
   centerKeep: number;
-  rangeNear: number;
-  rangeFar: number;
-  nearClear: number;
 };
 
 const PRESETS: Record<VolumetricFogKind, PresetParams> = {
-  serene: {
-    fogHeight: 2.55,
-    fogDensity: 0.78,
-    heightFalloff: 1.60,
-    cloudScale: 0.046,
-    cloudThreshold: 0.64,
-    speed: 0.030,
-    maxOpacity: 0.34,
-    centerKeep: 0.06,
-    rangeNear: 30.0,
-    rangeFar: 68.0,
-    nearClear: 1.85,
-  },
   mist: {
-    fogHeight: 2.8,
-    fogDensity: 1.15,
-    heightFalloff: 1.45,
-    cloudScale: 0.042,
-    cloudThreshold: 0.65,
-    speed: 0.036,
+    fogDensity: 0.72,
+    heightFalloff: 1.55,
+    cloudThreshold: 0.62,
+    speed: 0.032,
     maxOpacity: 0.62,
-    centerKeep: 0.16,
-    rangeNear: 28.0,
-    rangeFar: 65.0,
-    nearClear: 1.6,
+    centerKeep: 0.14,
   },
   fog: {
-    fogHeight: 3.6,
-    fogDensity: 1.75,
-    heightFalloff: 1.18,
-    cloudScale: 0.034,
-    cloudThreshold: 0.62,
-    speed: 0.042,
-    maxOpacity: 0.80,
-    centerKeep: 0.24,
-    rangeNear: 22.0,
-    rangeFar: 55.0,
-    nearClear: 1.35,
-  },
-  smoke: {
-    fogHeight: 3.35,
-    fogDensity: 1.95,
-    heightFalloff: 1.05,
-    cloudScale: 0.046,
-    cloudThreshold: 0.64,
-    speed: 0.068,
+    fogDensity: 1.15,
+    heightFalloff: 1.25,
+    cloudThreshold: 0.58,
+    speed: 0.038,
     maxOpacity: 0.80,
     centerKeep: 0.22,
-    rangeNear: 32.0,
-    rangeFar: 70.0,
-    nearClear: 1.55,
+  },
+  smoke: {
+    fogDensity: 1.38,
+    heightFalloff: 1.05,
+    cloudThreshold: 0.60,
+    speed: 0.062,
+    maxOpacity: 0.82,
+    centerKeep: 0.24,
   },
   dryice: {
-    fogHeight: 1.9,
-    fogDensity: 2.85,
+    fogDensity: 2.25,
     heightFalloff: 1.85,
-    cloudScale: 0.052,
-    cloudThreshold: 0.59,
-    speed: 0.048,
-    maxOpacity: 0.85,
-    centerKeep: 0.42,
-    rangeNear: 32.0,
-    rangeFar: 70.0,
-    nearClear: 1.25,
+    cloudThreshold: 0.55,
+    speed: 0.044,
+    maxOpacity: 0.86,
+    centerKeep: 0.40,
   },
 };
 
@@ -198,20 +171,19 @@ uniform mat4 uCamWorld;
 uniform mat4 uInvProj;
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
+uniform vec3 uFogCenter;
 uniform vec3 uSubjectPos;
+uniform float uWorldTurn;
 uniform float uClearRadius;
 uniform float uCenterKeep;
 uniform float uGroundY;
 uniform float uFogHeight;
+uniform float uFogRadius;
 uniform float uFogDensity;
 uniform float uHeightFalloff;
 uniform float uCloudScale;
 uniform float uCloudThreshold;
-uniform float uMaxRayDist;
-uniform float uNearClear;
 uniform float uCloudTime;
-uniform float uRangeNear;
-uniform float uRangeFar;
 uniform float uMaxOpacity;
 uniform float uSteps;
 
@@ -229,39 +201,49 @@ vec3 viewPosFromDepth(vec2 uv, float depth) {
   return view.xyz / max(abs(view.w), 1e-5) * sign(view.w);
 }
 
+// Pure world-space 3D cloud/smoke density — 100% anchored to the scene's own turning frame, ZERO camera-following.
 float sampleCloudDensity(vec3 pos, out float relHeightOut) {
   float t = uCloudTime;
-  vec3 p = pos * uCloudScale;
+  vec3 rel = pos - vec3(uFogCenter.x, uGroundY, uFogCenter.z);
+  // Inverse Y-rotation by -uWorldTurn maps world coords into the scene's own fixed 3D frame (matching floorGroup/pivot/sky)
+  float ct = cos(uWorldTurn);
+  float st = sin(uWorldTurn);
+  vec3 scenePos = vec3(rel.x * ct - rel.z * st, rel.y, rel.x * st + rel.z * ct);
+  vec3 p = scenePos * uCloudScale;
 
-  // Primary sculptural cloud/smoke octave with atmospheric wind drift
-  vec3 wind1 = vec3(t * 0.30, t * 0.05, t * 0.20);
+  // Primary sculptural cloud/smoke octave with slow atmospheric wind drift
+  vec3 wind1 = vec3(t * 0.28, t * 0.04, t * 0.18);
   float n1 = texture(tNoise3D, p + wind1).r;
 
   // Secondary turbulent curl octave warped by n1 with opposing counter-current drift
-  vec3 wind2 = vec3(-t * 0.15, t * 0.10, t * 0.08);
-  vec3 p2 = p * 2.15 + vec3(1.7, 0.9, 2.5) + wind2 + vec3(n1 * 0.52);
+  vec3 wind2 = vec3(-t * 0.14, t * 0.09, t * 0.07);
+  vec3 p2 = p * 2.15 + vec3(1.7, 0.9, 2.5) + wind2 + vec3(n1 * 0.50);
   float n2 = texture(tNoise3D, p2).r * 0.5;
 
   float noise3D = n1 + n2;
 
-  // Physical height in meters relative to scene ground level with ultra-soft upper ceiling taper (zero horizon shelf line!)
-  float relHeight = (pos.y - uGroundY) / max(uFogHeight, 0.01);
+  // Organic height profile relative to scene groundY with noise-sculpted billowing ceiling (never a flat shelf line)
+  float relHeight = (pos.y - uGroundY) / max(uFogHeight, 0.05);
   relHeightOut = clamp(relHeight, 0.0, 1.0);
-  float heightFactor = pow(clamp(1.0 - relHeight, 0.0, 1.0), uHeightFalloff) * smoothstep(1.0, 0.68, relHeight);
-  float floorEase = smoothstep(-0.05, 0.05, relHeight);
+  float topEdge = clamp(0.76 + (n1 - 0.5) * 0.36, 0.52, 0.98);
+  float heightFactor = pow(clamp(1.0 - relHeight, 0.0, 1.0), uHeightFalloff) * smoothstep(1.0, topEdge * 0.72, relHeight);
+  float floorEase = smoothstep(-0.04, 0.06, relHeight);
 
-  // Sculptural cloud/smoke shaping via high thresholding so distinct wispy plumes & clear valleys form
+  // Sculptural cloud/smoke thresholding so distinct billowing wisps & clear valleys form in world space
   float rawCloud = max(noise3D - uCloudThreshold, 0.0) / max(1.0 - uCloudThreshold, 0.15);
-  float cloud = pow(rawCloud, 1.35) * heightFactor * floorEase;
+  float cloud = pow(rawCloud, 1.32) * heightFactor * floorEase;
 
-  // Radial distance fade around the stage so sky-aimed rays never hit a flat far-horizon slab edge
-  float stageDist = length(pos.xz - uSubjectPos.xz);
-  float outerStageFade = 1.0 - smoothstep(7.5, 22.0, stageDist);
+  // Smooth radial perimeter feathering anchored to the scene's world-space footprint uFogRadius
+  float radialNorm = length(pos.xz - uFogCenter.xz) / max(uFogRadius, 0.5);
+  float outerStageFade = 1.0 - smoothstep(0.52, 1.0, radialNorm);
 
-  // Sightline breathing clarity around the hero flowers so petals stay crisp & vibrant while smoke billows around,
-  // underneath, and behind them
-  float aboveBase = smoothstep(0.14, 0.52, relHeight);
-  float centerMask = mix(1.0, mix(uCenterKeep, 1.0, smoothstep(uClearRadius * 0.65, uClearRadius * 1.95, stageDist)), aboveBase);
+  // Pure world-space sightline pocket around the hero blooms (independent of camera angle/zoom!)
+  // Base & stems stay wrapped in billowing fog while the upper flower heads breathe crisply from every angle.
+  vec3 toBloom = (pos - uSubjectPos) * vec3(1.0, 0.85, 1.0);
+  float bloomDist = length(toBloom);
+  float aboveBase = smoothstep(0.18, 0.55, relHeight);
+  float bloomClear = mix(uCenterKeep, 1.0, smoothstep(uClearRadius * 0.55, uClearRadius * 1.45, bloomDist));
+  float centerMask = mix(1.0, bloomClear, aboveBase);
 
   return cloud * outerStageFade * centerMask;
 }
@@ -273,22 +255,56 @@ void main() {
   vec3 viewPos = viewPosFromDepth(vUv, isSky ? 0.9998 : depth);
   vec3 targetWorldPos = (uCamWorld * vec4(viewPos, 1.0)).xyz;
   vec3 rayVector = targetWorldPos - uCamPos;
-  float surfaceDist = isSky ? uMaxRayDist : length(rayVector);
+  float surfaceDist = isSky ? 1e5 : length(rayVector);
   vec3 rayDir = rayVector / max(length(rayVector), 1e-5);
 
-  // Ray-Slab intersection with physical volumetric fog layer [uGroundY, uGroundY + uFogHeight]
-  float fogBottomY = uGroundY - 0.12;
+  // 1. Exact analytic world-space Ray x Vertical Slab intersection [uGroundY - 0.06, uGroundY + uFogHeight]
+  float fogBottomY = uGroundY - 0.06;
   float fogTopY = uGroundY + uFogHeight;
-  float dirY = rayDir.y >= 0.0 ? max(rayDir.y, 1e-5) : min(rayDir.y, -1e-5);
-  float t0 = (fogBottomY - uCamPos.y) / dirY;
-  float t1 = (fogTopY - uCamPos.y) / dirY;
+  float tYNear = -1e5;
+  float tYFar = 1e5;
+  if (abs(rayDir.y) > 1e-5) {
+    float ty0 = (fogBottomY - uCamPos.y) / rayDir.y;
+    float ty1 = (fogTopY - uCamPos.y) / rayDir.y;
+    tYNear = min(ty0, ty1);
+    tYFar = max(ty0, ty1);
+  } else if (uCamPos.y < fogBottomY || uCamPos.y > fogTopY) {
+    fragColor = vec4(0.0, 0.5, 0.0, 1.0);
+    return;
+  }
 
-  float tNearSlab = min(t0, t1);
-  float tFarSlab = max(t0, t1);
+  // 2. Exact analytic world-space Ray x Horizontal Cylinder intersection |pos.xz - uFogCenter.xz| <= uFogRadius
+  vec2 oXZ = uCamPos.xz - uFogCenter.xz;
+  vec2 dXZ = rayDir.xz;
+  float a = dot(dXZ, dXZ);
+  float tCylNear = -1e5;
+  float tCylFar = 1e5;
+  if (a > 1e-6) {
+    float b = dot(oXZ, dXZ);
+    float c = dot(oXZ, oXZ) - uFogRadius * uFogRadius;
+    float disc = b * b - a * c;
+    if (disc <= 0.0) {
+      fragColor = vec4(0.0, 0.5, 0.0, 1.0);
+      return;
+    }
+    float sqrtDisc = sqrt(disc);
+    tCylNear = (-b - sqrtDisc) / a;
+    tCylFar = (-b + sqrtDisc) / a;
+  } else if (dot(oXZ, oXZ) > uFogRadius * uFogRadius) {
+    fragColor = vec4(0.0, 0.5, 0.0, 1.0);
+    return;
+  }
 
-  float tStart = max(tNearSlab, uNearClear);
-  float tEnd = min(tFarSlab, min(surfaceDist, tStart + uMaxRayDist));
+  // 3. Intersect world-space slab, world-space cylinder, and hardware scene depth buffer!
+  // Every single raymarch step stays strictly inside the anchored 3D world volume — ZERO camera-following!
+  float tStart = max(max(tYNear, tCylNear), 0.05);
+  float tEnd = min(min(tYFar, tCylFar), surfaceDist);
   float marchDist = max(tEnd - tStart, 0.0);
+
+  if (marchDist <= 0.002) {
+    fragColor = vec4(0.0, 0.5, 0.0, 1.0);
+    return;
+  }
 
   float stepCount = max(uSteps, 4.0);
   float stepSize = marchDist / stepCount;
@@ -297,46 +313,33 @@ void main() {
   float ditherOffset = interleavedGradientNoise(gl_FragCoord.xy);
   vec3 positionRay = uCamPos + rayDir * tStart + stepVector * ditherOffset;
 
-  // Henyey-Greenstein forward scattering phase along the light direction
+  // Henyey-Greenstein forward scattering phase along the world light direction
   float cosTheta = dot(rayDir, normalize(uSunDir));
-  float g = 0.45;
+  float g = 0.42;
   float hgPhase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.08), 1.5);
   float forwardGlow = clamp(hgPhase * 0.28, 0.0, 0.72);
-
-  // Distance from camera to hero subject (keeps front-of-flower sightlines clean so blooms pop against swirling clouds behind!)
-  float subjectDist = length(uSubjectPos - uCamPos);
 
   float accumulation = 0.0;
   float lightAccum = 0.0;
   float weightAccum = 0.0;
 
-  if (marchDist > 0.002) {
-    int count = int(stepCount + 0.5);
-    for (int i = 0; i < 28; i++) {
-      if (i >= count) break;
-      float rayT = tStart + (float(i) + ditherOffset) * stepSize;
-      float relH = 0.0;
-      float density = sampleCloudDensity(positionRay, relH);
-      // Keep rays hitting foreground hero blooms crisp & vibrant while letting lower stems, base & background billow richly
-      float frontFade = (!isSky && surfaceDist < subjectDist + 1.2)
-        ? mix(0.04, 0.72, smoothstep(0.22, 0.82, 1.0 - relH))
-        : smoothstep(uNearClear, uNearClear + 1.8, rayT);
-      float contrib = density * frontFade * stepSize * uFogDensity;
-      // Sculptural 3D cloud self-shadowing: upper billowing crests catch light, deeper folds stay moody & dimensional
-      float transmittance = exp(-accumulation * 1.65);
-      float crestLit = clamp(0.18 + 0.68 * relH + forwardGlow * 0.52, 0.0, 1.0);
-      lightAccum += contrib * transmittance * crestLit;
-      weightAccum += contrib;
-      accumulation += contrib;
-      positionRay += stepVector;
-    }
+  int count = int(stepCount + 0.5);
+  for (int i = 0; i < 28; i++) {
+    if (i >= count) break;
+    float relH = 0.0;
+    float density = sampleCloudDensity(positionRay, relH);
+    float contrib = density * stepSize * uFogDensity;
+    // Sculptural 3D cloud self-shadowing: upper billowing crests catch light, deeper folds stay dimensional
+    float transmittance = exp(-accumulation * 1.55);
+    float crestLit = clamp(0.20 + 0.66 * relH + forwardGlow * 0.50, 0.0, 1.0);
+    lightAccum += contrib * transmittance * crestLit;
+    weightAccum += contrib;
+    accumulation += contrib;
+    positionRay += stepVector;
   }
 
   // Beer-Lambert transmittance: 1 - exp(-accumulation)
-  float cloudFog = 1.0 - exp(-accumulation);
-  // Subtle distant range mist ONLY on non-sky far terrain (never washes out the sky dome!)
-  float rangeFog = isSky ? 0.0 : clamp((surfaceDist - uRangeNear) / max(uRangeFar - uRangeNear, 0.001), 0.0, 1.0) * 0.25;
-  float finalFog = min(max(cloudFog, rangeFog), uMaxOpacity);
+  float finalFog = min(1.0 - exp(-accumulation), uMaxOpacity);
 
   float scatter = weightAccum > 1e-4
     ? clamp((lightAccum / weightAccum) * 1.22 + 0.06, 0.0, 1.0)
@@ -456,22 +459,21 @@ export class VolumetricFogPass extends Pass {
         uInvProj: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() },
         uSunDir: { value: new THREE.Vector3(0.2, 0.7, -0.6) },
+        uFogCenter: { value: new THREE.Vector3(0, -1.7, 0) },
         uSubjectPos: { value: new THREE.Vector3(0, 0, 0) },
+        uWorldTurn: { value: 0 },
         uClearRadius: { value: 1.5 },
-        uCenterKeep: { value: 0.28 },
+        uCenterKeep: { value: 0.24 },
         uGroundY: { value: -1.7 },
-        uFogHeight: { value: 2.5 },
-        uFogDensity: { value: 0.7 },
+        uFogHeight: { value: 1.6 },
+        uFogRadius: { value: 5.5 },
+        uFogDensity: { value: 0.9 },
         uHeightFalloff: { value: 1.4 },
-        uCloudScale: { value: 0.13 },
-        uCloudThreshold: { value: 0.54 },
-        uMaxRayDist: { value: 30.0 },
-        uNearClear: { value: 1.35 },
+        uCloudScale: { value: 0.11 },
+        uCloudThreshold: { value: 0.58 },
         uCloudTime: { value: 0 },
-        uRangeNear: { value: 24.0 },
-        uRangeFar: { value: 60.0 },
-        uMaxOpacity: { value: 0.72 },
-        uSteps: { value: lite ? 14 : 22 },
+        uMaxOpacity: { value: 0.75 },
+        uSteps: { value: lite ? 16 : 24 },
       },
       vertexShader: FULLSCREEN_VERT_GLSL3,
       fragmentShader: RAYMARCH_FRAG_GLSL3,
@@ -535,21 +537,23 @@ export class VolumetricFogPass extends Pass {
     const ru = this.raymarchMaterial.uniforms;
     ru.uCamWorld.value.copy(opts.camera.matrixWorld);
     ru.uInvProj.value.copy(opts.camera.projectionMatrixInverse);
-    ru.uCamPos.value.copy(opts.camera.position);
+    opts.camera.getWorldPosition(ru.uCamPos.value);
     ru.uSunDir.value.copy(opts.sunDirWorld).normalize();
+    ru.uFogCenter.value.copy(opts.fogCenter);
     ru.uSubjectPos.value.copy(opts.subjectPos);
-    ru.uClearRadius.value = Math.max(0.8, opts.clearRadius);
+    ru.uWorldTurn.value = opts.worldTurn;
+    ru.uClearRadius.value = Math.max(0.65, opts.clearRadius);
     ru.uCenterKeep.value = p.centerKeep;
     ru.uGroundY.value = opts.groundY;
-    ru.uFogHeight.value = p.fogHeight;
-    ru.uFogDensity.value = p.fogDensity;
+    ru.uFogHeight.value = Math.max(0.35, opts.fogHeight);
+    ru.uFogRadius.value = Math.max(1.8, opts.fogRadius);
+    // Keep optical thickness consistent across compact studio stages vs wide open landscapes
+    const radiusComp = THREE.MathUtils.clamp(6.0 / Math.max(opts.fogRadius, 2.5), 0.34, 1.35);
+    ru.uFogDensity.value = p.fogDensity * radiusComp;
     ru.uHeightFalloff.value = p.heightFalloff;
-    ru.uCloudScale.value = p.cloudScale;
+    ru.uCloudScale.value = opts.cloudScale;
     ru.uCloudThreshold.value = p.cloudThreshold;
-    ru.uNearClear.value = p.nearClear;
     ru.uCloudTime.value = this.cloudTime;
-    ru.uRangeNear.value = p.rangeNear;
-    ru.uRangeFar.value = p.rangeFar;
     ru.uMaxOpacity.value = p.maxOpacity;
 
     const cu = this.compositeMaterial.uniforms;

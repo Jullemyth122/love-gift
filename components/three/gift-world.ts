@@ -3248,7 +3248,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   placeCamera();
 
   const sunDir = new THREE.Vector3(), camForward = new THREE.Vector3(), sunPoint = new THREE.Vector3(), sunScreen = new THREE.Vector2();
-  const fogColorTmp = new THREE.Color(), fogShadowTmp = new THREE.Color(), fogSubjectTmp = new THREE.Vector3();
+  const fogColorTmp = new THREE.Color(), fogShadowTmp = new THREE.Color(), fogCenterTmp = new THREE.Vector3(), fogSubjectTmp = new THREE.Vector3();
   const render = () => {
     if (!width || !height || holding) return;
     sky.mesh.position.copy(camera.position);
@@ -3366,21 +3366,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       },
       // (Gouache while the sun is high, turning to oil as it sinks: tied to the sun's height, so it changes with it.)
       paint: painted ? { oil: paintMedium ?? 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.12, 0.38) } : undefined,
-      fog: latest && latest.setting !== "underwater" && (
-        latest.fog
-        || latest.weather.includes("mist")
-        || (
-          latest.mood === "serene"
-          && latest.setting !== "portrait"
-          && latest.setting !== "moonpond"
-          && latest.setting !== "christmas"
-          && latest.setting !== "diorama"
-          && !latest.popup
-        )
-      )
+      // Volumetric 3D mist/fog/smoke runs STRICTLY when explicitly requested in the prompt (zero unasked auto-fog!).
+      fog: latest && latest.setting !== "underwater" && Boolean(latest.fog || latest.weather.includes("mist"))
         ? (() => {
-          const explicitFog = Boolean(latest.fog || latest.weather.includes("mist"));
-          const kind = explicitFog ? (latest.fog?.kind ?? "mist") : "serene";
+          const kind = latest.fog?.kind ?? "mist";
           const isSmoke = kind === "smoke";
           const customHex = latest.fog?.color;
           if (customHex) {
@@ -3407,12 +3396,67 @@ export function createGiftWorld(host: HTMLElement, options: {
             fogColorTmp.set(isSmoke ? "#dde3ec" : "#f5f2ec");
             fogShadowTmp.set(isSmoke ? "#687285" : "#b2bccb");
           }
-          fogSubjectTmp.set(0, floor + (current?.view.above ?? 1.2), 0);
+
+          // Scene-aware physical world-space dimensions (anchored to world origin & groundY, never camera-attached!)
+          const subjectR = Math.max(0.95, current?.view.radius ?? 1.35);
+          const subjectAbove = Math.max(0.8, current?.view.above ?? 1.15);
+          const subjectH = Math.max(1.35, subjectAbove * 1.85);
+          const isIndoorSurface = Boolean(latest.surface && latest.surface !== "beach" && latest.surface !== "picnic" && latest.surface !== "bench");
+          const isOpenLandscape = Boolean(
+            current?.field
+            || latest.setting === "meadow"
+            || latest.setting === "pond"
+            || latest.setting === "moonpond"
+            || latest.setting === "waterfall"
+            || latest.setting === "lanternhill"
+            || latest.setting === "diorama"
+            || latest.surface === "beach"
+            || latest.surface === "picnic"
+            || latest.surface === "bench",
+          );
+
+          let fogHeight: number;
+          let fogRadius: number;
+          let cloudScale: number;
+          let clearRadius: number;
+          if (isIndoorSurface) {
+            // Compact tabletop / sunny window sill volume — sits right on the wooden sill/table without filling the sky!
+            fogHeight = kind === "dryice" ? 0.58 : kind === "mist" ? 0.98 : kind === "fog" ? 1.28 : 1.45;
+            fogRadius = Math.max(3.4, subjectR * 2.6);
+            cloudScale = 0.16;
+            clearRadius = subjectR * 0.68;
+          } else if (isOpenLandscape) {
+            // Ground-hugging landscape fog bank — wraps meadows, ponds, waterfalls & beaches cleanly below the night sky/stars!
+            fogHeight = kind === "dryice" ? 0.95 : kind === "mist" ? 1.45 : kind === "fog" ? 2.05 : 2.25;
+            fogRadius = kind === "dryice" ? 11.5 : kind === "smoke" ? 13.5 : 16.5;
+            cloudScale = kind === "dryice" ? 0.088 : kind === "smoke" ? 0.076 : 0.064;
+            clearRadius = Math.max(1.05, subjectR * 0.72);
+          } else {
+            // Studio bouquet, vase, box, portrait, or companion — scaled proportionally to the arrangement's own height & width!
+            fogHeight = kind === "dryice"
+              ? Math.min(1.15, subjectH * 0.44)
+              : kind === "mist"
+                ? Math.min(1.75, subjectH * 0.70)
+                : kind === "fog"
+                  ? Math.min(2.20, subjectH * 0.90)
+                  : Math.min(2.50, subjectH * 1.04);
+            fogRadius = Math.max(4.4, subjectR * 3.3);
+            cloudScale = kind === "dryice" ? 0.145 : 0.118;
+            clearRadius = Math.max(0.92, subjectR * 0.72);
+          }
+
+          fogCenterTmp.set(0, floor, 0);
+          fogSubjectTmp.set(0, floor + subjectAbove * 1.05, 0);
           return {
             kind,
             groundY: floor,
+            fogCenter: fogCenterTmp,
+            worldTurn: sky.mesh.rotation.y,
+            fogHeight,
+            fogRadius,
+            cloudScale,
             subjectPos: fogSubjectTmp,
-            clearRadius: Math.max(1.15, (current?.view.radius ?? 1.35) * 0.92),
+            clearRadius,
             sunDirWorld: sunDir,
             fogColor: fogColorTmp,
             shadowColor: fogShadowTmp,

@@ -1646,6 +1646,18 @@ test('volumetric mist, rolling fog, dry ice, and customizable colored smoke fog 
  const wrap=flowerSpec('Red roses in smoke gray paper');
  assert.equal(wrap.fog,undefined);
  assert.ok(wrap.wrap?.hex);
+
+ // Scenes without explicit mist/fog/smoke vocabulary must NEVER auto-enable mist/fog (even serene/dreamy/ethereal prompts).
+ for(const cleanPrompt of [
+  'Jirachi under shooting stars with white lilies',
+  'White lilies under the stars with fireflies',
+  'Cinematic pink cosmos and wildflowers in a meadow at sunset with golden sunflare, optical lens flare and dreamy bokeh',
+  'A prismatic white lily with rainbow aura dispersion and ethereal light wisps',
+ ]){
+  const sClean=flowerSpec(cleanPrompt);
+  assert.equal(sClean.fog,undefined,`unexpected fog on: ${cleanPrompt}`);
+  assert.ok(!sClean.weather.includes('mist'),`unexpected mist weather on: ${cleanPrompt}`);
+ }
 });
 
 test('shooting stars parse as their own night effect and combine cleanly with Jirachi and any outdoor scene',()=>{

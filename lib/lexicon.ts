@@ -730,8 +730,7 @@ export const concepts: Concept[] = [
   { group: "weather", id: "snow", words: ["snow", "snowing", "snowy", "snowflake", "snowflakes", "winter", "wintry", "frost", "frosty", "blizzard", "flurries", "christmas", "christmas eve"] },
   { group: "weather", id: "mist", words: [
     "mist", "misty", "morning mist", "fog", "foggy", "rolling fog", "thick fog", "dense fog", "volumetric fog",
-    "cloud fog", "low fog", "ground fog", "floor fog", "haze", "hazy", "dreamy", "dreamlike", "ethereal",
-    "ghostly", "steam", "vapor", "cloud of mist",
+    "cloud fog", "low fog", "ground fog", "floor fog", "haze", "hazy", "steam", "vapor", "cloud of mist",
     "smoke fog", "smoky fog", "fog smoke", "volumetric smoke", "swirling smoke", "billowing smoke",
     "mystical smoke", "colored smoke", "stage smoke", "incense smoke", "incense", "dry ice", "dry ice smoke",
     "dry ice fog", "in the smoke", "through the smoke", "smoke clouds", "smoke cloud", "smoky mist",

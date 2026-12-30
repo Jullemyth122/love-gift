@@ -750,10 +750,15 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       wash?: number;
       /** Painted (the robots' open field): gouache (0) by day to oil (1) at sunset. Absent: not painted. */
       paint?: { oil: number };
-      /** Post-processing volumetric 3D cloud/smoke fog (Depth Reconstruction + 3D Tri-Noise + JBU). */
+      /** Post-processing volumetric 3D cloud/smoke fog (World-Space Ray-Cylinder + 3D Tri-Noise + JBU). */
       fog?: {
         kind: VolumetricFogKind;
         groundY: number;
+        fogCenter: THREE.Vector3;
+        worldTurn: number;
+        fogHeight: number;
+        fogRadius: number;
+        cloudScale: number;
         subjectPos: THREE.Vector3;
         clearRadius: number;
         sunDirWorld: THREE.Vector3;
