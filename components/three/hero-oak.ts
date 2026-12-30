@@ -1,176 +1,210 @@
-// Photorealistic 3D English Oak Tree centerpiece ("Realistic 3D Oak Tree" by @thebuggeddev, optimized for WebGL 60 FPS).
-// Loads our compact pre-baked binary asset (`public/models/hero-oak.bin.gz`, ~760 KB) containing:
-//  · Real sculpted English Oak trunk, flared roots, gnarled boughs & 720 ranked outer branches (1 draw call)
-//  · 9,000 importance-ranked canopy shoot clusters with real baked canopy AO (1 single InstancedMesh draw call!)
-//  · Real furrowed bark height/AO/ID texture & real lobed oak leaf / 5-petal sakura blossom sprite atlases
-// Supports ALL seasons & colors: summer oak, spring, sakura cherry blossom, multi-hue autumn, snowy winter, & any custom color!
+// 1:1 High-Fidelity WebGL2 port of @thebuggeddev's "Realistic 3D Oak Tree":
+//  · Exact sculpted oak trunk, exposed flared roots, gnarled boughs & 2,400 ranked outer twigs (1 draw call)
+//  · Exact 30 botanical shoot prototypes × up to 22,000 ranked shoots = ~224,000 real individual 3D oak leaves
+//    using @thebuggeddev's exact 6 lobed oak leaf outlines, vein maps (`skin.json`), and baked canopy lighting (`light-2.json`)!
+//  · Real 44-bough + 587-side-branch damped spring-beam physics (`OakSway`) with live mouse-hover & tap canopy brushing!
+//  · Full season & color support: English Oak summer, spring, delicate 5-petal sakura, multi-hue autumn, snowy winter & any custom color!
 import * as THREE from "three";
 import { mix, toneFor, type ColorName, type HeroTreeSeason } from "@/lib/flower-spec";
 import { random } from "./flora";
+import { OakSway } from "./oak-sway";
 
 export interface HeroOakOptions {
   season: HeroTreeSeason;
   color?: ColorName;
-  /** Target world height of the towering tree (default ~6.2 units -> 5x-8x taller than meadow flowers & characters!). */
+  /** Target world height of the towering oak (default 6.6 units -> 6x-10x taller than meadow flowers & characters!). */
   height?: number;
-  /** True on mobile / low-power GPUs: uses the first 3,000 highest-importance canopy clusters for effortless 60 FPS. */
+  /** True on mobile / low-power GPUs: uses the top 10,500 ranked shoots (~107k real leaves) for smooth 60 FPS. */
   lite?: boolean;
-  /** Night / twilight lighting adjustment. */
   night?: boolean;
-  /** Sunset warm rim & backlit leaf glow. */
   sunset?: boolean;
-  /** Snow dust on upper bark surfaces & twigs (auto-true in winter or snowy weather). */
   snow?: boolean;
-  /** Deterministic seed for subtle falling leaf/petal drift. */
   seed?: number;
-  /** Optional shared wind time uniform (synced with meadow grass). */
   wind?: { value: number };
-  /** True when user explicitly asked for cherry/blossom flowers on a custom-colored tree. */
   blossoms?: boolean;
 }
 
 export interface HeroOakHandle {
   group: THREE.Group;
-  update: (timeSec: number) => void;
+  update: (timeSec: number, dtSec?: number) => void;
+  /** Interactive canopy brush/tap: ray & push direction in WORLD space; physically bends branches & shakes loose leaves! */
+  brushWorld: (worldOrigin: THREE.Vector3, worldDir: THREE.Vector3, worldPush: THREE.Vector3, force: number, wide?: number) => boolean;
   dispose: () => void;
   ready: Promise<void>;
 }
 
-interface ParsedOakData {
+interface ParsedOakV2 {
   woodGeo: THREE.BufferGeometry;
-  clusters: number;
-  clustPos: Uint16Array;
-  clustDir: Int8Array;
-  clustMeta: Uint8Array;
+  shoots: number;
+  protos: number;
+  boughs: number;
+  sides: number;
+  twig: number;
   qmax: number;
+  beam: Float32Array;
+  protoCount: Uint8Array;
+  protoLeaf: Float32Array;
+  shootPos: Uint16Array;
+  shootAxis: Int8Array;
+  shootMeta: Uint8Array;
+  shootHang: Uint8Array;
+  shootSide: Uint16Array;
+  shootChroma: Uint8Array;
+  protoGeos: THREE.BufferGeometry[];
 }
 
-let cachedDataPromise: Promise<ParsedOakData> | null = null;
+let cachedV2Promise: Promise<ParsedOakV2> | null = null;
 let cachedBarkTex: THREE.Texture | null = null;
-let cachedOakLeafTex: THREE.Texture | null = null;
-let cachedSakuraTex: THREE.Texture | null = null;
-let cachedSprayGeo: THREE.BufferGeometry | null = null;
+let cachedLeaf6Tex: THREE.Texture | null = null;
+let cachedSakura6Tex: THREE.Texture | null = null;
 
-function loadTextureCached(url: string, srgb: boolean): THREE.Texture {
-  const loader = new THREE.TextureLoader();
-  const tex = loader.load(url);
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.wrapS = tex.wrapT = srgb ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+function loadTexCached(url: string, linear: boolean, repeat = false): THREE.Texture {
+  const tex = new THREE.TextureLoader().load(url);
+  tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
   tex.userData.shared = true;
   return tex;
 }
 
-function getOakTextures() {
-  if (!cachedBarkTex) cachedBarkTex = loadTextureCached("/models/oak-bark.png", false);
-  if (!cachedOakLeafTex) cachedOakLeafTex = loadTextureCached("/models/oak-leaves.png", true);
-  if (!cachedSakuraTex) cachedSakuraTex = loadTextureCached("/models/sakura-blossoms.png", true);
-  return { bark: cachedBarkTex, oakLeaves: cachedOakLeafTex, sakura: cachedSakuraTex };
+function getTextures() {
+  if (!cachedBarkTex) cachedBarkTex = loadTexCached("/models/oak-bark.png", true, true);
+  if (!cachedLeaf6Tex) cachedLeaf6Tex = loadTexCached("/models/oak-leaf-6.png", true, false);
+  if (!cachedSakura6Tex) cachedSakura6Tex = loadTexCached("/models/sakura-petal-6.png", true, false);
+  return { bark: cachedBarkTex, oakLeaf6: cachedLeaf6Tex, sakura6: cachedSakura6Tex };
 }
 
-/**
- * Compact 3-plane crossed botanical foliage spray card (only 6 triangles per cluster!) with gentle outward dome curve
- * so every shoot cluster looks genuinely volumetric from EVERY camera orbit angle — zero flat billboard popping!
- */
-function getCrossedSprayGeometry(): THREE.BufferGeometry {
-  if (cachedSprayGeo) return cachedSprayGeo;
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+/** Builds the 30 exact botanical shoot prototype geometries (each containing its ~10 individual 3D oak leaf blades). */
+function buildPrototypeGeometries(protos: number, protoCount: Uint8Array, protoLeaf: Float32Array, twigR: number): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  let no = 0;
+  for (let k = 0; k < protos; k++) {
+    const a = protoCount[k * 3];
+    const nd = protoLeaf.subarray(no * 14, (no + a) * 14);
+    no += a;
 
-  // 3 intersecting planes tilted naturally around Y + slight botanical pitch so canopy stays lush from below & above!
-  const planes: [number, number, number][] = [
-    [0, 0.22, 0.0],
-    [Math.PI / 3, -0.26, 0.16],
-    [(2 * Math.PI) / 3, 0.28, -0.18],
-  ];
-  const basePts: [number, number, number, number][] = [
-    [-0.5, -0.5, 0, 0],
-    [0.5, -0.5, 1, 0],
-    [0.5, 0.5, 1, 1],
-    [-0.5, 0.5, 0, 1],
-  ];
-  const e = new THREE.Euler();
-  const q = new THREE.Quaternion();
-  const v = new THREE.Vector3();
-  const n = new THREE.Vector3();
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const foot: number[] = [];
+    const dir: number[] = [];
+    const nrm: number[] = [];
+    const meta: number[] = [];
+    const idx: number[] = [];
 
-  planes.forEach(([yaw, pitch, roll], pi) => {
-    q.setFromEuler(e.set(pitch, yaw, roll, "YXZ"));
-    const base = pi * 4;
-    for (const [px, py, u, vt] of basePts) {
-      v.set(px, py, 0).applyQuaternion(q);
-      // Soft outward dome normal blended with upward sky normal for creamy realistic canopy shading!
-      n.set(px * 0.45, 0.82 + py * 0.35, 0.25).applyQuaternion(q).normalize();
-      positions.push(v.x, v.y, v.z);
-      normals.push(n.x, n.y, n.z);
-      uvs.push(u, vt);
+    // 4-vertex (2-triangle) crisp individual 3D blade per leaf: px in [0, 1], py in [-0.5, 0.5]
+    const quad: [number, number, number, number][] = [
+      [0, -0.5, 0, 0],
+      [1, -0.5, 1, 0],
+      [1,  0.5, 1, 1],
+      [0,  0.5, 0, 1],
+    ];
+
+    for (let i = 0; i < a; i++) {
+      const o = i * 14;
+      const base = i * 4;
+      const fx = nd[o] * twigR, fy = nd[o + 1] * twigR, fz = nd[o + 2];
+      const dx = nd[o + 3], dy = nd[o + 4], dz = nd[o + 5];
+      const nx = nd[o + 6], ny = nd[o + 7], nz = nd[o + 8];
+      const len = nd[o + 9];
+      const bend = nd[o + 10];
+      const fold = nd[o + 11];
+      const tone = nd[o + 12];
+      const form = Math.round(nd[o + 13]) % 6;
+
+      for (const [px, py, u, v] of quad) {
+        pos.push(px, py, 0);
+        uv.push(u, v);
+        foot.push(fx, fy, fz);
+        dir.push(dx, dy, dz);
+        nrm.push(nx, ny, nz);
+        // Pack leaf length, bend, fold, and form+tone into one vec4!
+        meta.push(len, bend, fold, form + Math.min(0.95, Math.max(0.02, tone)) * 0.1 + i * 0.001);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  });
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.userData.shared = true;
-  cachedSprayGeo = geo;
-  return geo;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute("aLeafFoot", new THREE.Float32BufferAttribute(foot, 3));
+    g.setAttribute("aLeafDir", new THREE.Float32BufferAttribute(dir, 3));
+    g.setAttribute("aLeafNrm", new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute("aLeafMeta", new THREE.Float32BufferAttribute(meta, 4));
+    g.setIndex(idx);
+    g.userData.shared = true;
+    g.userData.cached = true;
+    out.push(g);
+  }
+  return out;
 }
 
-/** Fetches and decodes `public/models/hero-oak.bin` ONCE using native browser gzip DecompressionStream. */
-export function loadHeroOakData(): Promise<ParsedOakData> {
-  if (cachedDataPromise) return cachedDataPromise;
-  cachedDataPromise = (async () => {
+/** Loads & caches our v2 1:1 oak binary pack (`public/models/hero-oak.bin`). */
+export function loadHeroOakData(): Promise<ParsedOakV2> {
+  if (cachedV2Promise) return cachedV2Promise;
+  cachedV2Promise = (async () => {
     const res = await fetch("/models/hero-oak.bin");
     if (!res.ok) throw new Error(`hero-oak.bin HTTP ${res.status}`);
-    let buf: ArrayBuffer;
     const raw = await res.arrayBuffer();
-    // Detect whether CDN already auto-decompressed gzip or served raw gzip bytes (magic 0x1f 0x8b)
     const magic = new Uint8Array(raw, 0, 2);
-    if (magic[0] === 0x1f && magic[1] === 0x8b) {
-      const ds = new DecompressionStream("gzip");
-      buf = await new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer();
-    } else {
-      buf = raw;
-    }
+    const buf = magic[0] === 0x1f && magic[1] === 0x8b
+      ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
+      : raw;
 
-    const view = new DataView(buf);
-    const headerLen = view.getUint32(0, true);
-    const headerStr = new TextDecoder().decode(new Uint8Array(buf, 4, headerLen)).replace(/\0+$/, "");
-    const info = JSON.parse(headerStr) as {
+    const dv = new DataView(buf);
+    const headerLen = dv.getUint32(0, true);
+    const info = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headerLen)).replace(/\0+$/, "")) as {
+      v: number;
       woodVerts: number;
       woodIndices: number;
-      clusters: number;
+      shoots: number;
+      protos: number;
+      boughs: number;
+      sides: number;
+      twig: number;
       qmax: number;
+      beamLen: number;
+      protoCountLen: number;
+      protoLeafLen: number;
     };
 
     const align4 = (n: number) => (n + 3) & ~3;
     let off = 4 + headerLen;
-    const readView = <T extends ArrayBufferView>(Ctor: new (b: ArrayBuffer, o: number, l: number) => T, count: number, bpe: number): T => {
+    const read = <T extends ArrayBufferView>(Ctor: new (b: ArrayBuffer, o: number, l: number) => T, count: number, bpe: number): T => {
       const out = new Ctor(buf, off, count);
       off += align4(count * bpe);
       return out;
     };
 
-    const woodPosU16 = readView(Uint16Array, info.woodVerts * 3, 2);
-    const woodNorI8 = readView(Int8Array, info.woodVerts * 3, 1);
-    const woodAOU8 = readView(Uint8Array, info.woodVerts, 1);
-    const woodIdxU16 = readView(Uint16Array, info.woodIndices, 2);
-    const clustPos = readView(Uint16Array, info.clusters * 3, 2).slice();
-    const clustDir = readView(Int8Array, info.clusters * 3, 1).slice();
-    const clustMeta = readView(Uint8Array, info.clusters * 4, 1).slice();
+    const woodPosU16 = read(Uint16Array, info.woodVerts * 3, 2);
+    const woodNorI8 = read(Int8Array, info.woodVerts * 3, 1);
+    const woodAOU8 = read(Uint8Array, info.woodVerts, 1);
+    const woodHangU8 = read(Uint8Array, info.woodVerts * 4, 1);
+    const woodSideU16 = read(Uint16Array, info.woodVerts, 2);
+    const woodIdxU16 = read(Uint16Array, info.woodIndices, 2);
 
-    // Unpack wood positions, normals & pre-baked canopy AO into one shared GPU BufferGeometry!
+    const beam = read(Float32Array, info.beamLen, 4).slice();
+    const protoCount = read(Uint8Array, info.protoCountLen, 1).slice();
+    const protoLeaf = read(Float32Array, info.protoLeafLen, 4).slice();
+
+    const shootPos = read(Uint16Array, info.shoots * 4, 2).slice();
+    const shootAxis = read(Int8Array, info.shoots * 6, 1).slice();
+    const shootMeta = read(Uint8Array, info.shoots * 4, 1).slice();
+    const shootHang = read(Uint8Array, info.shoots * 3, 1).slice();
+    const shootSide = read(Uint16Array, info.shoots, 2).slice();
+    const shootChroma = read(Uint8Array, info.shoots * 3, 1).slice();
+
+    // Unpack crisp trunk + roots + boughs + 2,400 twigs geometry with real Sway bone weights!
     const posF32 = new Float32Array(info.woodVerts * 3);
     const norF32 = new Float32Array(info.woodVerts * 3);
     const aoF32 = new Float32Array(info.woodVerts);
+    const hangF32 = new Float32Array(info.woodVerts * 4);
     for (let i = 0; i < info.woodVerts; i++) {
       posF32[i * 3] = (woodPosU16[i * 3] / 65535) * 2.9 - 1.45;
       posF32[i * 3 + 1] = (woodPosU16[i * 3 + 1] / 65535) * 2.3 - 0.1;
       posF32[i * 3 + 2] = (woodPosU16[i * 3 + 2] / 65535) * 2.9 - 1.45;
+
       const nx = woodNorI8[i * 3] / 127;
       const ny = woodNorI8[i * 3 + 1] / 127;
       const nz = woodNorI8[i * 3 + 2] / 127;
@@ -178,45 +212,78 @@ export function loadHeroOakData(): Promise<ParsedOakData> {
       norF32[i * 3] = nx / nl;
       norF32[i * 3 + 1] = ny / nl;
       norF32[i * 3 + 2] = nz / nl;
-      // Smoothly lift deep interior branch AO so trunks & inner forks remain warm and sculptural
-      const rawAO = (woodAOU8[i] / 255) ** 1.4;
-      aoF32[i] = 0.28 + 0.72 * Math.min(1, rawAO * 1.45);
+
+      const rawAO = (woodAOU8[i] / 255) ** 1.35;
+      aoF32[i] = 0.24 + 0.76 * Math.min(1, rawAO * 1.4);
+
+      hangF32[i * 4] = woodHangU8[i * 4];              // boughIdx (255 = trunk)
+      hangF32[i * 4 + 1] = woodHangU8[i * 4 + 1] / 255;// boughW
+      hangF32[i * 4 + 2] = woodSideU16[i];             // sideIdx (65535 = none)
+      hangF32[i * 4 + 3] = woodHangU8[i * 4 + 2] / 255;// sideW
     }
 
     const woodGeo = new THREE.BufferGeometry();
     woodGeo.setAttribute("position", new THREE.BufferAttribute(posF32, 3));
     woodGeo.setAttribute("normal", new THREE.BufferAttribute(norF32, 3));
     woodGeo.setAttribute("aWoodAO", new THREE.BufferAttribute(aoF32, 1));
+    woodGeo.setAttribute("aWoodHang", new THREE.BufferAttribute(hangF32, 4));
     woodGeo.setIndex(new THREE.BufferAttribute(woodIdxU16.slice(), 1));
     woodGeo.computeBoundingSphere();
     woodGeo.userData.shared = true;
+    woodGeo.userData.cached = true;
+
+    const protoGeos = buildPrototypeGeometries(info.protos, protoCount, protoLeaf, info.twig);
 
     return {
       woodGeo,
-      clusters: info.clusters,
-      clustPos,
-      clustDir,
-      clustMeta,
+      shoots: info.shoots,
+      protos: info.protos,
+      boughs: info.boughs,
+      sides: info.sides,
+      twig: info.twig,
       qmax: info.qmax,
+      beam,
+      protoCount,
+      protoLeaf,
+      shootPos,
+      shootAxis,
+      shootMeta,
+      shootHang,
+      shootSide,
+      shootChroma,
+      protoGeos,
     };
   })().catch((err) => {
-    cachedDataPromise = null;
+    cachedV2Promise = null;
+    console.error("[hero-oak] Failed to load hero-oak.bin:", err);
     throw err;
   });
-  return cachedDataPromise;
+  return cachedV2Promise;
 }
 
-/** Triplanar weathered English Oak bark material (faithful to @thebuggeddev's cork ridges, moss & winter snow!). */
-function createOakBarkMaterial(barkTex: THREE.Texture, wind: { value: number }, snowAmt: number, isSakura: boolean): THREE.MeshStandardMaterial {
+/** Authentic weathered dark English oak bark material driven by real GPU Sway beam bending (`tb`, `tc`)! */
+function createOakBarkMaterial(
+  barkTex: THREE.Texture,
+  sway: OakSway,
+  snowAmt: number,
+  isSakura: boolean,
+): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: "#ffffff",
     roughness: 0.90,
     metalness: 0.0,
   });
 
+  const tbSize = new THREE.Vector2(sway.nb, 4);
+  const tcSize = new THREE.Vector2(64, Math.ceil(sway.ns / 64) * 2);
+
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBarkTex = { value: barkTex };
-    shader.uniforms.uWind = wind;
+    shader.uniforms.uSwayB = { value: sway.tb };
+    shader.uniforms.uSwayC = { value: sway.tc };
+    shader.uniforms.uSwayBSize = { value: tbSize };
+    shader.uniforms.uSwayCSize = { value: tcSize };
+    shader.uniforms.uLean = { value: sway.lean };
     shader.uniforms.uSnow = { value: snowAmt };
     shader.uniforms.uSakuraBark = { value: isSakura ? 1.0 : 0.0 };
 
@@ -225,23 +292,64 @@ function createOakBarkMaterial(barkTex: THREE.Texture, wind: { value: number }, 
         "#include <common>",
         `#include <common>
         attribute float aWoodAO;
-        uniform float uWind;
+        attribute vec4 aWoodHang;
+        uniform sampler2D uSwayB;
+        uniform sampler2D uSwayC;
+        uniform vec2 uSwayBSize;
+        uniform vec2 uSwayCSize;
+        uniform vec3 uLean;
         varying vec3 vObjPos;
         varying vec3 vObjNrm;
-        varying float vWoodAO;`,
+        varying float vWoodAO;
+        vec3 oakRoll( vec3 v, vec3 w ) {
+          vec3 q = cross( w, v );
+          return v + q + cross( w, q ) * 0.5;
+        }
+        vec4 oakRead( sampler2D tex, vec2 sz, float cx, float cy ) {
+          return texture2D( tex, ( vec2( cx, cy ) + 0.5 ) / sz );
+        }`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+        vObjPos = position;
+        vObjNrm = normal;
+        vWoodAO = aWoodAO;
+        vec3 woodBendPos = position;
+        vec3 woodBendW = vec3( 0.0 );
+        {
+          float b = aWoodHang.x;
+          float s = aWoodHang.y;
+          float c = aWoodHang.z;
+          float t = aWoodHang.w;
+          if ( b < 254.0 ) {
+            if ( c < 65000.0 ) {
+              float cx = mod( c, 64.0 );
+              float cy = floor( c / 64.0 ) * 2.0;
+              vec3 cr = oakRead( uSwayC, uSwayCSize, cx, cy ).xyz;
+              vec3 ck = oakRead( uSwayC, uSwayCSize, cx, cy + 1.0 ).xyz * ( t * ( 3.0 - t ) * 0.5 );
+              woodBendPos = cr + oakRoll( woodBendPos - cr, ck );
+              woodBendW += ck;
+            }
+            vec3 br = oakRead( uSwayB, uSwayBSize, b, 0.0 ).xyz;
+            vec3 bk = oakRead( uSwayB, uSwayBSize, b, 1.0 ).xyz * ( s * ( 3.0 - s ) * 0.5 );
+            vec3 bLean = oakRead( uSwayB, uSwayBSize, b, 2.0 ).xyz;
+            vec3 bTwist = oakRead( uSwayB, uSwayBSize, b, 3.0 ).xyz;
+            vec3 v = oakRoll( woodBendPos - br, bk );
+            woodBendPos = br + v + bLean + cross( bTwist, v );
+            woodBendW += bk + bTwist;
+          } else {
+            float g = ( woodBendPos.y * woodBendPos.y ) * 0.25;
+            woodBendPos.x += uLean.x * g;
+            woodBendPos.z += uLean.z * g;
+          }
+          objectNormal = normalize( objectNormal + cross( woodBendW, objectNormal ) );
+        }`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        vObjPos = position;
-        vObjNrm = normal;
-        vWoodAO = aWoodAO;
-        // Subtle organic trunk & bough sway higher up in the crown
-        float bendH = clamp( ( position.y - 0.15 ) / 1.75, 0.0, 1.0 );
-        float swayX = sin( uWind * 0.92 + position.z * 1.4 ) * 0.014 * bendH * bendH;
-        float swayZ = cos( uWind * 0.76 + position.x * 1.3 ) * 0.011 * bendH * bendH;
-        transformed.x += swayX;
-        transformed.z += swayZ;`,
+        transformed = woodBendPos;`,
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -259,74 +367,75 @@ function createOakBarkMaterial(barkTex: THREE.Texture, wind: { value: number }, 
         "#include <color_fragment>",
         `#include <color_fragment>
         {
-          // Seamless triplanar projection of @thebuggeddev's real English oak bark height/AO/cork-plate texture!
+          // Triplanar projection of @thebuggeddev's REAL furrowed oak bark (zero UV seam breaks!)
           vec3 nAbs = pow( abs( normalize( vObjNrm ) ), vec3( 4.0 ) );
           nAbs /= max( nAbs.x + nAbs.y + nAbs.z, 1e-4 );
-          vec3 bX = texture2D( uBarkTex, vec2( vObjPos.z * 2.4, vObjPos.y * 1.35 ) ).rgb;
-          vec3 bY = texture2D( uBarkTex, vec2( vObjPos.x * 2.4, vObjPos.z * 2.4 ) ).rgb;
-          vec3 bZ = texture2D( uBarkTex, vec2( vObjPos.x * 2.4, vObjPos.y * 1.35 ) ).rgb;
+          vec3 bX = texture2D( uBarkTex, vec2( vObjPos.z * 3.2, vObjPos.y * 1.9 ) ).rgb;
+          vec3 bY = texture2D( uBarkTex, vec2( vObjPos.x * 3.2, vObjPos.z * 3.2 ) ).rgb;
+          vec3 bZ = texture2D( uBarkTex, vec2( vObjPos.x * 3.2, vObjPos.y * 1.9 ) ).rgb;
           vec3 barkSample = bX * nAbs.x + bY * nAbs.y + bZ * nAbs.z;
 
           float h = barkSample.r;
           float bAO = barkSample.g;
           float plateId = barkSample.b;
 
-          // Classic weathered English oak cork plates vs deep dark fissures (or smooth darker sakura cherry bark!)
-          vec3 valley = mix( vec3( 0.075, 0.056, 0.042 ), vec3( 0.068, 0.048, 0.048 ), uSakuraBark );
+          // Deep authentic weathered grey-brown English oak cork bark (matches @thebuggeddev reference!)
+          vec3 valley = mix( vec3( 0.036, 0.028, 0.022 ), vec3( 0.042, 0.028, 0.030 ), uSakuraBark );
           vec3 ridge = mix(
-            mix( vec3( 0.195, 0.172, 0.138 ), vec3( 0.340, 0.308, 0.258 ), clamp( h * 0.72 + plateId * 0.42, 0.0, 1.0 ) ),
-            mix( vec3( 0.165, 0.118, 0.115 ), vec3( 0.270, 0.205, 0.195 ), clamp( h * 0.65 + plateId * 0.35, 0.0, 1.0 ) ),
+            mix( vec3( 0.125, 0.110, 0.092 ), vec3( 0.255, 0.232, 0.198 ), clamp( h * 0.72 + plateId * 0.42, 0.0, 1.0 ) ),
+            mix( vec3( 0.120, 0.082, 0.082 ), vec3( 0.210, 0.155, 0.150 ), clamp( h * 0.65 + plateId * 0.35, 0.0, 1.0 ) ),
             uSakuraBark
           );
-          vec3 col = mix( valley, ridge, smoothstep( 0.14, 0.58, h * ( 0.45 + 0.55 * bAO ) ) );
-          // Subtle mossy algae tint along the base roots & upward-facing lower trunk crevices (off in snow)
-          float moss = smoothstep( 0.62, 0.02, vObjPos.y ) * smoothstep( -0.1, 0.65, vObjNrm.y ) * ( 1.0 - uSnow );
-          col = mix( col, col * vec3( 0.72, 0.92, 0.48 ) + vec3( 0.014, 0.032, 0.006 ), moss * 0.38 );
-          // Apply real pre-baked canopy self-shadowing AO from light-2.json
-          col *= ( 0.48 + 0.58 * vWoodAO ) * ( 0.65 + 0.35 * bAO );
-          // Crisp natural winter snow resting on upper surfaces of trunk flare & gnarled limbs!
+          vec3 col = mix( valley, ridge, smoothstep( 0.12, 0.56, h * ( 0.42 + 0.58 * bAO ) ) );
+          // Subtle mossy lichen near flared roots & lower bark crevices
+          float moss = smoothstep( 0.48, 0.0, vObjPos.y ) * smoothstep( -0.1, 0.65, vObjNrm.y ) * ( 1.0 - uSnow );
+          col = mix( col, col * vec3( 0.70, 0.90, 0.46 ) + vec3( 0.010, 0.024, 0.004 ), moss * 0.36 );
+          col *= ( 0.38 + 0.66 * vWoodAO ) * ( 0.60 + 0.40 * bAO );
           if ( uSnow > 0.01 ) {
-            float snowMask = smoothstep( 0.38, 0.80, normalize( vObjNrm ).y + ( h - 0.5 ) * 0.28 ) * uSnow;
+            float snowMask = smoothstep( 0.36, 0.78, normalize( vObjNrm ).y + ( h - 0.5 ) * 0.28 ) * uSnow;
             col = mix( col, vec3( 0.90, 0.94, 0.99 ), snowMask * 0.88 );
           }
           diffuseColor.rgb *= col;
         }`,
       );
   };
-  mat.customProgramCacheKey = () => `hero-oak-bark-v1-${snowAmt > 0 ? "snow" : "dry"}-${isSakura ? "sakura" : "oak"}`;
+  mat.customProgramCacheKey = () => `hero-oak-bark-v2-${snowAmt > 0 ? "snow" : "dry"}-${isSakura ? "sakura" : "oak"}`;
   return mat;
 }
 
-/** Resolves rich botanical 3-stop shaded→mid→sunlit + backlit color palette for any season or custom color! */
-function canopyPalette(season: HeroTreeSeason, color?: ColorName) {
+/** Resolves 1:1 authentic botanical leaf/blossom colors (upper face, underside, veins, backlit thru) per season or custom color! */
+function leafPalette(season: HeroTreeSeason, color?: ColorName) {
   if (season === "sakura") {
     if (color && color !== "pink") {
       const t = toneFor(color, "soft", "rose");
       return {
-        deep: new THREE.Color(mix(t.base, "#201830", 0.22)),
-        mid: new THREE.Color(t.body),
-        lit: new THREE.Color(mix(t.edge, "#ffffff", 0.42)),
+        topDark: new THREE.Color(mix(t.base, "#1a1428", 0.22)),
+        topLit: new THREE.Color(mix(t.edge, "#ffffff", 0.42)),
+        bot: new THREE.Color(t.body),
+        vein: new THREE.Color(mix(t.base, "#ffffff", 0.55)),
         thru: new THREE.Color(t.sheen),
-        autumnMode: false,
+        autumnMode: 0,
         useBlossoms: true,
       };
     }
     return {
-      deep: new THREE.Color("#c96588"),
-      mid: new THREE.Color("#f7afc6"),
-      lit: new THREE.Color("#fff0f5"),
+      topDark: new THREE.Color("#d47496"),
+      topLit: new THREE.Color("#fff0f6"),
+      bot: new THREE.Color("#f7b2ca"),
+      vein: new THREE.Color("#e886aa"),
       thru: new THREE.Color("#ff9ec0"),
-      autumnMode: false,
+      autumnMode: 0,
       useBlossoms: true,
     };
   }
   if (season === "autumn") {
     return {
-      deep: new THREE.Color("#7d2712"),
-      mid: new THREE.Color("#d96b18"),
-      lit: new THREE.Color("#f2be2c"),
+      topDark: new THREE.Color("#7d2712"),
+      topLit: new THREE.Color("#f2be2c"),
+      bot: new THREE.Color("#c46e28"),
+      vein: new THREE.Color("#d69838"),
       thru: new THREE.Color("#f58c1b"),
-      autumnMode: true,
+      autumnMode: 1,
       useBlossoms: false,
     };
   }
@@ -334,147 +443,365 @@ function canopyPalette(season: HeroTreeSeason, color?: ColorName) {
     if (color && color !== "white") {
       const t = toneFor(color, "soft", "rose");
       return {
-        deep: new THREE.Color(mix(t.base, "#8aa4c2", 0.45)),
-        mid: new THREE.Color(mix(t.body, "#d9e8f8", 0.52)),
-        lit: new THREE.Color("#f7fbff"),
-        thru: new THREE.Color(mix(t.edge, "#c6e0ff", 0.5)),
-        autumnMode: false,
+        topDark: new THREE.Color(mix(t.base, "#809ab8", 0.42)),
+        topLit: new THREE.Color("#f5faff"),
+        bot: new THREE.Color(mix(t.body, "#d2e4f8", 0.5)),
+        vein: new THREE.Color("#ffffff"),
+        thru: new THREE.Color(mix(t.edge, "#b8dcff", 0.5)),
+        autumnMode: 0,
         useBlossoms: color === "pink" || color === "lavender" || color === "red",
       };
     }
     return {
-      deep: new THREE.Color("#8da2ba"),
-      mid: new THREE.Color("#d4e2f0"),
-      lit: new THREE.Color("#ffffff"),
+      topDark: new THREE.Color("#889fb8"),
+      topLit: new THREE.Color("#ffffff"),
+      bot: new THREE.Color("#cddced"),
+      vein: new THREE.Color("#e8f2fc"),
       thru: new THREE.Color("#b8d4f0"),
-      autumnMode: false,
+      autumnMode: 0,
       useBlossoms: false,
     };
   }
   if (season === "spring") {
     return {
-      deep: new THREE.Color("#33661d"),
-      mid: new THREE.Color("#6bb332"),
-      lit: new THREE.Color("#b2df54"),
+      topDark: new THREE.Color("#2e6218"),
+      topLit: new THREE.Color("#a8dc4a"),
+      bot: new THREE.Color("#68a836"),
+      vein: new THREE.Color("#b8e462"),
       thru: new THREE.Color("#9ce034"),
-      autumnMode: false,
+      autumnMode: 0,
       useBlossoms: false,
     };
   }
   if (season === "custom" && color) {
     const t = toneFor(color, "true", "rose");
-    const isBlossomColor = color === "pink" || color === "white" || color === "lavender";
+    const isBlossom = color === "pink" || color === "white" || color === "lavender";
     return {
-      deep: new THREE.Color(mix(t.base, "#1a1822", 0.25)),
-      mid: new THREE.Color(t.body),
-      lit: new THREE.Color(mix(t.edge, "#fffaf0", 0.32)),
+      topDark: new THREE.Color(mix(t.base, "#14121c", 0.28)),
+      topLit: new THREE.Color(mix(t.edge, "#fffaf0", 0.34)),
+      bot: new THREE.Color(t.body),
+      vein: new THREE.Color(mix(t.edge, "#ffffff", 0.4)),
       thru: new THREE.Color(t.sheen),
-      autumnMode: false,
-      useBlossoms: isBlossomColor,
+      autumnMode: 0,
+      useBlossoms: isBlossom,
     };
   }
-  // Classic @thebuggeddev sunlit English Oak summer green!
+  // Exact @thebuggeddev sunlit English Oak summer palette (deep forest shaded interior + crisp sunlit olive-green tips!)
   return {
-    deep: new THREE.Color("#223f15"),
-    mid: new THREE.Color("#497527"),
-    lit: new THREE.Color("#88ab3e"),
-    thru: new THREE.Color("#79b32e"),
-    autumnMode: false,
+    topDark: new THREE.Color("#16300c"),
+    topLit: new THREE.Color("#7ba434"),
+    bot: new THREE.Color("#4a6c2d"),
+    vein: new THREE.Color("#90b248"),
+    thru: new THREE.Color("#78b428"),
+    autumnMode: 0,
     useBlossoms: false,
   };
 }
 
-/** Instanced 1-draw-call canopy shader with 2x2 sprite atlas, real wind flutter & sunlit backlit leaf glow! */
-function createOakCanopyMaterial(
+/**
+ * Custom shadow-map depth material for the instanced 3D oak leaves: transforms every leaf to its true canopy
+ * world position (preventing 224k-quad origin overdraw / GPU TDR!) and alpha-cuts the lobed oak silhouette so
+ * the meadow beneath receives @thebuggeddev's REAL dappled leaf-lacework shadow!
+ */
+function createOakLeafDepthMaterial(
   atlas: THREE.Texture,
-  wind: { value: number },
-  thruColor: THREE.Color,
-  sunset: boolean,
-  night: boolean,
-): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({
-    color: "#ffffff",
-    map: atlas,
-    alphaTest: 0.44,
-    roughness: 0.72,
-    metalness: 0.0,
+  sway: OakSway,
+  leafScale: number,
+): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
     side: THREE.DoubleSide,
   });
+  const texSize = new THREE.Vector2(sway.shootTexW, sway.shootTexH);
 
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWind = wind;
-    shader.uniforms.uThruColor = { value: thruColor.clone() };
-    shader.uniforms.uBacklitStr = { value: night ? 0.14 : sunset ? 0.42 : 0.28 };
+    shader.uniforms.uLeafAtlas = { value: atlas };
+    shader.uniforms.uTA = { value: sway.tA };
+    shader.uniforms.uTZ = { value: sway.tZ };
+    shader.uniforms.uTY = { value: sway.tY };
+    shader.uniforms.uTexSize = { value: texSize };
+    shader.uniforms.uLeafScale = { value: leafScale };
 
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
         `#include <common>
-        attribute vec2 aTileOff;
-        attribute vec2 aLeafAnim;
-        uniform float uWind;
-        varying vec2 vAtlasUv;`,
-      )
-      .replace(
-        "#include <uv_vertex>",
-        `#include <uv_vertex>
-        vAtlasUv = uv * 0.5 + aTileOff;`,
+        attribute float iShootId;
+        attribute vec3 aLeafFoot;
+        attribute vec3 aLeafDir;
+        attribute vec3 aLeafNrm;
+        attribute vec4 aLeafMeta;
+        uniform sampler2D uTA;
+        uniform sampler2D uTZ;
+        uniform sampler2D uTY;
+        uniform vec2 uTexSize;
+        uniform float uLeafScale;
+        varying vec2 vDepthLeafUv;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        // Living breeze sway + individual twig-tip leaf flutter on the GPU (zero CPU loop overhead!)
-        float ph = aLeafAnim.x;
-        float mob = aLeafAnim.y;
-        float flutter = sin( uWind * 2.15 + ph ) * 0.032 * mob;
-        float gust = cos( uWind * 1.18 + ph * 0.65 ) * 0.024 * mob;
-        transformed.x += flutter * ( uv.y - 0.5 ) * 2.0 + gust * 0.5;
-        transformed.y += sin( uWind * 2.8 + ph * 1.4 ) * 0.014 * mob;
-        transformed.z += gust * ( uv.x - 0.5 ) * 2.0;`,
+        {
+          float cx = mod( iShootId, uTexSize.x );
+          float cy = floor( iShootId / uTexSize.x );
+          vec2 cellUv = ( vec2( cx, cy ) + 0.5 ) / uTexSize;
+          vec4 A = texture2D( uTA, cellUv );
+          vec3 Z = normalize( texture2D( uTZ, cellUv ).xyz );
+          vec3 Y = normalize( texture2D( uTY, cellUv ).xyz );
+          vec3 X = normalize( cross( Y, Z ) );
+          vec3 d = normalize( aLeafDir );
+          vec3 n = normalize( aLeafNrm );
+          vec3 s = normalize( cross( d, n ) );
+          float L = aLeafMeta.x * uLeafScale;
+          vec3 localLeaf = vec3( aLeafFoot.x, aLeafFoot.y, aLeafFoot.z * A.w )
+            + ( d * position.x + s * position.y ) * L;
+          transformed = A.xyz + X * localLeaf.x + Y * localLeaf.y + Z * localLeaf.z;
+          float form = floor( aLeafMeta.w );
+          float colF = mod( form, 3.0 );
+          float rowF = 1.0 - floor( form / 3.0 );
+          vDepthLeafUv = vec2( ( colF + clamp( uv.x, 0.004, 0.996 ) ) / 3.0, ( rowF + clamp( uv.y, 0.004, 0.996 ) ) / 2.0 );
+        }`,
       );
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-        uniform vec3 uThruColor;
-        uniform float uBacklitStr;
-        varying vec2 vAtlasUv;`,
+        uniform sampler2D uLeafAtlas;
+        varying vec2 vDepthLeafUv;`,
       )
       .replace(
-        "#include <map_fragment>",
-        `#ifdef USE_MAP
-          vec4 sampledDiffuseColor = texture2D( map, vAtlasUv );
-          diffuseColor *= sampledDiffuseColor;
-        #endif`,
-      )
-      .replace(
-        "#include <lights_fragment_end>",
-        `#include <lights_fragment_end>
-        // Botanical sunlit translucency & soft bounce inside the layered oak crown!
-        {
-          float lumaL = dot( reflectedLight.directDiffuse, vec3( 0.299, 0.587, 0.114 ) );
-          reflectedLight.directDiffuse += uThruColor * diffuseColor.rgb * uBacklitStr * ( 0.35 + 0.65 * smoothstep( 0.05, 0.55, lumaL ) );
-          reflectedLight.indirectDiffuse *= vec3( 1.04, 1.03, 0.98 );
-        }`,
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+        if ( texture2D( uLeafAtlas, vDepthLeafUv ).a < 0.45 ) discard;`,
       );
   };
-  mat.customProgramCacheKey = () => `hero-oak-canopy-v1-${sunset ? "sun" : night ? "night" : "day"}`;
+  mat.customProgramCacheKey = () => "hero-oak-leaf-depth-v2";
   return mat;
 }
 
 /**
- * Builds the centerpiece Realistic 3D Oak Tree ("Realistic 3D Oak Tree" by @thebuggeddev) ready to drop into ANY
- * Aphrodite flower field, meadow, sakura hill, autumn grove, winter snowfield, aurora night, or character scene!
+ * 1:1 Individual-Leaf Instanced Material (renders ~224,400 REAL curved 3D lobed oak leaves driven by `OakSway`
+ * textures `tA/tZ/tY/tD` + baked `light-2.json` canopy irradiance `tMeta` + `skin.json` 6-form leaf atlas!).
+ */
+function createOakLeafMaterial(
+  atlas: THREE.Texture,
+  sway: OakSway,
+  tMeta: THREE.DataTexture,
+  tChroma: THREE.DataTexture,
+  pal: ReturnType<typeof leafPalette>,
+  leafScale: number,
+  wind: { value: number },
+  sunset: boolean,
+  night: boolean,
+): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    roughness: 0.56,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  const texSize = new THREE.Vector2(sway.shootTexW, sway.shootTexH);
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLeafAtlas = { value: atlas };
+    shader.uniforms.uTA = { value: sway.tA };
+    shader.uniforms.uTZ = { value: sway.tZ };
+    shader.uniforms.uTY = { value: sway.tY };
+    shader.uniforms.uTD = { value: sway.tD };
+    shader.uniforms.uTMeta = { value: tMeta };
+    shader.uniforms.uTChroma = { value: tChroma };
+    shader.uniforms.uTexSize = { value: texSize };
+    shader.uniforms.uWind = wind;
+    shader.uniforms.uLeafScale = { value: leafScale };
+    shader.uniforms.uTopDark = { value: pal.topDark };
+    shader.uniforms.uTopLit = { value: pal.topLit };
+    shader.uniforms.uBot = { value: pal.bot };
+    shader.uniforms.uVein = { value: pal.vein };
+    shader.uniforms.uThru = { value: pal.thru };
+    shader.uniforms.uAutumn = { value: pal.autumnMode };
+    shader.uniforms.uBacklit = { value: night ? 0.16 : sunset ? 0.48 : 0.34 };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        attribute float iShootId;
+        attribute vec3 aLeafFoot;
+        attribute vec3 aLeafDir;
+        attribute vec3 aLeafNrm;
+        attribute vec4 aLeafMeta;
+        uniform sampler2D uTA;
+        uniform sampler2D uTZ;
+        uniform sampler2D uTY;
+        uniform sampler2D uTD;
+        uniform sampler2D uTMeta;
+        uniform sampler2D uTChroma;
+        uniform vec2 uTexSize;
+        uniform float uWind;
+        uniform float uLeafScale;
+        varying vec2 vLeafAtlasUv;
+        varying vec4 vLeafInfo; // [ao, branchHue, leafRand, stir]
+        varying vec3 vLeafChroma;
+
+        float oakHash( float a, float b ) {
+          return fract( sin( a * 12.9898 + b * 78.233 ) * 43758.5453 );
+        }
+        float oakBladeH( float x, float y, float b, float f, float t ) {
+          float a = min( abs( y ), 0.5 );
+          float w = sin( x * 8.5 + t * 6.2832 + ( y > 0.0 ? 1.7 : 0.0 ) );
+          return b * x * x + f * a * ( 1.0 - 0.8 * a ) + w * a * 0.13;
+        }`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+        vec3 leafWorldLocalPos;
+        {
+          float cx = mod( iShootId, uTexSize.x );
+          float cy = floor( iShootId / uTexSize.x );
+          vec2 cellUv = ( vec2( cx, cy ) + 0.5 ) / uTexSize;
+
+          vec4 A = texture2D( uTA, cellUv );
+          vec3 Z = normalize( texture2D( uTZ, cellUv ).xyz );
+          vec3 Y = normalize( texture2D( uTY, cellUv ).xyz );
+          vec3 X = normalize( cross( Y, Z ) );
+          float stir = texture2D( uTD, cellUv ).w;
+          vec4 metaT = texture2D( uTMeta, cellUv );
+          vec3 chrT = texture2D( uTChroma, cellUv ).rgb;
+
+          float form = floor( aLeafMeta.w );
+          float tone = fract( aLeafMeta.w ) * 10.0;
+          float k1 = oakHash( iShootId * 0.13, tone + 0.7 );
+          float k2 = oakHash( tone + 3.1, iShootId * 0.27 );
+
+          // Live breeze + interactive brush leaf flutter (ported from @thebuggeddev leaves.js!)
+          float beat = 0.06 + stir * 0.55;
+          float ph = uWind * ( 4.2 + k1 * 3.8 ) + k2 * 6.2832;
+          float swing = sin( ph * 0.73 ) * beat * 0.42;
+          float pitch = sin( ph ) * beat * 0.48;
+          float roll = cos( ph * 1.21 ) * beat * 0.55;
+
+          vec3 d0 = normalize( aLeafDir );
+          vec3 n0 = normalize( aLeafNrm );
+          vec3 s0 = normalize( cross( d0, n0 ) );
+          vec3 d = normalize( d0 + s0 * swing + n0 * pitch );
+          vec3 n1 = normalize( n0 - d * dot( n0, d ) );
+          vec3 s1 = cross( d, n1 );
+          vec3 n = n1 * cos( roll ) + s1 * sin( roll );
+          vec3 s = cross( d, n );
+
+          float L = aLeafMeta.x * uLeafScale;
+          float px = position.x;
+          float py = position.y;
+          float pz = oakBladeH( px, py, aLeafMeta.y, aLeafMeta.z, fract( tone ) );
+
+          vec3 localLeaf = vec3( aLeafFoot.x, aLeafFoot.y, aLeafFoot.z * A.w )
+            + ( d * px + s * py + n * pz ) * L;
+
+          leafWorldLocalPos = A.xyz + X * localLeaf.x + Y * localLeaf.y + Z * localLeaf.z;
+          objectNormal = normalize( X * n.x + Y * n.y + Z * n.z );
+
+          // Exact 3x2 cell UV into oak-leaf-6.png / sakura-petal-6.png
+          float colF = mod( form, 3.0 );
+          float rowF = 1.0 - floor( form / 3.0 ); // WebGL flipY=true puts row 0 at top (v=0.5..1.0)!
+          vLeafAtlasUv = vec2( ( colF + clamp( uv.x, 0.004, 0.996 ) ) / 3.0, ( rowF + clamp( uv.y, 0.004, 0.996 ) ) / 2.0 );
+          float aoTop = metaT.z;
+          float aoBot = metaT.w;
+          float aoMix = mix( aoBot, aoTop, 0.5 + 0.5 * clamp( objectNormal.y, -1.0, 1.0 ) );
+          vLeafInfo = vec4( aoMix, metaT.y, k1, k2 );
+          vLeafChroma = chrT;
+        }`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        transformed = leafWorldLocalPos;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform sampler2D uLeafAtlas;
+        uniform vec3 uTopDark;
+        uniform vec3 uTopLit;
+        uniform vec3 uBot;
+        uniform vec3 uVein;
+        uniform vec3 uThru;
+        uniform float uAutumn;
+        uniform float uBacklit;
+        varying vec2 vLeafAtlasUv;
+        varying vec4 vLeafInfo;
+        varying vec3 vLeafChroma;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        {
+          vec4 lTex = texture2D( uLeafAtlas, vLeafAtlasUv );
+          if ( lTex.a < 0.45 ) discard;
+          float bladeH = lTex.r;
+          float vein = lTex.g;
+          float edgeDist = lTex.b;
+
+          float ao = vLeafInfo.x;
+          float branchHue = vLeafInfo.y;
+          float k1 = vLeafInfo.z;
+          float k2 = vLeafInfo.w;
+
+          vec3 topCol;
+          if ( uAutumn > 0.5 ) {
+            // Exact @thebuggeddev branch-by-branch autumn progression: green -> yellow -> amber -> russet!
+            float age = clamp( branchHue * 0.56 + k1 * 0.48 + ( 1.0 - edgeDist ) * 0.18 - vein * 0.12, 0.0, 1.1 );
+            vec3 a1 = mix( vec3( 0.11, 0.18, 0.03 ), vec3( 0.62, 0.50, 0.06 ), smoothstep( 0.08, 0.34, age ) );
+            vec3 a2 = mix( a1, vec3( 0.78, 0.36, 0.05 ), smoothstep( 0.32, 0.58, age ) );
+            vec3 a3 = mix( a2, vec3( 0.56, 0.15, 0.04 ), smoothstep( 0.58, 0.86, age ) );
+            topCol = mix( a3, vec3( 0.28, 0.11, 0.04 ), smoothstep( 0.86, 1.10, age ) );
+          } else {
+            // Rich sunlit English oak / sakura / custom gradient with natural leaf-to-leaf warmth & tint!
+            float grad = clamp( k1 * 0.52 + branchHue * 0.32 + ao * 0.30, 0.0, 1.0 );
+            topCol = mix( uTopDark, uTopLit, grad );
+            vec3 tint = mix( vec3( 1.14, 1.04, 0.84 ), vec3( 0.84, 0.94, 1.08 ), k2 );
+            topCol *= tint;
+          }
+
+          vec3 leafCol = gl_FrontFacing ? topCol : mix( uBot, topCol, 0.45 );
+          // Crisp raised oak veins from skin.json!
+          leafCol = mix( leafCol, uVein, vein * 0.52 );
+          // Subtle blade surface relief & real pre-baked light-2.json canopy self-shadowing AO + bounce chroma!
+          leafCol *= ( 0.84 + 0.30 * bladeH );
+          float canopyShade = 0.22 + 0.96 * pow( clamp( ao, 0.0, 1.0 ), 0.92 );
+          leafCol *= canopyShade * mix( vec3( 1.0 ), vLeafChroma * 1.45, 0.35 );
+          diffuseColor.rgb *= leafCol;
+        }`,
+      )
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+        {
+          // Translucent sunlit leaf glow (backlit chlorophyll / pink blossom radiance!)
+          float lumaD = dot( reflectedLight.directDiffuse, vec3( 0.299, 0.587, 0.114 ) );
+          reflectedLight.directDiffuse += uThru * diffuseColor.rgb * uBacklit * ( 0.30 + 0.70 * smoothstep( 0.04, 0.55, lumaD ) );
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => `hero-oak-leaf-v2-${pal.autumnMode}-${sunset ? "sun" : night ? "night" : "day"}`;
+  return mat;
+}
+
+/**
+ * Builds the 1:1 Realistic 3D Oak Tree centerpiece (@thebuggeddev) with ~224,400 real individual 3D leaves,
+ * real 44+587 beam sway physics, live pointer brush interaction, and full seasonal/color theming!
  */
 export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
   const group = new THREE.Group();
   group.name = "HeroOakTree";
   const wind = options.wind ?? { value: 0 };
-  const targetHeight = options.height ?? 6.2; // 5x-8x taller than meadow flowers & characters!
-  // Source oak.json height is ~2.0 units (trunk root y=-0.06, crown top y=1.96)
+  const targetHeight = options.height ?? 6.6; // Monumental 6x-10x taller than meadow flowers & characters!
   const scaleFactor = targetHeight / 2.02;
-  const pal = canopyPalette(options.season, options.color);
+  const pal = leafPalette(options.season, options.color);
   const useBlossoms = options.blossoms ?? pal.useBlossoms;
   const snowAmt = options.season === "winter" ? 0.95 : options.snow ? 0.65 : 0.0;
   const isSakura = options.season === "sakura" || useBlossoms;
@@ -482,207 +809,266 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
 
   const ownedMaterials: THREE.Material[] = [];
   const ownedGeometries: THREE.BufferGeometry[] = [];
-  let driftMesh: THREE.InstancedMesh | null = null;
-  let driftData: { x: number; y: number; z: number; sp: number; ph: number; r: number; sz: number }[] = [];
-  const driftM = new THREE.Matrix4();
-  const driftQ = new THREE.Quaternion();
-  const driftE = new THREE.Euler();
-  const driftP = new THREE.Vector3();
-  const driftS = new THREE.Vector3();
+  const borrowedInstGeos: THREE.InstancedBufferGeometry[] = [];
+  const ownedTextures: THREE.Texture[] = [];
+  let sway: OakSway | null = null;
+  let treeRoot: THREE.Group | null = null;
+  let lastTime = -1;
   let disposed = false;
+
+  // Interactive loose leaves/petals pool (ambient drift for sakura/autumn + bursts from brushed branches in ALL seasons!)
+  const POOL = options.lite ? 60 : 120;
+  let looseMesh: THREE.InstancedMesh | null = null;
+  const looseState: { x: number; y: number; z: number; vx: number; vy: number; vz: number; ph: number; sz: number; life: number; ambient: boolean }[] = [];
+  const lm = new THREE.Matrix4(), lq = new THREE.Quaternion(), le = new THREE.Euler(), lp = new THREE.Vector3(), ls = new THREE.Vector3();
+  const invWorld = new THREE.Matrix4();
+  const invRot = new THREE.Matrix3();
+  const locO = new THREE.Vector3(), locD = new THREE.Vector3(), locP = new THREE.Vector3();
+
+  const spawnBurstLeaves = (localPos: THREE.Vector3, count: number) => {
+    let spawned = 0;
+    for (let i = 0; i < looseState.length && spawned < count; i++) {
+      const s = looseState[i];
+      if (!s.ambient && s.life <= 0) {
+        s.x = (localPos.x + (rnd() - 0.5) * 0.24) * scaleFactor;
+        s.y = (localPos.y + (rnd() - 0.5) * 0.16) * scaleFactor;
+        s.z = (localPos.z + (rnd() - 0.5) * 0.24) * scaleFactor;
+        s.vx = (rnd() - 0.5) * 0.45;
+        s.vy = -0.25 - rnd() * 0.35;
+        s.vz = (rnd() - 0.5) * 0.45;
+        s.ph = rnd() * Math.PI * 2;
+        s.sz = 0.75 + rnd() * 0.65;
+        s.life = 1.0;
+        spawned++;
+      }
+    }
+  };
 
   const ready = loadHeroOakData().then((data) => {
     if (disposed) return;
-    const tex = getOakTextures();
+    const tex = getTextures();
 
-    const treeRoot = new THREE.Group();
-    treeRoot.scale.setScalar(scaleFactor);
-    // Sink root flare cleanly ~0.04 units into the meadow turf so roots grip the ground with zero floating gap!
-    treeRoot.position.y = -0.025 * scaleFactor;
+    const root = new THREE.Group();
+    root.scale.setScalar(scaleFactor);
+    // Keep exposed flared oak roots clearly visible gripping the meadow ground (matching @thebuggeddev reference!)
+    root.position.y = 0.032 * scaleFactor;
+    treeRoot = root;
 
-    // 1. REAL Sculpted English Oak Trunk, Flared Roots, Gnarled Boughs & 720 Ranked Branches (1 draw call!)
-    const barkMat = createOakBarkMaterial(tex.bark, wind, snowAmt, isSakura);
+    // Select active shoot budget: full 22,000 (~224,400 real leaves!) on desktop, 10,500 (~107k) on mobile, 2,800 sparse in winter!
+    const activeShoots = options.season === "winter"
+      ? (options.lite ? 1800 : 3200)
+      : (options.lite ? 10500 : Math.min(22000, data.shoots));
+
+    const oakSway = new OakSway(data, activeShoots);
+    sway = oakSway;
+
+    // Upload static per-shoot meta (branchHue, aoTop, aoBot) & light-2 indirect chroma textures once!
+    const tw = oakSway.shootTexW;
+    const th = oakSway.shootTexH;
+    const metaBuf = new Uint8Array(tw * th * 4);
+    const chrBuf = new Uint8Array(tw * th * 4);
+    for (let i = 0; i < activeShoots; i++) {
+      metaBuf[i * 4]     = data.shootMeta[i * 4];
+      metaBuf[i * 4 + 1] = data.shootMeta[i * 4 + 1];
+      metaBuf[i * 4 + 2] = data.shootMeta[i * 4 + 2];
+      metaBuf[i * 4 + 3] = data.shootMeta[i * 4 + 3];
+      chrBuf[i * 4]      = data.shootChroma[i * 3];
+      chrBuf[i * 4 + 1]  = data.shootChroma[i * 3 + 1];
+      chrBuf[i * 4 + 2]  = data.shootChroma[i * 3 + 2];
+      chrBuf[i * 4 + 3]  = 255;
+    }
+    const tMeta = new THREE.DataTexture(metaBuf, tw, th, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tMeta.magFilter = tMeta.minFilter = THREE.NearestFilter;
+    tMeta.generateMipmaps = false;
+    tMeta.needsUpdate = true;
+    const tChroma = new THREE.DataTexture(chrBuf, tw, th, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tChroma.magFilter = tChroma.minFilter = THREE.NearestFilter;
+    tChroma.generateMipmaps = false;
+    tChroma.needsUpdate = true;
+    ownedTextures.push(tMeta, tChroma);
+
+    // 1. REAL Sculpted Oak Trunk, Flared Roots, Major Boughs & 2,400 Outer Branches (1 draw call + real Sway GPU bending!)
+    const barkMat = createOakBarkMaterial(tex.bark, oakSway, snowAmt, isSakura);
     ownedMaterials.push(barkMat);
     const woodMesh = new THREE.Mesh(data.woodGeo, barkMat);
     woodMesh.castShadow = true;
     woodMesh.receiveShadow = true;
+    woodMesh.frustumCulled = false;
     woodMesh.userData.noAO = true;
-    treeRoot.add(woodMesh);
+    root.add(woodMesh);
 
-    // 2. REAL Ranked Botanical Canopy (1 single InstancedMesh draw call — 60 FPS on desktop & phones!)
-    const density = options.season === "winter"
-      ? (options.lite ? 950 : 1650)
-      : (options.lite ? 3200 : 7200);
-    const count = Math.min(density, data.clusters);
-
-    const sprayGeo = getCrossedSprayGeometry().clone();
-    ownedGeometries.push(sprayGeo);
-
-    const tileOffs = new Float32Array(count * 2);
-    const leafAnims = new Float32Array(count * 2);
-    const matrices = new Float32Array(count * 16);
-    const colors = new Float32Array(count * 3);
-
-    const m4 = new THREE.Matrix4();
-    const pos = new THREE.Vector3();
-    const dir = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const spinQ = new THREE.Quaternion();
-    const sc = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    const col = new THREE.Color();
-    const autGold = new THREE.Color("#f0be2c");
-    const autOrange = new THREE.Color("#de6818");
-    const autRed = new THREE.Color("#a82c18");
-    const autOlive = new THREE.Color("#6e8026");
-
-    // Cluster card scale tuned cleanly to density so desktop & mobile BOTH show lacy, airy sunlit English oak twigs!
-    const densityBoost = options.season === "winter" ? 0.85 : options.lite ? 1.24 : 1.0;
-    const baseSpraySize = (useBlossoms ? 0.140 : 0.118) * densityBoost;
-
-    for (let i = 0; i < count; i++) {
-      const px = (data.clustPos[i * 3] / 65535) * 2.9 - 1.45;
-      const py = (data.clustPos[i * 3 + 1] / 65535) * 2.3 - 0.1;
-      const pz = (data.clustPos[i * 3 + 2] / 65535) * 2.9 - 1.45;
-      pos.set(px, py, pz);
-
-      dir.set(data.clustDir[i * 3] / 127, data.clustDir[i * 3 + 1] / 127, data.clustDir[i * 3 + 2] / 127);
-      if (dir.lengthSq() < 1e-4) dir.set(0, 1, 0);
-      else dir.normalize();
-
-      quat.setFromUnitVectors(up, dir);
-      spinQ.setFromAxisAngle(dir, rnd() * Math.PI * 2);
-      quat.premultiply(spinQ);
-
-      const aoRaw = data.clustMeta[i * 4] / 255;
-      const branchHue = data.clustMeta[i * 4 + 1] / 255;
-      const sizeRaw = data.clustMeta[i * 4 + 2] / 255;
-
-      // Slightly fuller outer crown clusters & delicate wispy edge tips (exact oak canopy feathering!)
-      const sz = baseSpraySize * (0.76 + sizeRaw * 0.42) * (0.86 + rnd() * 0.28);
-      sc.set(sz, sz, sz);
-      m4.compose(pos, quat, sc);
-      m4.toArray(matrices, i * 16);
-
-      // Sunlit canopy gradient: real baked light-2 AO + crown height + natural branch-by-branch variation!
-      const heightT = THREE.MathUtils.clamp((py - 0.55) / 1.35, 0, 1);
-      const radialT = THREE.MathUtils.clamp(Math.hypot(px, pz) / 1.18, 0, 1);
-      const sunT = THREE.MathUtils.clamp(aoRaw * 0.58 + heightT * 0.34 + radialT * 0.16 + (rnd() - 0.5) * 0.14, 0, 1);
-
-      if (pal.autumnMode) {
-        // Organic branch-clustered autumn transformation (golden yellow -> fiery orange -> russet crimson -> olive)
-        const age = THREE.MathUtils.clamp(branchHue * 0.68 + heightT * 0.24 + (rnd() - 0.5) * 0.18, 0, 1);
-        if (age < 0.22) col.copy(autOlive).lerp(autGold, age / 0.22);
-        else if (age < 0.58) col.copy(autGold).lerp(autOrange, (age - 0.22) / 0.36);
-        else col.copy(autOrange).lerp(autRed, (age - 0.58) / 0.42);
-        col.multiplyScalar(0.56 + 0.62 * sunT);
-      } else {
-        if (sunT < 0.48) col.copy(pal.deep).lerp(pal.mid, sunT / 0.48);
-        else col.copy(pal.mid).lerp(pal.lit, (sunT - 0.48) / 0.52);
-        // Subtle warm/cool per-branch organic pigment vibration
-        col.offsetHSL((branchHue - 0.5) * 0.025, (rnd() - 0.5) * 0.06, (rnd() - 0.5) * 0.05);
-      }
-
-      colors[i * 3] = col.r;
-      colors[i * 3 + 1] = col.g;
-      colors[i * 3 + 2] = col.b;
-
-      const tile = Math.floor(rnd() * 4);
-      tileOffs[i * 2] = (tile % 2) * 0.5;
-      tileOffs[i * 2 + 1] = Math.floor(tile / 2) * 0.5;
-
-      leafAnims[i * 2] = rnd() * Math.PI * 2;
-      leafAnims[i * 2 + 1] = THREE.MathUtils.clamp((py - 0.35) / 1.55, 0.15, 1.0);
-    }
-
-    sprayGeo.setAttribute("aTileOff", new THREE.InstancedBufferAttribute(tileOffs, 2));
-    sprayGeo.setAttribute("aLeafAnim", new THREE.InstancedBufferAttribute(leafAnims, 2));
-
-    const canopyMat = createOakCanopyMaterial(
-      useBlossoms ? tex.sakura : tex.oakLeaves,
+    // 2. REAL Individual 3D Leaves across all 30 Botanical Shoot Prototypes (~224,400 real leaves on desktop!)
+    // Slightly larger scale on blossoms/mobile so every silhouette matches @thebuggeddev's airy lacy crown!
+    const leafScale = (useBlossoms ? 1.45 : 1.12) * (options.lite ? 1.24 : 1.0);
+    const leafAtlas = useBlossoms ? tex.sakura6 : tex.oakLeaf6;
+    const leafMat = createOakLeafMaterial(
+      leafAtlas,
+      oakSway,
+      tMeta,
+      tChroma,
+      pal,
+      leafScale,
       wind,
-      pal.thru,
       Boolean(options.sunset),
       Boolean(options.night),
     );
-    ownedMaterials.push(canopyMat);
+    const leafDepthMat = createOakLeafDepthMaterial(leafAtlas, oakSway, leafScale);
+    ownedMaterials.push(leafMat, leafDepthMat);
 
-    const canopyMesh = new THREE.InstancedMesh(sprayGeo, canopyMat, count);
-    canopyMesh.instanceMatrix.array.set(matrices);
-    canopyMesh.instanceMatrix.needsUpdate = true;
-    canopyMesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    canopyMesh.instanceColor.needsUpdate = true;
-    canopyMesh.castShadow = true;
-    canopyMesh.receiveShadow = true;
-    canopyMesh.frustumCulled = false;
-    canopyMesh.userData.noAO = true;
-    treeRoot.add(canopyMesh);
-
-    // 3. Gentle drifting falling sakura petals / golden autumn leaves spiraling lazily down from the giant crown!
-    if (options.season === "sakura" || options.season === "autumn") {
-      const pCount = options.lite ? 42 : 84;
-      const petalGeo = new THREE.PlaneGeometry(0.055, 0.042);
-      ownedGeometries.push(petalGeo);
-      const petalMat = new THREE.MeshStandardMaterial({
-        color: options.season === "sakura" ? "#ffd2e2" : "#f09c2b",
-        roughness: 0.7,
-        side: THREE.DoubleSide,
-      });
-      ownedMaterials.push(petalMat);
-      driftMesh = new THREE.InstancedMesh(petalGeo, petalMat, pCount);
-      driftMesh.frustumCulled = false;
-      driftMesh.userData.noAO = true;
-      driftData = Array.from({ length: pCount }, () => {
-        const a = rnd() * Math.PI * 2;
-        const rad = (0.35 + rnd() * 1.15) * scaleFactor;
-        return {
-          x: Math.cos(a) * rad,
-          y: (0.2 + rnd() * 1.65) * scaleFactor,
-          z: Math.sin(a) * rad,
-          sp: 0.24 + rnd() * 0.34,
-          ph: rnd() * Math.PI * 2,
-          r: 0.25 + rnd() * 0.55,
-          sz: 0.75 + rnd() * 0.75,
-        };
-      });
-      const pc = new THREE.Color();
-      for (let i = 0; i < pCount; i++) {
-        if (options.season === "sakura") {
-          pc.set(rnd() < 0.45 ? "#fff0f6" : "#f9b4cc");
-        } else {
-          pc.set(rnd() < 0.33 ? "#f2be2c" : rnd() < 0.66 ? "#de6a1a" : "#b8361c");
-        }
-        driftMesh.setColorAt(i, pc);
-      }
-      if (driftMesh.instanceColor) driftMesh.instanceColor.needsUpdate = true;
-      group.add(driftMesh);
+    // Bucket active shoots by their exact prototype ID (0..29)
+    const buckets: number[][] = Array.from({ length: data.protos }, () => []);
+    for (let i = 0; i < activeShoots; i++) {
+      const pId = data.shootMeta[i * 4];
+      if (pId < data.protos) buckets[pId].push(i);
     }
 
-    group.add(treeRoot);
+    for (let k = 0; k < data.protos; k++) {
+      const list = buckets[k];
+      if (!list.length) continue;
+      const src = data.protoGeos[k];
+      const ig = new THREE.InstancedBufferGeometry();
+      ig.index = src.index;
+      for (const attr in src.attributes) ig.setAttribute(attr, src.attributes[attr]);
+      ig.setAttribute("iShootId", new THREE.InstancedBufferAttribute(new Float32Array(list), 1));
+      ig.instanceCount = list.length;
+      ig.userData.cached = true; // disposed manually via borrowedInstGeos so shared proto VBOs stay alive!
+      borrowedInstGeos.push(ig);
+
+      const mesh = new THREE.Mesh(ig, leafMat);
+      // Half of the 30 prototypes (~112k spread-out leaves) cast real alpha-cut dappled shadows onto the meadow
+      // with ZERO origin overdraw & half the shadow-pass GPU cost!
+      mesh.castShadow = !options.lite && (k % 2 === 0);
+      mesh.customDepthMaterial = leafDepthMat;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.userData.noAO = true;
+      root.add(mesh);
+    }
+
+    // 3. Interactive Loose Leaves / Drifting Petals Pool (ambient drift in sakura/autumn + bursts on canopy brush!)
+    const pGeo = new THREE.PlaneGeometry(0.055, 0.042);
+    ownedGeometries.push(pGeo);
+    const pMat = new THREE.MeshStandardMaterial({
+      color: options.season === "sakura" ? "#ffd2e2" : options.season === "autumn" ? "#f09c2b" : options.season === "winter" ? "#e8f2ff" : "#7ca438",
+      roughness: 0.72,
+      side: THREE.DoubleSide,
+    });
+    ownedMaterials.push(pMat);
+    looseMesh = new THREE.InstancedMesh(pGeo, pMat, POOL);
+    looseMesh.frustumCulled = false;
+    looseMesh.userData.noAO = true;
+
+    const ambientCount = options.season === "sakura" || options.season === "autumn" ? Math.floor(POOL * 0.65) : 0;
+    const pc = new THREE.Color();
+    for (let i = 0; i < POOL; i++) {
+      const amb = i < ambientCount;
+      const a = rnd() * Math.PI * 2;
+      const rad = (0.35 + rnd() * 1.12) * scaleFactor;
+      looseState.push({
+        x: Math.cos(a) * rad,
+        y: amb ? (0.25 + rnd() * 1.55) * scaleFactor : -99,
+        z: Math.sin(a) * rad,
+        vx: (rnd() - 0.5) * 0.25,
+        vy: -(0.22 + rnd() * 0.28),
+        vz: (rnd() - 0.5) * 0.25,
+        ph: rnd() * Math.PI * 2,
+        sz: amb ? 0.75 + rnd() * 0.65 : 0.001,
+        life: amb ? 1 : 0,
+        ambient: amb,
+      });
+      if (options.season === "sakura") pc.set(rnd() < 0.45 ? "#fff0f6" : "#f9b4cc");
+      else if (options.season === "autumn") pc.set(rnd() < 0.33 ? "#f2be2c" : rnd() < 0.66 ? "#de6a1a" : "#b8361c");
+      else if (options.season === "winter") pc.set(rnd() < 0.5 ? "#ffffff" : "#cfe2f5");
+      else pc.copy(pal.topLit).lerp(pal.topDark, rnd() * 0.5);
+      looseMesh.setColorAt(i, pc);
+      lm.makeScale(0.0001, 0.0001, 0.0001);
+      looseMesh.setMatrixAt(i, lm);
+    }
+    if (looseMesh.instanceColor) looseMesh.instanceColor.needsUpdate = true;
+    looseMesh.instanceMatrix.needsUpdate = true;
+    group.add(looseMesh);
+
+    group.add(root);
   });
 
   return {
     group,
     ready,
-    update(timeSec: number) {
-      if (!driftMesh || !driftData.length) return;
-      const topH = targetHeight * 0.88;
-      for (let i = 0; i < driftData.length; i++) {
-        const d = driftData[i];
-        const y = ((d.y - timeSec * d.sp) % topH + topH) % topH + 0.08;
-        const x = d.x + Math.sin(timeSec * 0.85 + d.ph) * d.r;
-        const z = d.z + Math.cos(timeSec * 0.72 + d.ph * 1.3) * d.r;
-        driftP.set(x, y, z);
-        driftQ.setFromEuler(driftE.set(timeSec * 1.4 + d.ph, timeSec * 1.1 + d.ph, Math.sin(timeSec * 2 + d.ph) * 0.8));
-        driftS.setScalar(d.sz);
-        driftMesh.setMatrixAt(i, driftM.compose(driftP, driftQ, driftS));
+    brushWorld(worldOrigin, worldDir, worldPush, force, wide = 0.22) {
+      if (!sway || !treeRoot) return false;
+      treeRoot.updateMatrixWorld(true);
+      invWorld.copy(treeRoot.matrixWorld).invert();
+      invRot.setFromMatrix4(invWorld);
+      locO.copy(worldOrigin).applyMatrix4(invWorld);
+      locD.copy(worldDir).applyMatrix3(invRot).normalize();
+      locP.copy(worldPush).applyMatrix3(invRot).normalize();
+      const hit = sway.brush(locO, locD, locP, force, wide);
+      if (hit) {
+        spawnBurstLeaves(hit, force > 1.0 ? 12 : 5);
+        return true;
       }
-      driftMesh.instanceMatrix.needsUpdate = true;
+      return false;
+    },
+    update(timeSec: number, dtSec?: number) {
+      const dt = dtSec ?? (lastTime >= 0 ? Math.min(0.05, Math.max(0.004, timeSec - lastTime)) : 0.016);
+      lastTime = timeSec;
+      sway?.step(dt);
+
+      if (looseMesh && looseState.length) {
+        const topH = targetHeight * 0.86;
+        let anyDirty = false;
+        for (let i = 0; i < looseState.length; i++) {
+          const s = looseState[i];
+          if (s.ambient) {
+            s.y += s.vy * dt;
+            if (s.y < 0.05) s.y = topH;
+            const px = s.x + Math.sin(timeSec * 0.9 + s.ph) * 0.42;
+            const pz = s.z + Math.cos(timeSec * 0.75 + s.ph * 1.3) * 0.42;
+            lp.set(px, s.y, pz);
+            lq.setFromEuler(le.set(timeSec * 1.5 + s.ph, timeSec * 1.2 + s.ph, Math.sin(timeSec * 2.1 + s.ph) * 0.9));
+            ls.setScalar(s.sz);
+            looseMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+            anyDirty = true;
+          } else if (s.life > 0) {
+            s.x += (s.vx + Math.sin(timeSec * 2.2 + s.ph) * 0.25) * dt;
+            s.y += s.vy * dt;
+            s.z += (s.vz + Math.cos(timeSec * 1.9 + s.ph) * 0.25) * dt;
+            s.vx *= Math.exp(-dt * 1.2);
+            s.vz *= Math.exp(-dt * 1.2);
+            if (s.y <= 0.04) {
+              s.life = 0;
+              ls.setScalar(0.0001);
+              lp.set(0, -99, 0);
+            } else {
+              s.life = Math.max(0, s.life - dt * 0.12);
+              lp.set(s.x, s.y, s.z);
+              lq.setFromEuler(le.set(timeSec * 2.6 + s.ph, timeSec * 1.9 + s.ph, Math.sin(timeSec * 3.0 + s.ph)));
+              ls.setScalar(s.sz * Math.min(1, s.life * 3));
+            }
+            looseMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+            anyDirty = true;
+          }
+        }
+        if (anyDirty) looseMesh.instanceMatrix.needsUpdate = true;
+      }
     },
     dispose() {
       disposed = true;
+      sway?.dispose();
+      sway = null;
+      // Detach borrowed shared prototype attributes BEFORE disposing InstancedBufferGeometries
+      // so Three.js only frees per-scene `iShootId` + VAO and NEVER deletes the cached shared prototype VBOs!
+      for (const ig of borrowedInstGeos) {
+        ig.index = null;
+        for (const key of Object.keys(ig.attributes)) {
+          if (key !== "iShootId") delete ig.attributes[key];
+        }
+        ig.dispose();
+      }
+      borrowedInstGeos.length = 0;
       ownedMaterials.forEach((m) => m.dispose());
       ownedGeometries.forEach((g) => g.dispose());
+      ownedTextures.forEach((t) => t.dispose());
       group.clear();
     },
   };

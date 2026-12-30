@@ -2038,7 +2038,11 @@ export function createGiftWorld(host: HTMLElement, options: {
     heldDofBlend = 0;
     // Photos living inside the old arrangement go with it (they're grown again below, in the new one).
     if (collage && collageInside) { collage.dispose(); collage = null; }
-    if (current) { holder.remove(current.group); disposeArrangement(current.group, kit); }
+    if (current) {
+      (current.group.userData.heroOak as { dispose?: () => void } | undefined)?.dispose?.();
+      holder.remove(current.group);
+      disposeArrangement(current.group, kit);
+    }
     clearSurroundings();
     const look = skyFor(spec);
     const inBook = gift === "roses" && !!spec.popup;
@@ -3836,6 +3840,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         if (photo !== null) options.onPhoto?.(photo);
         else if (!boxWaits && bouquetPhysics?.state === "untied" && bouquetPhysics.tapFallen(e.clientX, e.clientY)) { /* hopped fallen flower */ }
         else if (!boxWaits && bouquetPhysics?.state === "tied" && bouquetPhysics.tapTiedFlower(e.clientX, e.clientY)) { /* plucked or returned single flower */ }
+        else if (!boxWaits && motion && brushHeroOakAt(e.clientX, e.clientY, 0, 0, 1.55, 0.26)) { /* brushed oak branches & shook loose leaves */ }
         else if (boxWaits || !motion || !pokeAt(e.clientX, e.clientY)) openBox();
       }
       spin.yaw = spin.tilt = 0;
@@ -3857,8 +3862,38 @@ export function createGiftWorld(host: HTMLElement, options: {
    * move), and up and down lifts or lowers the eye a touch. The gift stays centered. Zoomed in, the view also slides.
    */
   const FOLLOW_REACH = 0.6;
+  let lastOakHover: [number, number, number] | null = null;
+  const oakBrushRay = new THREE.Raycaster(), oakBrushNdc = new THREE.Vector2(), oakBrushPush = new THREE.Vector3(), oakBrushFwd = new THREE.Vector3();
+  const brushHeroOakAt = (clientX: number, clientY: number, dx: number, dy: number, force: number, wide = 0.20) => {
+    const heroOak = current?.group?.userData?.heroOak as { brushWorld?: (o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, f: number, w?: number) => boolean } | undefined;
+    if (!heroOak?.brushWorld) return false;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    oakBrushNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
+    camera.updateMatrixWorld();
+    oakBrushRay.setFromCamera(oakBrushNdc, camera);
+    const e = camera.matrixWorld.elements;
+    if (dx === 0 && dy === 0) {
+      oakBrushPush.set(-e[8], -0.45 - e[9], -e[10]).normalize();
+    } else {
+      oakBrushFwd.set(e[8], e[9], e[10]);
+      oakBrushPush.set(e[0] * dx - e[4] * dy, e[1] * dx - e[5] * dy, e[2] * dx - e[6] * dy).normalize().addScaledVector(oakBrushFwd, -0.28).normalize();
+    }
+    return heroOak.brushWorld(oakBrushRay.ray.origin, oakBrushRay.ray.direction, oakBrushPush, force, wide);
+  };
   const followMouse = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || !motion || dragging || bouquetPhysics?.grabbing || bouquetPhysics?.holdingFlower) return; // keep camera & backdrop steady while holding/plucking a flower!
+    // Interactive @thebuggeddev canopy brush: swiping the mouse across the oak bends its real boughs & flutters leaves!
+    const prevOak = lastOakHover;
+    lastOakHover = [e.clientX, e.clientY, e.timeStamp];
+    if (prevOak && current?.group?.userData?.heroOak) {
+      const dtMs = e.timeStamp - prevOak[2];
+      if (dtMs > 4 && dtMs < 90) {
+        const dx = e.clientX - prevOak[0], dy = e.clientY - prevOak[1];
+        const vel = Math.hypot(dx, dy) / dtMs;
+        if (vel > 0.32) brushHeroOakAt(e.clientX, e.clientY, dx, dy, Math.min(1.25, vel * 0.42), 0.19);
+      }
+    }
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     // Measured from the middle of the visible part (left of a docked note), -1 to 1 each way.

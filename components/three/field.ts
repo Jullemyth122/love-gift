@@ -655,11 +655,15 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
     if (path > 0.10) continue;
     const h = heightAt(at.x, at.z);
     if (onShore(at.x, at.z, h)) continue;
+    // Around a lone centerpiece oak tree, keep a soft trimmed halo right over the flared oak roots so the roots show cleanly!
+    const rootDist = o.noTrees && o.denseFlowers ? Math.hypot(at.x, at.z + 0.45) : 99;
+    if (rootDist < 0.88) continue;
     at.y = h - 0.01;
     const wide = fbm(at.x * 0.16, at.z * 0.16), small = fbm(at.x * 0.55 + 7, at.z * 0.55 + 3, 3);
     const distFade = 1 - smooth(r, band2End * 0.85, band3End * 1.02) * 0.55;
+    const rootTaper = o.noTrees && o.denseFlowers ? smooth(rootDist, 0.88, 1.80) * 0.68 + 0.32 : 1;
     const tall = (0.68 + 0.48 * smooth(0.56 - wide, -0.1, 0.26) - 0.14 * smooth(small, 0.56, 0.78) + rnd() * 0.24)
-      * distFade * (1 - path * 3.2) * Math.sqrt(S);
+      * distFade * (1 - path * 3.2) * Math.sqrt(S) * (o.noTrees && o.denseFlowers ? 0.58 * rootTaper : 1);
     // Keep foreground blades slightly fuller & gently leaning naturally
     q.setFromEuler(e.set((rnd() - 0.5) * 0.38, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.38));
     const wScale = (0.68 + rnd() * 0.28) * Math.sqrt(S) * (1 + smooth(r, band1End, band3End) * 0.45);
