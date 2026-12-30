@@ -3970,3 +3970,32 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   0% { opacity: 0; transform: scale(.78) translateY(10px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
+
+/* ---------- Impressionism Strokes / Van Gogh Art-Gallery UI Theme ---------- */
+.hero-stage.is-impressionism-gallery .stage-label.glass {
+  background: rgba(250, 238, 198, .54);
+  border-color: rgba(74, 48, 16, .16);
+  box-shadow: none;
+  color: #2e2010;
+}
+.hero-stage.is-impressionism-gallery .stage-label span,
+.hero-stage.is-impressionism-gallery .stage-label em {
+  color: rgba(74, 48, 16, .76);
+  letter-spacing: .12em;
+}
+.hero-stage.is-impressionism-gallery .stage-label strong {
+  font-family: var(--serif);
+  letter-spacing: .02em;
+  color: #24180a;
+}
+.hero-stage.is-impressionism-gallery .stage-expand-btn.glass,
+.hero-stage.is-impressionism-gallery .stage-hint.glass {
+  background: rgba(250, 238, 198, .5);
+  border-color: rgba(74, 48, 16, .16);
+  color: #2e2010;
+  box-shadow: none;
+}
+.hero-stage.is-impressionism-gallery .stage-continue-btn {
+  background: #382510;
+  color: #fbf2d8;
+}

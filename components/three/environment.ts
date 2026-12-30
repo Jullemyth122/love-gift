@@ -11,6 +11,7 @@ import { createArtPass, type ArtMode } from "./art-pass";
 import { createSpectrumPass } from "./spectrum-pass";
 import { createCinemaPass } from "./cinema-pass";
 import { VolumetricFogPass, type VolumetricFogKind } from "./volumetric-fog-pass";
+import { VanGoghPass, type VanGoghOptions } from "./vangogh-pass";
 import { LensPass, ScenePass } from "./lens";
 import { mix, themeColor, type CinemaLook, type ColorName, type FlowerSpec, type Mood, type Setting, type SpectrumMode } from "@/lib/flower-spec";
 import { SAND, seaSky } from "./undersea";
@@ -703,6 +704,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const paintPass = new ShaderPass({ ...PaintShader, defines: { R: options.lite ? 2 : 3 } });
   paintPass.enabled = false;
   composer.addPass(paintPass);
+  // Real-time WebGPU-accelerated Van Gogh Impasto Living Canvas pass (woven linen frame + directional Kuwahara brushstrokes + sun orb).
+  const vanGoghPass = new VanGoghPass(scenePass.depthTexture);
+  composer.addPass(vanGoghPass);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   // Real-time cinematic photography, depth-occluded volumetric god rays & optical lens flare pass.
@@ -737,6 +741,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       ink.uniforms.width.value = Math.max(1.6, pixelRatio * 1.5);
       cinemaPass.setSize(width, height, pixelRatio);
       volumetricFog.setSize(w, h);
+      vanGoghPass.setSize(w, h);
       artPass.setSize(width, height, pixelRatio);
       spectrumPass.setSize(width, height, pixelRatio);
     },
@@ -750,6 +755,8 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       wash?: number;
       /** Painted (the robots' open field): gouache (0) by day to oil (1) at sunset. Absent: not painted. */
       paint?: { oil: number };
+      /** Van Gogh living impasto canvas pass (WebGPU 512x512 linen/bristle atlas + framed still-life vignette). */
+      vanGogh?: Omit<VanGoghOptions, "time" | "night">;
       /** Post-processing volumetric 3D cloud/smoke fog (World-Space Ray-Cylinder + 3D Tri-Noise + JBU). */
       fog?: {
         kind: VolumetricFogKind;
@@ -773,8 +780,9 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       spectrum?: { mode: SpectrumMode; soloSlice?: number };
     }) {
       const wash = look.wash ?? 0;
-      paintPass.enabled = !!look.paint;
-      if (look.paint) paintPass.uniforms.oil.value = look.paint.oil;
+      paintPass.enabled = !!look.paint && !look.vanGogh;
+      if (look.paint && !look.vanGogh) paintPass.uniforms.oil.value = look.paint.oil;
+      vanGoghPass.update(look.vanGogh ? { ...look.vanGogh, time, night: look.night } : undefined);
       grade.uniforms.wash.value = wash;
       if (look.light) {
         // (Normalized, so it only tints: it never darkens or brightens.)
@@ -887,7 +895,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
         return Promise.all(waits).then(() => object, () => object);
       } finally { renderer.setRenderTarget(was); }
     },
-    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); volumetricFog.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); spectrumPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
+    dispose() { composer.dispose(); target.dispose(); scenePass?.dispose(); ao?.dispose(); lens?.dispose(); sanitize.dispose(); volumetricFog.dispose(); vanGoghPass.dispose(); bloom.dispose(); glint.dispose(); grade.dispose(); cinemaPass.dispose(); artPass.dispose(); spectrumPass.dispose(); ink.dispose(); facingTarget.depthTexture?.dispose(); facingTarget.dispose(); facingMaterial.dispose(); quietMaterial.dispose(); cutFacing.forEach(m => m.dispose()); quad.dispose(); },
   };
 }
 

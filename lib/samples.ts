@@ -79,6 +79,8 @@ export const sampleGroups: SampleGroup[] = [
     title: "Favorites",
     tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “Jirachi under shooting stars”, “with midnight fireworks”, “with floating wish lanterns”, “with a golden sparkler”, “under the aurora borealis”, or “New Year photo lanterns”.",
     prompts: [
+      "Van Gogh sunflowers in a two-tone ceramic vase",
+      "Deep red roses in a cream cotton vase",
       "Jirachi under shooting stars with white lilies",
       "Jirachi holding a red rose under shooting stars",
       "Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year",
@@ -664,6 +666,24 @@ export const guideGroups: SampleGroup[] = [
       "A blocky witch with purple tulips by moonlight",
       "A big blocky boy with a bouquet of red roses",
       "A small blocky girl in a meadow of daisies",
+    ],
+  },
+  {
+    title: "Van Gogh & Cotton Vases",
+    tip: "Say “Van Gogh style”, “Van Gogh impasto”, or “Starry night Van Gogh” with ANY flower and ANY color to turn the scene into a living WebGPU-textured oil painting on woven cotton linen — or say “in a cotton vase”, “in a cream linen vase”, “in a blush cloth vase”, or “in a two-tone ceramic vase” in either Van Gogh mode or realistic 3D!",
+    prompts: [
+      "Golden sunflowers in a two-tone ceramic vase in Van Gogh impasto style",
+      "Pink peonies in a cream cotton vase in Van Gogh impasto style",
+      "Deep red roses in a two-tone ceramic vase in Van Gogh style",
+      "Starry night Van Gogh ocean blue roses in a ceramic vase",
+      "Purple irises in a woven cotton vase in Van Gogh style",
+      "White lilies in a sage ceramic vase in Van Gogh impasto style",
+      "Van Gogh sunflowers in a meadow at sunset",
+      "Crimson roses in a woven cotton vase",
+      "Soft pink peonies in a blush linen vase",
+      "White lilies and eucalyptus in a sage cotton vase",
+      "Golden sunflowers in a two-tone ceramic vase",
+      "Lavender tulips in a woven cotton vase by the window",
     ],
   },
   {

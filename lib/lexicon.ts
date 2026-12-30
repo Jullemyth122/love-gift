@@ -52,7 +52,8 @@ export type GiftProp = "chocolates" | "strawberries" | "macarons" | "teddy" | "c
  * ascii: real-time colored 3D ASCII art made of crisp characters. pixel: retro 16-bit pixelated art with Bayer
  * dithering and crisp contours. asciiPixel: both combined — vibrant pixel tiles overlaid with luminous ASCII glyphs.
  */
-export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "sketch" | "ascii" | "pixel" | "asciiPixel";
+export type Style = "toon" | "watercolor" | "painted" | "oil" | "gouache" | "vangogh" | "sketch" | "ascii" | "pixel" | "asciiPixel";
+export type VaseStyle = "glass" | "ceramic" | "cotton";
 /**
  * Camera-locked 4-slice multi-spectrum quadrant pipelines & their 20 individual aesthetic looks
  * (ported directly from CreativeWeb SceneGraph2_1 through SceneGraph2_5):
@@ -712,7 +713,11 @@ export const concepts: Concept[] = [
   { group: "setting", id: "pond", words: ["pond", "lake", "pool", "lagoon", "river", "stream", "on water", "on the water", "floating", "float", "floats", "lily pad", "lily pads", "lilypad", "marsh", "swamp", "puddle"] },
   { group: "setting", id: "waterfall", words: ["waterfall", "waterfalls", "falls", "cascade", "cascades", "cascading", "rapids", "spring", "cliff", "rocks"] },
   { group: "setting", id: "meadow", words: ["meadow", "meadows", "field", "fields", "garden", "gardens", "grass", "grassy", "hill", "hillside", "prairie", "growing", "planted", "in bloom", "countryside", "lawn", "park"] },
-  { group: "setting", id: "vase", words: ["vase", "jar", "vessel", "in glass", "in a glass", "glass vase", "mason jar", "pitcher", "bottle"] },
+  { group: "setting", id: "vase", words: [
+    "vase", "jar", "vessel", "in glass", "in a glass", "glass vase", "mason jar", "pitcher", "bottle",
+    "cotton vase", "cloth vase", "linen vase", "fabric vase", "woven vase", "knitted vase", "canvas vase", "cloth wrapped vase", "cloth-wrapped vase", "cotton pot",
+    "ceramic vase", "clay vase", "terracotta vase", "pottery vase", "earthenware vase", "van gogh vase", "two-tone vase", "two tone vase", "painted vase",
+  ] },
   { group: "setting", id: "single", words: ["single", "lone", "solitary", "just one", "only one", "one stem", "a stem"] },
   // One plant whose stem branches into several blooms and buds, like a daisy or spray rose cut from the garden.
   { group: "setting", id: "spray", words: ["spray", "sprays", "sprig", "sprigs", "branch", "branches", "branching", "branched", "flowering branch", "flower branch", "plant", "plants", "cluster", "clusters", "on one stem", "on a single stem", "on the same stem", "on one branch", "one branch"] },
@@ -843,6 +848,13 @@ export const concepts: Concept[] = [
     "old masters", "oil painting style"] },
   { group: "style", id: "gouache", words: ["gouache", "gouache painting", "in gouache", "gouache style", "poster paint", "matte paint",
     "matte painting", "tempera", "storybook painting", "painted storybook"] },
+  // Van Gogh / Impressionism Strokes: Approach A true 3D InstancedMesh oil-paint brushstrokes + woven linen canvas & sun orb.
+  { group: "style", id: "vangogh", words: [
+    "van gogh", "vangogh", "van gogh style", "van gogh painting", "van gogh impasto", "van gogh impasto style", "vincent", "vincent van gogh",
+    "impressionism", "impressionism strokes", "impressionist strokes", "oil brushstrokes", "3d brushstrokes", "paint strokes", "paint dabs",
+    "post impressionist", "post-impressionist", "impasto canvas", "thick impasto", "living painting", "painted canvas",
+    "swirling brushstrokes", "starry night", "starry night style", "gallery painting", "museum painting",
+  ] },
   // ASCII, Pixel art, and combined ASCII + Pixel fusion — works on any existing 3D flower scene!
   { group: "style", id: "asciiPixel", words: [
     "ascii pixel", "pixel ascii", "ascii pixel art", "pixel ascii art", "ascii-pixel", "pixel-ascii",

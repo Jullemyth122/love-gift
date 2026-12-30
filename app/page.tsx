@@ -75,7 +75,7 @@ const promptGuide: { label: string; hint: string; examples: string[] }[] = [
   { label: "Surprise", hint: "Optional: the gift arrives in a box that pops open.", examples: ["unboxing a surprise gift box", "a red and gold gift box", "an explosion of petals", "a burst of confetti", "bubbles", "a shower of hearts"] },
   { label: "Toon", hint: "Optional: the same scene, inked and hand-painted.", examples: ["mesh toon", "cartoon", "storybook"] },
   { label: "Watercolor", hint: "Optional: the same scene, painted in soft watercolor.", examples: ["watercolor", "hand-painted", "aquarelle"] },
-  { label: "Painted", hint: "Optional: the same scene as a painting, gouache by day and oil at sunset.", examples: ["painted", "impressionist", "an oil painting", "in gouache", "oil on canvas"] },
+  { label: "Painted", hint: "Optional: the same scene as a living Van Gogh impasto canvas (works with any flower, color, or cotton/ceramic vase), gouache by day, or oil at sunset.", examples: ["Van Gogh style", "Van Gogh impasto", "Starry night Van Gogh", "in a cotton vase", "in a cream linen vase", "in a two-tone ceramic vase", "painted", "impressionist", "an oil painting", "in gouache"] },
   { label: "ASCII & glass", hint: "Optional: draw any scene in living ASCII art, retro pixel art, both combined, or shattered glass shards on every flower.", examples: ["ASCII art", "pixel art", "ASCII pixel art", "with broken glass", "in shattered glass"] },
   { label: "Cinematic & film", hint: "Optional: telephoto shallow bokeh, golden sunflare & god rays, 35mm analog film grain & halation, or dark moody editorial color grading.", examples: ["cinematic view", "with lens flare", "with dreamy bokeh", "with Fresnel glow", "with sunlit leaves", "with photosynthesis", "35mm analog film", "with film grain", "dark moody editorial"] },
   { label: "Paper & origami", hint: "Optional: a pop-up paper book, drawn in ink, with origami gifts.", examples: ["in a pop-up book", "in a toon room", "a dollhouse", "a waterfall in a pop-up book", "hand-drawn", "with paper cranes", "with origami hearts", "with a paper boat", "with a jar of lucky stars"] },
@@ -110,7 +110,21 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated front-page highlights — today's New Year, Jirachi shooting stars, fireworks, wish lanterns, photo lanterns, volumetric smoke fog, playful Bulbasaur & classic bouquets.)
+  // (Curated front-page highlights — Van Gogh impasto living canvas, cotton vases, New Year, Jirachi shooting stars, fireworks, wish lanterns, smoke fog & classic bouquets.)
+  {
+    label: "Van Gogh sunflowers",
+    featured: true,
+    swatch: "gold",
+    occasion: "Just because",
+    prompt: "Van Gogh sunflowers in a two-tone ceramic vase",
+  },
+  {
+    label: "Cotton vase & roses",
+    featured: true,
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "Deep red roses in a cream cotton vase",
+  },
   {
     label: "Jirachi & shooting stars",
     featured: true,
@@ -1498,7 +1512,7 @@ export default function Home() {
           <div className="hero-stage-slot" ref={stageSlotRef}>
             {isFullscreen && <div className={`stage-scrim${stageMode === "fullscreen" ? " is-active" : ""}`} onClick={closeFullscreen} aria-hidden="true" />}
             <div
-              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""}${cleanView ? " is-clean-view" : ""} is-${stageMode}`}
+              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""}${cleanView ? " is-clean-view" : ""}${spec.style === "vangogh" && spec.sky !== "night" ? " is-impressionism-gallery" : ""} is-${stageMode}`}
               data-mood={backdrop}
               style={slotRect && isFullscreen ? ({
                 "--slot-top": `${slotRect.top}px`,

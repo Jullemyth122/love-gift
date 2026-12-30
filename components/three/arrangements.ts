@@ -19,6 +19,7 @@ import { christmasDioramaArrangement } from "./christmas-dioramas/dioramaRegistr
 import { buildHolidayTreeArrangement } from "./holiday-tree";
 import { decorateLuminousBloom, luminousPortrait } from "./luminous";
 import { lanternHillside } from "./lanternHill";
+import { buildVanGoghBloom, buildVanGoghLeaf, VAN_GOGH_1888_SLOTS, vanGoghSlotFlower } from "./vangogh-blooms";
 import type { CollageScene } from "./collage";
 import type { ShownPhoto } from "@/lib/collage";
 
@@ -2094,25 +2095,378 @@ function eucalyptusLeafGeometry() {
   return g;
 }
 
+/** Procedural 512×512 tactile woven cotton/linen cloth albedo map for cotton/fabric vases. */
+function cottonWeaveTexture() {
+  const tex = paint(512, (g, s) => {
+    const rnd = random(404);
+    g.fillStyle = "#f2eee6";
+    g.fillRect(0, 0, s, s);
+    // Horizontal weft & vertical warp cotton threads with natural slub variation
+    const step = 4;
+    for (let y = 0; y < s; y += step) {
+      const shade = 232 + Math.floor((rnd() - 0.5) * 18);
+      g.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade - 8})`;
+      g.fillRect(0, y, s, 2.2);
+      g.fillStyle = "rgba(95, 82, 65, 0.08)";
+      g.fillRect(0, y + 2.2, s, 1.8);
+    }
+    for (let x = 0; x < s; x += step) {
+      const shade = 236 + Math.floor((rnd() - 0.5) * 18);
+      g.fillStyle = `rgba(${shade}, ${shade - 2}, ${shade - 7}, 0.56)`;
+      g.fillRect(x, 0, 2.2, s);
+      // Plain-weave over/under stitch highlights
+      for (let y = (x / step) % 2 === 0 ? 0 : step; y < s; y += step * 2) {
+        g.fillStyle = "rgba(255, 252, 245, 0.34)";
+        g.fillRect(x, y, 2, 2);
+        g.fillStyle = "rgba(110, 96, 78, 0.14)";
+        g.fillRect(x + 2, y + 2, 2, 2);
+      }
+    }
+    // Organic linen slub flecks & soft subtle vertical fabric drape creases
+    for (let i = 0; i < 650; i++) {
+      const x = rnd() * s, y = rnd() * s, horiz = rnd() > 0.5;
+      g.fillStyle = rnd() > 0.45 ? "rgba(138, 120, 98, 0.11)" : "rgba(255, 253, 248, 0.22)";
+      g.fillRect(x, y, horiz ? 6 + rnd() * 14 : 1.5, horiz ? 1.5 : 6 + rnd() * 14);
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.5, 2.6);
+  return tex;
+}
+
+/** Matching 512×512 woven cotton/linen bump heightmap so studio light catches every cross-weave fiber. */
+function cottonWeaveRelief() {
+  const tex = paint(512, (g, s) => {
+    const rnd = random(405);
+    g.fillStyle = "#808080";
+    g.fillRect(0, 0, s, s);
+    const step = 4;
+    for (let y = 0; y < s; y += step) {
+      for (let x = 0; x < s; x += step) {
+        const alt = ((x / step) + (y / step)) % 2 === 0;
+        const hi = Math.floor(178 + (rnd() - 0.5) * 26);
+        const lo = Math.floor(86 + (rnd() - 0.5) * 22);
+        g.fillStyle = `rgb(${hi},${hi},${hi})`;
+        g.fillRect(alt ? x : x + 2, alt ? y : y + 2, 2, 2);
+        g.fillStyle = `rgb(${lo},${lo},${lo})`;
+        g.fillRect(alt ? x + 2 : x, alt ? y + 2 : y, 2, 2);
+      }
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.5, 2.6);
+  return tex;
+}
+
+/** Hand-painted Van Gogh 1888 two-tone glazed ceramic earthenware texture (creamy bottom + warm ochre/tinted upper half). */
+function ceramicTwoToneTexture(upperHex: string, lowerHex: string, seed: number) {
+  const tex = paint(512, (g, s) => {
+    const rnd = random(seed + 881);
+    // Upper painted glaze half (y = 0..s*0.62 in canvas coordinates maps cleanly to the upper 52% of the visible ceramic belly!)
+    const splitY = Math.round(s * 0.62);
+    const upperGrad = g.createLinearGradient(0, 0, 0, splitY);
+    upperGrad.addColorStop(0, mix(upperHex, "#fff4d4", 0.14));
+    upperGrad.addColorStop(0.55, upperHex);
+    upperGrad.addColorStop(1, mix(upperHex, "#7a4d16", 0.18));
+    g.fillStyle = upperGrad;
+    g.fillRect(0, 0, s, splitY + 14);
+
+    // Lower pale porcelain / chalk-white earthenware half
+    const lowerGrad = g.createLinearGradient(0, splitY, 0, s);
+    lowerGrad.addColorStop(0, lowerHex);
+    lowerGrad.addColorStop(0.65, mix(lowerHex, "#dce2ec", 0.28));
+    lowerGrad.addColorStop(1, mix(lowerHex, "#b8c0d0", 0.42));
+    g.fillStyle = lowerGrad;
+    g.fillRect(0, splitY, s, s - splitY);
+
+    // Expressive horizontal impasto pottery glaze brushstrokes across upper & lower halves
+    for (let i = 0; i < 420; i++) {
+      const y = rnd() * s;
+      const inUpper = y < splitY + (Math.sin((i * 0.37)) * 6);
+      const x = rnd() * s;
+      const w = 22 + rnd() * 64;
+      const h = 3 + rnd() * 8;
+      if (inUpper) {
+        const c = rnd() > 0.5 ? mix(upperHex, "#ffefc0", 0.24) : mix(upperHex, "#694112", 0.24);
+        g.fillStyle = c;
+        g.globalAlpha = 0.22 + rnd() * 0.22;
+      } else {
+        const c = rnd() > 0.55 ? "#ffffff" : mix(lowerHex, "#9aa6c0", 0.35);
+        g.fillStyle = c;
+        g.globalAlpha = 0.20 + rnd() * 0.22;
+      }
+      g.fillRect(x, y, w, h);
+    }
+    // Hand-painted horizontal ceramic glaze transition band (smooth painterly Arles earthenware seam!)
+    g.globalAlpha = 0.78;
+    for (let x = 0; x < s; x += 6) {
+      const dy = Math.sin(x * 0.024) * 2.2 + Math.cos(x * 0.06) * 1.2;
+      g.fillStyle = mix(upperHex, "#7a4a18", 0.28);
+      g.fillRect(x, splitY + dy - 2.5, 8, 4);
+    }
+    g.globalAlpha = 1;
+  });
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Tactile wheel-thrown horizontal pottery rings + hand-brushed impasto ceramic relief map. */
+function ceramicReliefTexture() {
+  const tex = paint(256, (g, s) => {
+    const rnd = random(882);
+    g.fillStyle = "#808080";
+    g.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 3) {
+      const v = 128 + Math.round(Math.sin(y * 0.55) * 20 + (rnd() - 0.5) * 18);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(0, y, s, 2.5);
+    }
+    for (let i = 0; i < 240; i++) {
+      const v = rnd() > 0.5 ? 168 : 92;
+      g.fillStyle = `rgba(${v},${v},${v},0.35)`;
+      g.fillRect(rnd() * s, rnd() * s, 14 + rnd() * 34, 2 + rnd() * 4);
+    }
+  });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+let sharedCottonMap: THREE.CanvasTexture | null = null;
+let sharedCottonRelief: THREE.CanvasTexture | null = null;
+let sharedCeramicRelief: THREE.CanvasTexture | null = null;
+
 function vase(spec: FlowerSpec, kit: Kit): Arrangement {
   const group = new THREE.Group(), rnd = random(spec.seed), pick = picker(spec), blooms: THREE.Object3D[] = [];
-  const profile = [[0.02, 0], [0.36, 0], [0.45, 0.06], [0.53, 0.32], [0.53, 0.62], [0.42, 0.95], [0.27, 1.2], [0.25, 1.32], [0.3, 1.45], [0.31, 1.47]];
+  const isVanGogh = spec.style === "vangogh";
+  const vaseStyle = spec.vaseStyle ?? (isVanGogh ? "ceramic" : "glass");
   // One stem stands in a slim bud vase, as a single rose is given; a wide vase would swallow it.
+  // In Van Gogh 1888 mode, plump 0.92× vase shows BOTH its golden-ochre upper shoulder & chalk-white base (or cotton bow!) cleanly!
   const n = spec.count, bud = n === 1, slim = bud ? 0.48 : 1;
-  const glass = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 72), kit.glass);
-  glass.scale.set(slim, 1, slim);
-  group.add(glass);
-  const fill = profile.filter(([, y]) => y <= 0.82).map(([x, y]) => new THREE.Vector2(x * 0.94, y + 0.01));
-  fill.push(new THREE.Vector2(0.48 * 0.94, 0.82), new THREE.Vector2(0, 0.82));
-  const water = new THREE.Mesh(new THREE.LatheGeometry(fill, 72), kit.vaseWater);
-  water.scale.set(slim, 1, slim);
-  group.add(water);
+  const vScale = isVanGogh && !bud ? 0.92 : 1;
+  const vesselGroup = new THREE.Group();
+  vesselGroup.scale.setScalar(vScale);
+  group.add(vesselGroup);
+
+  if (vaseStyle === "cotton") {
+    // Tactile Woven Cotton / Linen Cloth Vase — organic plump fabric vessel with gathered neck collar & hand-tied cotton cord bow!
+    if (!sharedCottonMap) { sharedCottonMap = cottonWeaveTexture(); sharedCottonMap.userData.shared = true; }
+    if (!sharedCottonRelief) { sharedCottonRelief = cottonWeaveRelief(); sharedCottonRelief.userData.shared = true; }
+    const clothProfile = [
+      [0.02, 0], [0.35, 0], [0.49, 0.09], [0.58, 0.34], [0.59, 0.64],
+      [0.49, 0.94], [0.35, 1.15], [0.33, 1.24], [0.39, 1.38], [0.37, 1.41], [0.32, 1.32],
+    ];
+    const clothGeo = new THREE.LatheGeometry(clothProfile.map(([x, y]) => new THREE.Vector2(x, y)), 72);
+    // Subtle organic cloth drape pleats around the upper neck & gathered fabric lip!
+    const pos = clothGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+      const r = Math.hypot(px, pz);
+      if (r > 0.05 && py > 0.12) {
+        const ang = Math.atan2(pz, px);
+        const collar = THREE.MathUtils.smoothstep(py, 0.85, 1.36);
+        const pleat = (Math.sin(ang * 9 + py * 2.2) * 0.015 + Math.cos(ang * 15 - 0.8) * 0.009) * (0.28 + 0.72 * collar);
+        const nr = r + pleat;
+        pos.setX(i, (px / r) * nr);
+        pos.setZ(i, (pz / r) * nr);
+      }
+    }
+    clothGeo.computeVertexNormals();
+    const clothHex = spec.vaseColor ?? "#ebe1ce";
+    const clothMat = new THREE.MeshPhysicalMaterial({
+      color: clothHex,
+      map: sharedCottonMap,
+      bumpMap: sharedCottonRelief,
+      bumpScale: isVanGogh ? 2.4 : 1.75,
+      roughness: 0.93,
+      metalness: 0,
+      sheen: 0.85,
+      sheenColor: new THREE.Color(mix(clothHex, "#ffffff", 0.55)),
+      sheenRoughness: 0.58,
+      side: THREE.DoubleSide,
+    });
+    const vessel = new THREE.Mesh(clothGeo, clothMat);
+    vessel.scale.set(slim, 1, slim);
+    vessel.castShadow = true;
+    vessel.receiveShadow = true;
+    vesselGroup.add(vessel);
+
+    // Dark recessed interior well inside the mouth so looking from above shows natural depth
+    const well = new THREE.Mesh(
+      new THREE.CircleGeometry(0.32 * slim, 36).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: "#2b251e", roughness: 0.95 }),
+    );
+    well.position.y = 1.16;
+    vesselGroup.add(well);
+
+    // Hand-tied braided cotton twine wrap + delicate front bow cinched around the gathered cloth neck
+    const cordColor = mix(clothHex, "#6e5840", 0.42);
+    const cordMat = kit.twineOf(cordColor);
+    const neckR = 0.345 * slim;
+    for (let ring = 0; ring < 3; ring++) {
+      const strand = new THREE.Mesh(new THREE.TorusGeometry(neckR + 0.007, 0.011, 10, 48), cordMat);
+      strand.rotation.x = Math.PI / 2 + (ring - 1) * 0.03;
+      strand.position.y = 1.19 + (ring - 1) * 0.022;
+      strand.castShadow = true;
+      vesselGroup.add(strand);
+    }
+    const knotGroup = new THREE.Group();
+    knotGroup.position.set(0, 1.19, neckR + 0.018);
+    const knotCore = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), cordMat);
+    knotCore.scale.set(1.2, 0.9, 0.85);
+    knotGroup.add(knotCore);
+    for (const s of [-1, 1]) {
+      const loopCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(s * 0.075, 0.048, 0.026),
+        new THREE.Vector3(s * 0.115, 0.008, 0.016),
+        new THREE.Vector3(s * 0.068, -0.026, 0.012),
+        new THREE.Vector3(0, -0.004, 0),
+      ]);
+      const loop = new THREE.Mesh(new THREE.TubeGeometry(loopCurve, 20, 0.0095, 8, false), cordMat);
+      loop.castShadow = true;
+      knotGroup.add(loop);
+      const tailCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.008, 0),
+        new THREE.Vector3(s * 0.035, -0.085, 0.024),
+        new THREE.Vector3(s * 0.062, -0.175, 0.034),
+      ]);
+      const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 14, 0.0085, 8, false), cordMat);
+      tail.castShadow = true;
+      knotGroup.add(tail);
+    }
+    vesselGroup.add(knotGroup);
+  } else if (vaseStyle === "ceramic") {
+    // Classic Van Gogh 1888 Two-Tone Glazed Ceramic / Earthenware Vase (plump round belly, cream lower + golden ochre/tinted upper!)
+    if (!sharedCeramicRelief) { sharedCeramicRelief = ceramicReliefTexture(); sharedCeramicRelief.userData.shared = true; }
+    const ceramicProfile = [
+      [0.02, 0], [0.32, 0], [0.46, 0.12], [0.58, 0.44], [0.60, 0.72],
+      [0.52, 0.98], [0.38, 1.18], [0.35, 1.28], [0.39, 1.36], [0.36, 1.38], [0.32, 1.30],
+    ];
+    const firstCol = colorFor(spec, spec.kinds[0], 0, spec.flowers[0]);
+    const defaultUpper: Record<ColorName, string> = {
+      yellow: "#dd9b2a", orange: "#cc7f36", red: "#c98538", pink: "#cf996b",
+      lavender: "#b89658", blue: "#d49e38", white: "#9bb3a8",
+    };
+    const upperHex = spec.vaseColor ?? defaultUpper[firstCol] ?? "#dd9b2a";
+    const lowerHex = isVanGogh ? "#eef0f5" : "#f2efe8";
+    const glazeMap = ceramicTwoToneTexture(upperHex, lowerHex, spec.seed);
+    const ceramicMat = new THREE.MeshPhysicalMaterial({
+      color: "#ffffff",
+      map: glazeMap,
+      bumpMap: sharedCeramicRelief,
+      bumpScale: isVanGogh ? 1.85 : 0.95,
+      roughness: isVanGogh ? 0.68 : 0.36,
+      metalness: 0,
+      clearcoat: isVanGogh ? 0.08 : 0.44,
+      clearcoatRoughness: isVanGogh ? 0.52 : 0.24,
+      side: THREE.DoubleSide,
+    });
+    const vessel = new THREE.Mesh(
+      new THREE.LatheGeometry(ceramicProfile.map(([x, y]) => new THREE.Vector2(x, y)), 72),
+      ceramicMat,
+    );
+    vessel.scale.set(slim, 1, slim);
+    vessel.castShadow = true;
+    vessel.receiveShadow = !isVanGogh; // avoids jagged leaf shadow speckles on painted ceramic glaze while vase casts bold tabletop shadow!
+    vesselGroup.add(vessel);
+
+    const well = new THREE.Mesh(
+      new THREE.CircleGeometry(0.33 * slim, 36).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: "#3b2c1a", roughness: 0.9 }),
+    );
+    well.position.y = 1.24;
+    vesselGroup.add(well);
+  } else {
+    const profile = [[0.02, 0], [0.36, 0], [0.45, 0.06], [0.53, 0.32], [0.53, 0.62], [0.42, 0.95], [0.27, 1.2], [0.25, 1.32], [0.3, 1.45], [0.31, 1.47]];
+    const glass = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 72), kit.glass);
+    glass.scale.set(slim, 1, slim);
+    vesselGroup.add(glass);
+    const fill = profile.filter(([, y]) => y <= 0.82).map(([x, y]) => new THREE.Vector2(x * 0.94, y + 0.01));
+    fill.push(new THREE.Vector2(0.48 * 0.94, 0.82), new THREE.Vector2(0, 0.82));
+    const water = new THREE.Mesh(new THREE.LatheGeometry(fill, 72), kit.vaseWater);
+    water.scale.set(slim, 1, slim);
+    vesselGroup.add(water);
+  }
+
+  const opaqueVase = vaseStyle !== "glass";
+  let accent: Tone | undefined;
+
+  if (isVanGogh && !bud) {
+    // Re-invented Van Gogh 1888 multi-variation impasto bouquet: 5 distinct 3D botanical variations of the requested flower
+    // (shaggy double pompon, wild sweeping radiant bloom, drooping calyx-top waterfall bloom, luminous pale-hearted bloom,
+    //  and deep viridian spiky calyx seed-bud) choreographed in dense overlapping 3D museum proportions!
+    const mouthY = 1.04 * vScale;
+    const totalSlots = Math.min(Math.max(n, 13), VAN_GOGH_1888_SLOTS.length);
+    for (let i = 0; i < totalSlots; i++) {
+      const slot = VAN_GOGH_1888_SLOTS[i];
+      const { kind, color } = vanGoghSlotFlower(spec, i);
+      accent ??= toneFor(color, spec.shade, kind);
+      const head = buildVanGoghBloom(kind, color, slot.variant, spec.seed + i * 53 + 17);
+      if (kind === "rose" || kind === "peony" || kind === "tulip" || kind === "lotus") {
+        head.userData.cuppedBloom = true;
+      }
+      const jx = (rnd() - 0.5) * 0.06, jy = (rnd() - 0.5) * 0.06, jz = (rnd() - 0.5) * 0.05;
+      const hx = slot.x + jx, hy = slot.y + jy, hz = slot.z + jz;
+      head.position.set(hx, hy, hz);
+      const faceDir = new THREE.Vector3(...slot.dir).normalize();
+      head.quaternion.setFromUnitVectors(UP, faceDir);
+      head.rotateY((rnd() - 0.5) * 0.6);
+      head.scale.setScalar(slot.scale * (0.94 + rnd() * 0.12));
+      group.add(head);
+      blooms.push(head);
+      // Expressive organic painterly stem plunging cleanly into the vase mouth
+      const neckPt = new THREE.Vector3(hx * 0.24, mouthY, hz * 0.24);
+      const midPt = new THREE.Vector3(hx * 0.62, (hy + mouthY) * 0.5, hz * 0.58);
+      const basePt = new THREE.Vector3(hx * 0.15, mouthY * 0.68, hz * 0.15);
+      group.add(stem(kit, [new THREE.Vector3(hx, hy, hz), midPt, neckPt, basePt], 0.022, 0.028));
+    }
+    // 16 sweeping impasto viridian & olive leaves bursting diagonally through the bouquet and framing the vase rim!
+    const leafSpots: [number, number, number, number, number, number][] = [
+      // [x, y, z, tiltX, yawY, length]
+      [0.44, 1.44, 0.26, -1.04, 0.95, 0.84],
+      [-0.44, 1.50, 0.24, -0.98, -0.92, 0.80],
+      [0.54, 1.76, 0.16, -0.84, 1.18, 0.78],
+      [-0.52, 1.84, 0.14, -0.88, -1.14, 0.76],
+      [0.32, 1.92, 0.24, -0.74, 0.62, 0.72],
+      [-0.36, 1.66, 0.26, -0.92, -0.58, 0.74],
+      [0.62, 1.32, 0.14, -1.20, 1.42, 0.82],
+      [-0.56, 1.34, 0.16, -1.18, -1.35, 0.78],
+      [0.18, 2.32, 0.10, -0.66, 0.45, 0.68],
+      [-0.22, 2.24, 0.12, -0.70, -0.52, 0.66],
+      [0.72, 2.08, 0.06, -0.80, 1.32, 0.72],
+      [-0.66, 2.04, 0.08, -0.84, -1.28, 0.70],
+      // Back leaves for 360° 3D orbit fullness
+      [0.26, 1.56, -0.26, -1.02, 2.55, 0.74],
+      [-0.30, 1.62, -0.24, -0.96, -2.52, 0.74],
+      [0.08, 1.98, -0.28, -0.80, 3.05, 0.70],
+      [-0.12, 1.42, 0.30, -1.14, 0.12, 0.64],
+    ];
+    leafSpots.forEach(([lx, ly, lz, tiltX, yawY, len], i) => {
+      const { kind, color } = vanGoghSlotFlower(spec, i);
+      const leafMesh = buildVanGoghLeaf(color, kind, spec.seed + 700 + i * 29, len, len * 0.30);
+      leafMesh.position.set(lx, ly, lz);
+      leafMesh.rotation.set(tiltX, yawY, (rnd() - 0.5) * 0.25, "YXZ");
+      group.add(leafMesh);
+    });
+    return {
+      group, base: 0, floats: false, pedestal: false, ...(spec.surface ? { surface: spec.surface } : {}),
+      view: { above: 1.36, distance: 8.8, elevation: 0.48, radius: 1.56 },
+      blooms, accent: accent!,
+      spots: [new THREE.Vector3(0.75, 0, 0.45), new THREE.Vector3(-0.8, 0, 0.35)], top: new THREE.Vector3(0, 3.10, 0.05),
+    };
+  }
 
   const size = bud ? 0.95 : Math.min(0.8, Math.max(0.5, 0.6 * Math.sqrt(7 / n)));
-  const center = new THREE.Vector3(0, 1.3, 0), neck = new THREE.Vector3(0, 1.32, 0);
-  let accent: Tone | undefined;
+  const center = new THREE.Vector3(0, 1.3, 0);
+  const neck = new THREE.Vector3(0, opaqueVase ? 1.26 : 1.32, 0);
   for (let i = 0; i < n; i++) {
-    const polar = bud ? 0.16 : 1.1 * Math.sqrt((i + 0.5) / n), direction = onCap(polar, bud ? Math.PI / 2 : i * 2.39996 + rnd() * 0.3);
+    const tFrac = (i + 0.5) / n;
+    const polar = bud ? 0.16 : (opaqueVase ? 1.18 : 1.1) * Math.sqrt(tFrac);
+    const az = bud ? Math.PI / 2 : i * 2.39996 + rnd() * 0.3;
+    const direction = onCap(polar, az);
     const { kind, tone, form } = pick(i);
     accent ??= tone;
     const head = flower(kit, kind, tone, bud && kind === "rose" && !form ? HERO_ROSE : headVariants[kind] - (rnd() < 0.35 ? 2 : 1), form);
@@ -2124,21 +2478,26 @@ function vase(spec: FlowerSpec, kit: Kit): Arrangement {
     const girth = 0.018 * stemWeight(kind, form), spread = new THREE.Vector3(direction.x, 0, direction.z), joint = neckOf(kit, head, girth, 0.2);
     const [below, , inside] = joint.points;
     group.add(joint.receptacle);
-    group.add(stem(kit, [inside, below, below.clone().lerp(neck, 0.5).addScaledVector(spread, 0.08), neck.clone().addScaledVector(spread, 0.06), new THREE.Vector3(spread.x * 0.2, 0.06, spread.z * 0.2)], girth * 0.85, girth * 1.1));
+    group.add(stem(kit, [inside, below, below.clone().lerp(neck, 0.5).addScaledVector(spread, 0.08), neck.clone().addScaledVector(spread, 0.06), new THREE.Vector3(spread.x * 0.2, opaqueVase ? 0.95 : 0.06, spread.z * 0.2)], girth * 0.85, girth * 1.1));
   }
-  const leaves = bud ? 2 : 6;
+  const leaves = bud ? 2 : opaqueVase ? 8 : 6;
   for (let i = 0; i < leaves; i++) {
     const { kind } = pick(i);
     const mesh = new THREE.Mesh(leafFor(kit, kind), kit.green);
-    const az = (i / leaves) * Math.PI * 2 + 0.35 + (rnd() - 0.5) * 0.12;
-    mesh.position.set(Math.sin(az) * 0.07, 1.32, Math.cos(az) * 0.07);
-    mesh.rotation.set(-0.78, az + Math.PI, (rnd() - 0.5) * 0.08, "YXZ");
-    mesh.scale.setScalar(kind === "tulip" || kind === "lily" ? 0.52 : 0.62);
+    const az = (i / leaves) * Math.PI * 2 + 0.35 + (rnd() - 0.5) * 0.18;
+    const rad = opaqueVase ? 0.13 : 0.07;
+    mesh.position.set(Math.sin(az) * rad, 1.30, Math.cos(az) * rad);
+    mesh.rotation.set(-0.82, az + Math.PI, (rnd() - 0.5) * 0.16, "YXZ");
+    mesh.scale.setScalar((kind === "tulip" || kind === "lily" ? 0.52 : 0.62) * (opaqueVase ? 1.06 : 1));
     mesh.castShadow = true;
     group.add(mesh);
   }
   return {
-    group, base: 0, floats: false, pedestal: !spec.surface, ...(spec.surface ? { surface: spec.surface } : {}), view: { above: 1.3, distance: 7.6, elevation: 1.1, radius: 1.05 }, blooms, accent: accent!,
+    group, base: 0, floats: false, pedestal: !spec.surface && !isVanGogh, ...(spec.surface ? { surface: spec.surface } : {}),
+    view: opaqueVase
+      ? { above: 1.06, distance: 7.5, elevation: 0.88, radius: 1.12 }
+      : { above: 1.3, distance: 7.6, elevation: 1.1, radius: 1.05 },
+    blooms, accent: accent!,
     spots: [new THREE.Vector3(0.75, 0, 0.45), new THREE.Vector3(-0.8, 0, 0.35)], top: new THREE.Vector3(0, 2.22, 0.05),
   };
 }

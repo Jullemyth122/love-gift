@@ -35,8 +35,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "styles",
     label: "Art & Styles",
-    description: "4-slice quadrant spectrums (Futuristic, Japanese Byōbu, Slanted Comic/Anime, Diagonal X-Slice & Chaotic Aurora), 20 solo art filters, ASCII, pixel art, broken glass & paintings.",
-    groups: ["Spectrum & Quadrants", "ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
+    description: "Van Gogh impasto living canvases & woven cotton/ceramic vases, 4-slice quadrant spectrums, 20 solo art filters, ASCII, pixel art, broken glass & paintings.",
+    groups: ["Van Gogh & Cotton Vases", "Spectrum & Quadrants", "ASCII, pixel & broken glass", "Mesh toon", "Paintings", "Pop-up paper"],
   },
   {
     id: "nature",
@@ -141,7 +141,10 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
   }
   if (spec.style === "toon") tags.push("Mesh toon");
   if (spec.style === "watercolor") tags.push("Watercolor");
+  if (spec.style === "vangogh") tags.push("Van Gogh impasto");
   if (spec.style === "painted" || spec.style === "oil" || spec.style === "gouache") tags.push("Oil / Gouache");
+  if (spec.vaseStyle === "cotton") tags.push("Cotton vase");
+  else if (spec.vaseStyle === "ceramic") tags.push("Ceramic vase");
   if (spec.popup) tags.push("Pop-up book");
   if (spec.setting === "diorama") {
     tags.push(spec.diorama?.startsWith("papercraft") ? "Papercraft" : "Christmas diorama");

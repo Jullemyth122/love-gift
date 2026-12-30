@@ -1743,3 +1743,56 @@ test('all new vocabulary (New Year, shooting stars, fireworks, wish/photo lanter
  assert.equal(uw.fog,undefined);
  assert.ok(!uw.effects.includes('fireworks'));
 });
+
+test('Van Gogh impasto living canvas and woven cotton / two-tone ceramic vases work with any flower and color',()=>{
+ const vg=flowerSpec('Van Gogh sunflowers in a two-tone ceramic vase');
+ assert.equal(vg.style,'vangogh');
+ assert.equal(vg.setting,'vase');
+ assert.equal(vg.vaseStyle,'ceramic');
+ assert.equal(vg.kinds[0],'sunflower');
+ assert.equal(vg.count,15);
+ assert.ok(describeSpec(vg).tags.includes('Van Gogh impasto'));
+
+ // Default Van Gogh with no flower defaults to sunflowers in ceramic vase
+ const vgBare=flowerSpec('Van Gogh style');
+ assert.equal(vgBare.style,'vangogh');
+ assert.equal(vgBare.setting,'vase');
+ assert.equal(vgBare.vaseStyle,'ceramic');
+ assert.equal(vgBare.kinds[0],'sunflower');
+
+ // Any flower & color works in Van Gogh + cotton vase, with strict color isolation for the vase!
+ const vgCotton=flowerSpec('Pink peonies in a cream cotton vase in Van Gogh impasto style');
+ assert.equal(vgCotton.style,'vangogh');
+ assert.equal(vgCotton.setting,'vase');
+ assert.equal(vgCotton.vaseStyle,'cotton');
+ assert.equal(vgCotton.vaseColor,'#ebe1cf');
+ assert.deepEqual(vgCotton.colors,['pink']);
+ assert.ok(describeSpec(vgCotton).tags.includes('Cotton cloth vase'));
+
+ // Cotton & ceramic vases also work in normal photorealistic 3D mode (no Van Gogh)!
+ const cotton3d=flowerSpec('Deep red roses in a sage linen vase');
+ assert.equal(cotton3d.style,undefined);
+ assert.equal(cotton3d.setting,'vase');
+ assert.equal(cotton3d.vaseStyle,'cotton');
+ assert.equal(cotton3d.vaseColor,'#b9cab6');
+ assert.deepEqual(cotton3d.colors,['red']);
+
+ // Starry night Van Gogh implies night sky + stars
+ const starry=flowerSpec('Starry night Van Gogh ocean blue roses');
+ assert.equal(starry.style,'vangogh');
+ assert.equal(starry.sky,'night');
+ assert.ok(starry.effects.includes('stars'));
+ assert.deepEqual(starry.colors,['blue']);
+
+ // Van Gogh outdoor landscape preserves meadow setting
+ const meadow=flowerSpec('Van Gogh sunflowers in a meadow at sunset');
+ assert.equal(meadow.style,'vangogh');
+ assert.equal(meadow.setting,'meadow');
+ assert.equal(meadow.sky,'sunset');
+
+ // Impressionism Strokes alias triggers Approach A 3D oil brushstrokes
+ const imp=flowerSpec('Impressionism strokes sunflowers');
+ assert.equal(imp.style,'vangogh');
+ assert.equal(imp.setting,'vase');
+ assert.equal(imp.vaseStyle,'ceramic');
+});

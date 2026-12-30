@@ -47,6 +47,7 @@ import { BOOK_INK, BOOK_PAPER, popupBook, type PopupBook } from "./popup";
 import { ROOM_BACKDROP } from "./toon-room";
 import { NATURE_BACKDROP } from "./nature-book";
 import { createBouquetPhysics, playPetalFallSound, preloadFoleyBuffers, type BouquetPhysicsController, type BouquetPhysicsState } from "./bouquet-physics";
+import { buildImpressionismStrokes, type ImpressionismStrokesController } from "./impressionism-strokes";
 import { burstCounts, burstSpray, easeOutBack as springOut, easeOutCubic, smoother, fitBox, giftBox, heartGeometry, LANDING, OPENING, type Footprint, type GiftBox, type Spray } from "./opening";
 
 /**
@@ -557,6 +558,11 @@ export function createGiftWorld(host: HTMLElement, options: {
   const ground = new THREE.Mesh(new THREE.CircleGeometry(45, 72).rotateX(-Math.PI / 2), groundMaterial);
   ground.position.y = floor - 0.002; ground.receiveShadow = true; ground.userData.quietInk = true;
   scene.add(ground);
+  // Transparent shadow-catcher floor for Van Gogh gallery vignette: writes real 3D cast shadows without touching depth!
+  const vanGoghShadowMat = new THREE.ShadowMaterial({ color: "#3d2608", opacity: 0.44, depthWrite: false });
+  const vanGoghShadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2), vanGoghShadowMat);
+  vanGoghShadowFloor.position.y = floor + 0.002; vanGoghShadowFloor.receiveShadow = true; vanGoghShadowFloor.visible = false; vanGoghShadowFloor.userData.quietInk = true;
+  scene.add(vanGoghShadowFloor);
   // A photo studio (a bouquet stood against a plain wall): the floor sweeps up in a soft curve into the wall behind it,
   // one seamless sheet in the floor's own color, catching the bouquet's shadow. It stays put while the gift turns, as
   // a florist's turntable does, and the key light stays with it.
@@ -579,6 +585,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   let activeFireworks: FireworksLayer | null = null;
   let activeSparkler: SparklerLayer | null = null;
   let bouquetPhysics: BouquetPhysicsController | null = null;
+  let impressionismStrokes: ImpressionismStrokesController | null = null;
   let heldDofBlend = 0;
   let heldDofFocus = 6;
   const liveSunDir = new THREE.Vector3();
@@ -755,6 +762,28 @@ export function createGiftWorld(host: HTMLElement, options: {
    * loading, petals given their own fading copy) are patched by a sweep every few frames.
    */
   let toon = 0, toonSweepIn = 0, wash = 0, painted = false, field = false;
+  let vanGoghActive = false, vanGoghVignette = false;
+  const vgCanvasCol = new THREE.Color("#e4c268");
+  const vgWallCol = new THREE.Color("#f3e89a");
+  const vgTableCol = new THREE.Color("#bd8d2c");
+  const vgLineCol = new THREE.Color("#4a6ca8");
+  const vgOrbCol = new THREE.Color("#f5a623");
+  const vanGoghPaletteFor = (spec: FlowerSpec) => {
+    if (spec.sky === "night") {
+      return { canvas: "#1b2b4a", wall: "#243c6e", table: "#162440", line: "#e8be4a", orb: "#f7d45c", shadow: "#081024" };
+    }
+    const primary = colorFor(spec, spec.kinds[0], 0, spec.flowers[0]);
+    switch (primary) {
+      case "yellow": return { canvas: "#e4c268", wall: "#f3e89a", table: "#bd8d2c", line: "#4a6ca8", orb: "#f5a623", shadow: "#4a2e08" };
+      case "pink": return { canvas: "#e6cfc5", wall: "#f6eae2", table: "#c2927c", line: "#4b6ea6", orb: "#f5a864", shadow: "#4d2a20" };
+      case "red": return { canvas: "#e2c89c", wall: "#f4e6c6", table: "#b8824c", line: "#3e629c", orb: "#f49d2a", shadow: "#4a2514" };
+      case "blue": return { canvas: "#d8dec8", wall: "#ecf0d8", table: "#b8a068", line: "#355c9e", orb: "#f6b834", shadow: "#333822" };
+      case "lavender": return { canvas: "#e2d6b8", wall: "#f2ebd0", table: "#b89658", line: "#4e68a6", orb: "#f5b038", shadow: "#3d2f18" };
+      case "orange": return { canvas: "#dce0cc", wall: "#eef0dc", table: "#b58b52", line: "#3b65a3", orb: "#f49428", shadow: "#422c14" };
+      case "white": return { canvas: "#cad8d4", wall: "#dfebe6", table: "#9aa88c", line: "#3c5f96", orb: "#f5be3e", shadow: "#2a3832" };
+      default: return { canvas: "#e4c268", wall: "#f3e89a", table: "#bd8d2c", line: "#4a6ca8", orb: "#f5a623", shadow: "#4a2e08" };
+    }
+  };
   let artMode: ArtMode = "none", brokenGlass = false;
   let spectrumMode: SpectrumMode | undefined;
   let spectrumSoloSlice = -1;
@@ -1043,6 +1072,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (fog && latest?.setting === "portrait") { fog.near = camDistance + 22; fog.far = camDistance + 55; }
     if (fog && sea) { fog.near = camDistance * 0.5; fog.far = camDistance + 30; }
     if (fog && indoor) { fog.near = camDistance + 12; fog.far = fog.near + 24; }
+    if (fog && vanGoghVignette) { fog.near = 90; fog.far = 160; }
   };
 
 
@@ -2004,6 +2034,7 @@ export function createGiftWorld(host: HTMLElement, options: {
 
   const show = (spec: FlowerSpec) => {
     if (bouquetPhysics) { bouquetPhysics.dispose(); bouquetPhysics = null; }
+    if (impressionismStrokes) { impressionismStrokes.dispose(); impressionismStrokes = null; }
     heldDofBlend = 0;
     // Photos living inside the old arrangement go with it (they're grown again below, in the new one).
     if (collage && collageInside) { collage.dispose(); collage = null; }
@@ -2017,6 +2048,15 @@ export function createGiftWorld(host: HTMLElement, options: {
     const meadowPathFn = meadowHasPath ? createFieldPath(look, spec.seed, meadowPathClear, 1.5, false) : undefined;
     const avoidPath = meadowPathFn ? (x: number, z: number) => meadowPathFn(x, z, 0.55) > 0.02 : undefined;
     current = gift === "roses" ? buildArrangement(spec, kit, (hero || reveal) && !coarse, avoidPath) : keepsake(gift);
+    // Approach A: True 3D Impressionism Strokes (`InstancedMesh` + `MeshSurfaceSampler` + alpha-masked oil dabs)!
+    if (spec.style === "vangogh" && gift === "roses") {
+      impressionismStrokes = buildImpressionismStrokes(current.group, {
+        seed: spec.seed,
+        lite: coarse,
+        hideOriginal: true,
+        vaseTopY: spec.setting === "vase" ? 1.28 : 0.25,
+      });
+    }
     holder.add(current.group);
     if (current.ready) {
       const doneLoad = trackLoad();
@@ -2099,6 +2139,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (camera.fov !== targetFov) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
     // Painted ONLY when the prompt explicitly asks for "painted", "oil painting", "gouache", "impressionist", or "brushstrokes"
     // (never forcibly smearing realistic 3D WALL-E, EVE, or Christmas snow scenes with oil/watercolor brushstrokes!).
+    vanGoghActive = spec.style === "vangogh";
     painted = spec.style === "painted" || spec.style === "oil" || spec.style === "gouache";
     paintMedium = spec.style === "oil" ? 1 : spec.style === "gouache" ? 0 : undefined;
     finish.useAO(!current.noAO && !toon);
@@ -2297,6 +2338,44 @@ export function createGiftWorld(host: HTMLElement, options: {
     if (inStudio) {
       groundTarget.set(current.studio!); fogTarget.set(current.studio!);
       keyBase.set(-3.6, 6.4, 5.4);
+    }
+    // Van Gogh Impasto Living Canvas staging:
+    // Still-life scenes (vase, bouquet, single, spray, boxes, portraits) use the framed woven-cotton gallery vignette
+    // with real 3D cast shadows onto the painted tabletop; open landscapes (meadow, pond, beach, diorama, underwater)
+    // run full-bleed impasto brushstrokes across the entire 3D world!
+    const isLandscapeForVG = field || Boolean(place) || inBook || sea
+      || ["meadow", "pond", "moonpond", "waterfall", "lanternhill", "diorama", "christmas", "holidaytree", "underwater"].includes(spec.setting);
+    vanGoghVignette = vanGoghActive && !isLandscapeForVG;
+    if (vanGoghActive) {
+      const vgPal = vanGoghPaletteFor(spec);
+      vgCanvasCol.set(vgPal.canvas);
+      vgWallCol.set(vgPal.wall);
+      vgTableCol.set(vgPal.table);
+      vgLineCol.set(vgPal.line);
+      vgOrbCol.set(vgPal.orb);
+      vanGoghShadowMat.color.set(vgPal.shadow);
+      vanGoghShadowMat.opacity = spec.sky === "night" ? 0.68 : 0.58;
+    }
+    if (vanGoghVignette) {
+      sky.mesh.visible = false;
+      ground.visible = false;
+      studioSet.visible = false;
+      pedestal.visible = false;
+      contact.visible = false;
+      vanGoghShadowFloor.visible = true;
+      renderer.setClearColor(vgCanvasCol, 1);
+      // Warm upper-right sun key matching the painted upper-right Sun orb (casts sculptural shadow to lower-left!)
+      keyBase.set(5.2, 6.2, 4.4);
+      fill.visible = true;
+      fill.color.set(spec.sky === "night" ? "#a6beff" : "#fff3d6");
+      fill.intensity = spec.sky === "night" ? 0.85 : 0.62;
+      const keepAir = spec.effects.some(e => e === "hearts" || e === "fireflies" || e === "shimmer");
+      airGroup.visible = keepAir;
+    } else {
+      sky.mesh.visible = true;
+      vanGoghShadowFloor.visible = false;
+      renderer.setClearColor("#161d2e", 1);
+      airGroup.visible = true;
     }
     // The pop-up book: sized to hold the flowers and everything standing with them on its floor (a disc of their own
     // reach in the middle, the rest where they stand), the studio's backdrop moved back behind its fanned leaves.
@@ -3366,7 +3445,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       lens: {
         focus: smoothFocus,
         range: THREE.MathUtils.lerp(baseDofRange, 2.05, focusBlend),
-        blur: !painted && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
+        blur: !painted && !vanGoghActive && !(current?.noAO && !cinemaLook), // (paintings and crisp papercraft scenes skip heavy DoF blur)
         aperture: THREE.MathUtils.lerp(baseDofAperture, 0.88, focusBlend),
         bokehPop: cinemaLook ? 0.75 : auroraHeroDof ? 0.55 : 0,
         sun: sunAhead ? sunScreen : null,
@@ -3375,6 +3454,14 @@ export function createGiftWorld(host: HTMLElement, options: {
       },
       // (Gouache while the sun is high, turning to oil as it sinks: tied to the sun's height, so it changes with it.)
       paint: painted ? { oil: paintMedium ?? 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.12, 0.38) } : undefined,
+      vanGogh: vanGoghActive ? {
+        vignette: vanGoghVignette,
+        canvasColor: vgCanvasCol,
+        wallColor: vgWallCol,
+        tableColor: vgTableCol,
+        lineColor: vgLineCol,
+        orbColor: vgOrbCol,
+      } : undefined,
       // Volumetric 3D mist/fog/smoke runs STRICTLY when explicitly requested in the prompt (zero unasked auto-fog!).
       fog: latest && latest.setting !== "underwater" && Boolean(latest.fog || latest.weather.includes("mist"))
         ? (() => {
@@ -4094,6 +4181,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     contact.scale.setScalar((1 - lift * 0.9) * (1 - groundMix * 0.45));
     contactMaterial.opacity = (0.85 - lift * 2) * (1 - groundMix);
     current?.animate?.(t, camera);
+    impressionismStrokes?.update(t);
     floorGroup.rotation.y = placeGroup.rotation.y = petalGroup.rotation.y = airGroup.rotation.y = boxGroup.rotation.y = weatherGroup.rotation.y = viewTurn;
     carousel(pivot.rotation.y); // (and round the pop-up book's spine)
     if (collage && !collageInside && !collageAround) placeCollage();
@@ -4231,6 +4319,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       applyAtmosphere(1);
       placeCamera();
       current?.animate?.(timeSec, camera);
+      impressionismStrokes?.update(timeSec);
       if (placeSetSun) {
         liveSunDir.copy(sky.uniforms.glowDir.value).applyAxisAngle(UP_AXIS, sky.mesh.rotation.y).normalize();
         placeSetSun(liveSunDir, sky.uniforms.glow.value);
@@ -4278,6 +4367,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       worldDisposed = true;
       renderer.setAnimationLoop(null);
       if (bouquetPhysics) { bouquetPhysics.dispose(); bouquetPhysics = null; }
+      if (impressionismStrokes) { impressionismStrokes.dispose(); impressionismStrokes = null; }
       placeDispose?.(); placeDispose = undefined;
       if (auroraLayer) { auroraLayer.object.removeFromParent(); auroraLayer.dispose(); auroraLayer = null; }
       airToken++; holdToken++; switchToken++; cancelPendingSwitch(); // (nothing waiting on a compile or switch comes in now)
@@ -4307,6 +4397,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       drifting.forEach(p => p.material?.dispose());
       loose.dispose(); shadowDisc.dispose(); contact.geometry.dispose(); contactMaterial.dispose();
       ground.geometry.dispose(); groundMaterial.dispose(); groundNoise.dispose();
+      vanGoghShadowFloor.geometry.dispose(); vanGoghShadowMat.dispose();
       kit.dispose(); scene.environment?.dispose(); renderer.dispose(); canvas.remove();
     },
   };

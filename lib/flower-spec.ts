@@ -2,7 +2,7 @@
 // the sky and weather around them, any creatures keeping them company, and the feeling behind it all.
 // Deterministic, so a recipient's link regrows exactly what the sender saw.
 import type { CollageLayout } from "./collage.ts";
-import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type Sky, type SpectrumMode, type Style, type Surface, type Tie, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
+import { bursts, christmasDioramas, commaBreaks, feelings, flowerWords, snowmanMoves, readConcepts, wrappedPresents, tokenize, type Burst, type ChristmasDioramaId, type CinemaLook, type CreatureKind, type Effect, type Filler, type FlowerForm, type GiftProp, type Move, type Present, type Sky, type SpectrumMode, type Style, type Surface, type Tie, type VaseStyle, type Weather, type WrapPattern, type WrapShape } from "./lexicon.ts";
 
 export const flowerKinds = ["rose", "peony", "tulip", "lotus", "sunflower", "daisy", "lily"] as const;
 export type FlowerKind = typeof flowerKinds[number];
@@ -34,7 +34,7 @@ export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "grati
 export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
 export type { SpectrumMode };
-export type { Burst, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, Weather, WrapPattern, WrapShape };
+export type { Burst, ChristmasDioramaId, CinemaLook, CreatureKind, Effect, Filler, FlowerForm, GiftProp, Move, Present, Sky, Style, Surface, Tie, VaseStyle, Weather, WrapPattern, WrapShape };
 /** The characters that come when named. Snowman, Jirachi, and Bulbasaur are staged the way the robots are (the same creature kind, "robot"). */
 export type Robot = "WALL-E" | "EVE" | "Snowman" | "Jirachi" | "Bulbasaur";
 /**
@@ -211,8 +211,12 @@ export type FlowerSpec = {
    * with photos shows a collage; this just picks its layout.
    */
   collage?: { layout?: CollageLayout };
-  /** How the scene is drawn: "toon" is mesh toon, inked and cel-shaded. Unset is the usual lifelike look. */
+  /** How the scene is drawn: "toon" is mesh toon, "vangogh" is WebGPU impasto canvas. Unset is the usual lifelike look. */
   style?: Style;
+  /** Vase material style when `setting === "vase"`: crystal glass (default), Van Gogh two-tone ceramic, or tactile woven cotton/linen cloth. */
+  vaseStyle?: VaseStyle;
+  /** Optional custom tint hex for cotton/cloth or ceramic vases ("blush cotton vase", "sage linen vase", "blue ceramic vase"). */
+  vaseColor?: string;
   /** Optional SceneGraph2_1–2_5 multi-spectrum 4-slice quadrant pipeline OR any of its 20 individual aesthetic looks. */
   spectrum?: SpectrumMode;
   /** Optional cinematic camera & photographic post-processing look: golden sunflare bokeh, 35mm film grain, or moody editorial LUT. */
@@ -308,7 +312,7 @@ const defaultColor: Record<FlowerKind, ColorName> = {
 const accents: ColorName[] = ["pink", "yellow", "orange", "lavender", "white", "blue"];
 // The moonlit pond has one flower of its own; the little ones around it come with the photos, one for each.
 const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, diorama: 5, holidaytree: 6, underwater: 12, lanternhill: 15, portrait: 1 };
-const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 12], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], holidaytree: [1, 10], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
+const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 15], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], holidaytree: [1, 10], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
 const settingPriority: Setting[] = ["underwater", "holidaytree", "diorama", "christmas", "photobouquet", "conecup", "conebouquet", "heartbox", "flowerbox", "lanternhill", "moonpond", "waterfall", "pond", "meadow", "portrait", "spray", "single", "vase", "bouquet"];
 /** Words that may sit between a color and its flower without breaking the link: "pink and red roses", "a few soft white tulips". */
 const colorJoiners = new Set(["and", "or", "n", "a", "an", "few", "some", "little", "small", "big", "tiny", "bright", "pale", "light", "pastel", "fresh", "lovely", "beautiful", "pretty", "long", "stemmed", "garden", "wild"]);
@@ -755,6 +759,43 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       }
     }
   });
+  // Detect cotton/linen/cloth or ceramic/earthenware vase styles & claim any immediately preceding color tint for the vase!
+  let vaseStyle: VaseStyle | undefined;
+  let vaseColor: string | undefined;
+  const vaseColorHex = (word: string, concept?: { group: string; id?: string }): string | undefined => {
+    const w = word.toLowerCase();
+    if (w === "cream" || w === "ivory" || w === "oatmeal" || w === "natural" || w === "beige" || w === "linen") return "#ebe1cf";
+    if (w === "white" || w === "pure white" || w === "milk") return "#f2f0ec";
+    if (w === "blush" || w === "pink" || w === "rose" || w === "pastel pink") return "#e6c3c6";
+    if (w === "sage" || w === "green" || w === "olive" || w === "mint") return "#b9cab6";
+    if (w === "blue" || w === "baby blue" || w === "sky blue" || w === "cobalt" || w === "navy") return "#8da8c8";
+    if (w === "lavender" || w === "lilac" || w === "purple" || w === "violet") return "#c7bdd9";
+    if (w === "terracotta" || w === "rust" || w === "clay" || w === "orange" || w === "peach") return "#cc7e54";
+    if (w === "yellow" || w === "gold" || w === "golden" || w === "ochre" || w === "mustard") return "#d69d38";
+    if (w === "red" || w === "crimson" || w === "burgundy") return "#a84448";
+    if (w === "brown" || w === "mocha" || w === "kraft" || w === "tan") return "#b59574";
+    if (w === "gray" || w === "grey" || w === "charcoal" || w === "black") return "#585d66";
+    if (concept?.group === "color" && concept.id && tones[concept.id as ColorName]) return tones[concept.id as ColorName].body;
+    return undefined;
+  };
+  matches.forEach((m, i) => {
+    if (claimed.has(i) || m.concept.group !== "setting" || m.concept.id !== "vase") return;
+    const t = m.text.toLowerCase();
+    if (/cotton|cloth|linen|fabric|woven|knitted|canvas/.test(t)) vaseStyle = "cotton";
+    else if (/ceramic|clay|terracotta|pottery|earthenware|van gogh|two-tone|two tone|painted/.test(t)) vaseStyle = "ceramic";
+    if (vaseStyle) {
+      for (let j = i - 1; j >= 0 && m.at - matches[j].at <= 2; j--) {
+        const prev = matches[j];
+        if (claimed.has(j) || !readsOn(prev.at, m.at)) break;
+        if (prev.concept.group === "color" || prev.concept.group === "hue") {
+          const hex = vaseColorHex(prev.text, prev.concept as { group: string; id?: string });
+          if (hex) { vaseColor ??= hex; claimed.add(j); }
+        }
+        break;
+      }
+    }
+  });
+
   // Inspect weather:"mist" matches to pick the exact volumetric preset ("dryice" | "smoke" | "fog" | "mist") and claim any preceding fog/smoke tint color.
   matches.forEach((m, i) => {
     if (claimed.has(i) || m.concept.group !== "weather" || m.concept.id !== "mist") return;
@@ -1184,6 +1225,25 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       weather.delete("rain");
     }
   }
+  // Van Gogh impasto still life: default to the iconic 1888 two-tone ceramic vase (and sunflowers if no flower was named)
+  // when no explicit outdoor/container setting or bouquet wrap was asked. "Starry night" implies night sky + stars!
+  if (style === "vangogh") {
+    if (/\bstarry\s+night\b/i.test(lowerAll)) {
+      if (!sky) impliedSky = "night";
+      effects.add("stars");
+    }
+    if (!flowers.length) {
+      flowers.push({ kind: "sunflower", name: ["sunflower", "sunflowers"], color: "yellow" });
+    }
+    if (!setting && !surface && !popup && !unbox && !heartStems && !(trims.wrap || trims.ribbon || pattern || wrapShape || sleeve || filler || tie || backdrop) && ![...creatures.values()].some(c => c.kind === "robot" || c.kind === "koi")) {
+      setting = "vase";
+      vaseStyle ??= "ceramic";
+      count ??= 15;
+    } else if (setting === "vase") {
+      vaseStyle ??= "ceramic";
+      count ??= 15;
+    }
+  }
   if (!setting && heartStems) setting = "meadow";
   if (!setting && count === 1) setting = "single";
   // "A group of dandelions", "groups of dandelions", "a clump/cluster of dandelions", or 2..7 dandelions grows a lush wild dandelion clump!
@@ -1499,7 +1559,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     || book || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
   if (noSeeds) effects.delete("seeds");
   // 2. Photographic cinema grades (35mm grain, moody LUT, golden sunflare) yield to hand-drawn/paper art styles & pop-up books so they never muddy the paper.
-  const paperArt = book || style === "toon" || style === "sketch" || style === "watercolor";
+  const paperArt = book || style === "toon" || style === "sketch" || style === "watercolor" || style === "vangogh";
   if (paperArt) cinema = undefined;
   // 3. Dry optical sun/camera lens flares don't belong underwater, inside pop-up books, Christmas snow globes/dioramas, or windowless indoor rooms (window sills keep sunlit flares!).
   const noFlare = setting === "underwater" || setting === "christmas" || setting === "diorama" || (setting === "holidaytree" && holidayTree?.world !== "village") || book || (placed && (surface === "bed" || surface === "marble" || surface === "table"));
@@ -1578,6 +1638,8 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(tints.length ? { burstTints: tints } : {}),
     ...(photos ? { collage: layout ?? (lightString ? "lights" as const : undefined) ? { layout: layout ?? "lights" } : {} } : {}),
     ...(style ? { style } : {}),
+    ...(setting === "vase" && vaseStyle ? { vaseStyle } : {}),
+    ...(setting === "vase" && vaseColor ? { vaseColor } : {}),
     ...(spectrum ? { spectrum } : {}),
     ...(cinema ? { cinema } : {}),
     ...(setting === "christmas" ? { present: present ?? "snowflake" } : isPapercraft && present ? { present } : {}),
@@ -1830,6 +1892,7 @@ export function describeSpec(spec: FlowerSpec) {
     : spec.setting === "christmas" ? `${presentNames[spec.present ?? "snowflake"].title}${!spec.count ? "" : !wrappedPresents.includes(spec.present ?? "snowflake") ? ` with ${flowers}` : spec.count === 1 ? ` with a single ${flowers}` : ` of ${flowers}`}`
     : spec.setting === "diorama" ? `${dioramaNames[spec.diorama ?? "cabin"].title}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
     : spec.setting === "holidaytree" ? `${holidayTreeTitle(spec.holidayTree)}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
+    : spec.setting === "vase" ? `${capitalize(flowers)} in a ${spec.vaseStyle === "cotton" ? "cotton" : spec.vaseStyle === "ceramic" ? "ceramic" : "glass"} vase${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`
     : `${capitalize(flowers)}${settingPhrases[spec.setting][1]}${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`;
   const plural = (word: string) => word === "koi" ? "koi" : /[^aeiou]y$/.test(word) ? word.slice(0, -1) + "ies" : word + "s";
   const robots = spec.creatures.filter(c => c.kind === "robot").map(c => c.species);
@@ -1957,6 +2020,7 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.popup ? [spec.room ? "Toon room" : ["pond", "meadow", "waterfall"].includes(spec.setting) ? "Nature pop-up book" : "Pop-up book"] : []),
       ...(spec.bursts ?? []).map(b => burstWords[b].tag),
       ...(spec.style ? [styleTags[spec.style]] : []),
+      ...(spec.setting === "vase" && spec.vaseStyle === "cotton" ? ["Cotton cloth vase"] : spec.setting === "vase" && spec.vaseStyle === "ceramic" ? ["Ceramic vase"] : []),
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),
@@ -1965,7 +2029,7 @@ export function describeSpec(spec: FlowerSpec) {
   };
 }
 
-const styleTags: Record<Style, string> = { toon: "Mesh toon", watercolor: "Watercolor", painted: "Painted", oil: "Oil painting", gouache: "Gouache", sketch: "Drawn", ascii: "ASCII art", pixel: "Pixel art", asciiPixel: "ASCII pixel art" };
+const styleTags: Record<Style, string> = { toon: "Mesh toon", watercolor: "Watercolor", painted: "Painted", oil: "Oil painting", gouache: "Gouache", vangogh: "Van Gogh impasto", sketch: "Drawn", ascii: "ASCII art", pixel: "Pixel art", asciiPixel: "ASCII pixel art" };
 const spectrumTags: Record<SpectrumMode, string> = {
   futuristic: "Futuristic 4-Slice",
   byobu: "Japanese Byōbu 4-Panel",
