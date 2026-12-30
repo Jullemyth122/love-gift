@@ -17,6 +17,7 @@ import { flowerBox } from "./flower-box";
 import { christmasGift } from "./christmas";
 import { christmasDioramaArrangement } from "./christmas-dioramas/dioramaRegistry";
 import { buildHolidayTreeArrangement } from "./holiday-tree";
+import { buildHeroOakTree } from "./hero-oak";
 import { decorateLuminousBloom, luminousPortrait } from "./luminous";
 import { lanternHillside } from "./lanternHill";
 import { buildVanGoghBloom, buildVanGoghLeaf, VAN_GOGH_1888_SLOTS, vanGoghSlotFlower } from "./vangogh-blooms";
@@ -4057,6 +4058,143 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean, avoidPath?: (x: numb
         stemPivot.rotation.x = Math.cos(t * 0.95) * 0.015;
         head.rotation.z = baseHeadZ + (blowing ? gust * 0.042 + Math.sin(t * 1.9 + 0.4) * 0.018 : Math.sin(t * 1.25) * 0.022);
         liveFlower?.update(t);
+      },
+    };
+  }
+  // SPECIAL MODE C: Photorealistic Centerpiece 3D Oak Tree ("Realistic 3D Oak Tree" by @thebuggeddev) towering 5x-8x
+  // taller than the lush meadow flowers & characters below, in a vast rolling flower field / flower planet!
+  if (spec.heroTree) {
+    const ht = spec.heroTree;
+    const TREE_Z = -0.45;
+    const TREE_H = 6.2; // 6x-9x taller than the knee-high flowers & characters underneath!
+    const heroOak = buildHeroOakTree({
+      season: ht.season,
+      color: ht.color,
+      blossoms: ht.blossoms,
+      height: TREE_H,
+      lite: !dense,
+      night: spec.sky === "night",
+      sunset: spec.sky === "sunset" || spec.sky === "dawn",
+      snow: spec.weather.includes("snow") || ht.season === "winter",
+      seed: spec.seed,
+      wind: kit.wind,
+    });
+    heroOak.group.position.set(0, 0, TREE_Z);
+    group.add(heroOak.group);
+
+    // Stage characters (WALL-E, EVE, Jirachi, Bulbasaur, Snowman, cats, people) naturally in front of the trunk under the boughs!
+    const STAGE = { x: 0, z: 1.95 };
+    const zone = robotZone(spec, STAGE);
+    const trunkBlock = (cx: number, cz: number) => Math.hypot(cx, cz - TREE_Z) < 0.78;
+    const plants: Disc[] = [{ x: 0, z: TREE_Z, r: 0.78 }];
+
+    // 24 realistic knee-high foreground 3D hero flowers encircling the oak's flared roots (strictly 6x-9x smaller than the tree!)
+    const heroCount = dense ? 24 : 16;
+    for (let i = 0; i < heroCount; i++) {
+      const { kind, tone, form } = pick(i);
+      accent ??= tone;
+      const a = i * 2.39996 + rnd() * 0.45;
+      const d = 0.92 + Math.sqrt((i + 0.5) / heroCount) * 2.85;
+      let x = Math.cos(a) * d, z = TREE_Z + Math.sin(a) * d * 0.88;
+      if (trunkBlock(x, z) || zone.some(q => Math.hypot(x - q.x, z - q.z) < q.r + 0.28)) {
+        const alt = a + Math.PI * 0.65;
+        x = Math.cos(alt) * (d + 0.45);
+        z = TREE_Z + Math.sin(alt) * (d + 0.45) * 0.88;
+      }
+      if (trunkBlock(x, z) || zone.some(q => Math.hypot(x - q.x, z - q.z) < q.r + 0.26)) continue;
+      plants.push({ x, z, r: 0.24 });
+
+      const plant = new THREE.Group();
+      plant.position.set(x, 0, z);
+      const sunflower = kind === "sunflower";
+      const isDandelion = form === "dandelion";
+      const strap = kind === "tulip" || kind === "lily" || kind === "lotus";
+      // Authentic botanical meadow height (0.36..0.72) so the 6.2-unit oak tree looks monumentally real!
+      const tall = (sunflower ? 0.66 : isDandelion ? 0.34 : 0.40) + rnd() * 0.20;
+      const lean = sunflower ? 0.08 : (rnd() - 0.5) * 0.05;
+      const headTilt = sunflower ? 1.05 : isDandelion ? 0.16 : 0.38;
+      const girth = 0.013 * stemWeight(kind, form);
+      const joint = neckOf(kit, poseOf(new THREE.Vector3(0, tall, lean), headTilt), girth, sunflower ? 0.14 : 0.08);
+      plant.add(joint.receptacle);
+      const stemCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3((rnd() - 0.5) * 0.04, tall * 0.44, lean * 0.3),
+        ...joint.points,
+      ]);
+      const stemMesh = new THREE.Mesh(taperedTube(stemCurve, 16, girth * 1.1, girth * 0.7, 6), kit.stem);
+      stemMesh.castShadow = true;
+      plant.add(stemMesh);
+
+      const leaf = isDandelion ? kit.geometry("leaf:dandelion", () => dandelionLeafGeometry()) : leafFor(kit, kind);
+      for (let l = 0; l < 2; l++) {
+        stemCurve.getPointAt(0.24 + l * 0.24, nodePos);
+        const lm = new THREE.Mesh(leaf, kit.green);
+        lm.position.copy(nodePos);
+        lm.rotation.set(-(strap ? 0.42 : 0.80), i * 1.7 + l * 2.4, 0, "YXZ");
+        lm.scale.setScalar(0.38 - l * 0.06);
+        plant.add(lm);
+      }
+      const head = flower(kit, kind, tone, isDandelion ? i % 3 : headVariants[kind] - 1, form);
+      head.position.set(0, tall, lean);
+      head.rotation.x = headTilt;
+      head.scale.setScalar((sunflower ? 0.40 : isDandelion ? 0.36 : 0.34) * headScale[kind] * (0.85 + rnd() * 0.28));
+      plant.add(head);
+      plant.rotation.y = Math.atan2(-x, 4.5 - z) * 0.25;
+      group.add(plant);
+      blooms.push(head);
+      swaying.push({ object: plant, phase: rnd() * 10 });
+    }
+
+    // 44 rich midground 3D stems weaving seamlessly from the root carpet into the vast instanced flower planet!
+    const midTarget = dense ? 44 : 24;
+    for (let k = 0, tries = 0; k < midTarget && tries < 600; tries++) {
+      const a = rnd() * Math.PI * 2;
+      const d = 1.15 + Math.pow(rnd(), 0.78) * 3.8;
+      const x = Math.cos(a) * d, z = TREE_Z + Math.sin(a) * d * 0.92;
+      if (trunkBlock(x, z) || zone.some(q => Math.hypot(x - q.x, z - q.z) < q.r + 0.24) || plants.some(q => Math.hypot(q.x - x, q.z - z) < 0.22)) continue;
+      plants.push({ x, z, r: 0.20 });
+      const { kind, tone, form } = pick(k + heroCount);
+      accent ??= tone;
+      const sunflower = kind === "sunflower";
+      const isDandelion = form === "dandelion";
+      const tall = (sunflower ? 0.56 : 0.34) + rnd() * 0.18;
+      const tilt = sunflower ? 0.95 : 0.36;
+      const plant = new THREE.Group();
+      plant.position.set(x, 0, z);
+      const head = flower(kit, kind, tone, isDandelion ? k % 3 : headVariants[kind] - 1, form);
+      head.position.set(0, tall, 0);
+      head.rotation.x = tilt;
+      head.scale.setScalar((sunflower ? 0.32 : 0.28) * headScale[kind] * (0.85 + rnd() * 0.28));
+      const girth = 0.010 * stemWeight(kind, form);
+      const joint = neckOf(kit, poseOf(new THREE.Vector3(0, tall, 0), tilt), girth, 0.07);
+      const stalk = new THREE.Mesh(taperedTube(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3((rnd() - 0.5) * 0.03, tall * 0.45, 0), ...joint.points]), 10, girth * 1.1, girth * 0.7, 5), kit.stem);
+      plant.add(stalk, joint.receptacle, head);
+      group.add(plant);
+      swaying.push({ object: plant, phase: rnd() * 10 });
+      k++;
+    }
+
+    const treeTop = new THREE.Vector3(0, TREE_H + 0.1, TREE_Z);
+    return {
+      group,
+      base: 0,
+      floats: false,
+      pedestal: false,
+      ready: heroOak.ready,
+      view: { above: 2.75, distance: 12.6, elevation: 0.58, radius: 4.05 },
+      frame: { top: TREE_H + 0.15, minX: -4.1, maxX: 4.1, front: 2.8 },
+      blooms,
+      accent: accent ?? toneFor("pink", spec.shade, "rose"),
+      spots: [new THREE.Vector3(-1.45, 0, 1.35), new THREE.Vector3(1.55, 0, 1.25)],
+      top: treeTop,
+      stage: new THREE.Vector3(0, 0, 1.95),
+      animate(t) {
+        kit.wind.value = t;
+        heroOak.update(t);
+        for (const s of swaying) {
+          s.object.rotation.z = Math.sin(t * 1.1 + s.phase) * 0.05;
+          s.object.rotation.x = Math.sin(t * 0.8 + s.phase * 1.3) * 0.035;
+        }
       },
     };
   }

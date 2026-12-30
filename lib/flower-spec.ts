@@ -30,6 +30,17 @@ export interface HolidayTreeSpec {
   world: HolidayTreeWorld;
   lights: HolidayTreeLights;
 }
+export type HeroTreeSeason = "oak" | "sakura" | "autumn" | "winter" | "spring" | "custom";
+export interface HeroTreeSpec {
+  season: HeroTreeSeason;
+  color?: ColorName;
+  /** True when the user asked for one lone/big centerpiece tree -> zero extra background trees on the hills! */
+  lone: boolean;
+  /** True when explicitly describing a flower planet / endless fields full of flowers around the tree. */
+  flowerPlanet?: boolean;
+  /** True when user explicitly asked for sakura / cherry / flowering blossoms on the tree canopy. */
+  blossoms?: boolean;
+}
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
 export { christmasDioramas };
@@ -236,6 +247,8 @@ export type FlowerSpec = {
   diorama?: ChristmasDioramaId;
   /** Botanical 3D Holiday Tree Designer ("Pineprint"-style instanced conifer, sculpted ornaments, lights & Christmas houses world). */
   holidayTree?: HolidayTreeSpec;
+  /** Photorealistic centerpiece 3D English Oak Tree (@thebuggeddev) in a vast flower-filled meadow/planet (oak, sakura, autumn, winter, spring, or any color). */
+  heroTree?: HeroTreeSpec;
   /** Optional flying 3D Papercraft Santa & Reindeer Sleigh soaring overhead in compatible outdoor scenes (WALL-E & EVE, meadows, snowy fields, outdoor Christmas dioramas). */
   santaSleigh?: true;
   /** Preferred solo character silhouette inside `papercraftCozyHome` when a girl/woman is explicitly requested. */
@@ -796,6 +809,26 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     }
   });
 
+  // Claim any color word OR sakura/cherry-blossom flower token strictly modifying "tree" / "oak"
+  // (e.g. "one big blue tree in a field of red roses", "one big sakura tree in a field of white lilies")
+  // so the tree's own canopy color/blossoms NEVER steal or pollute the field flowers!
+  const treeMods = new Set(["big", "giant", "huge", "tall", "lone", "single", "ancient", "great", "oak", "sakura", "cherry", "blossom", "autumn", "fall", "winter", "snowy", "frosted", "spring", "flowering"]);
+  matches.forEach((m, i) => {
+    if (claimed.has(i)) return;
+    const isTreeColor = m.concept.group === "color" || m.concept.group === "hue";
+    const isTreeBlossom = m.concept.group === "flower" && /^(?:sakura|cherry\s+blossoms?|blossoms?)$/i.test(m.text);
+    if (!isTreeColor && !isTreeBlossom) return;
+    const end = m.at + m.text.split(" ").length;
+    for (let k = end; k < Math.min(tokens.length, end + 4); k++) {
+      if (!readsOn(m.at, k)) break;
+      if (tokens[k] === "tree" || tokens[k] === "oak") {
+        claimed.add(i);
+        break;
+      }
+      if (!treeMods.has(tokens[k])) break;
+    }
+  });
+
   // Inspect weather:"mist" matches to pick the exact volumetric preset ("dryice" | "smoke" | "fog" | "mist") and claim any preceding fog/smoke tint color.
   matches.forEach((m, i) => {
     if (claimed.has(i) || m.concept.group !== "weather" || m.concept.id !== "mist") return;
@@ -1225,6 +1258,82 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       weather.delete("rain");
     }
   }
+  // Photorealistic 3D Oak Tree centerpiece ("Realistic 3D Oak Tree" by @thebuggeddev) in a vast field/planet full of flowers!
+  // Captures "one big tree", "giant oak", "lone tree", "sakura tree", "autumn tree", "winter tree", "blue big tree",
+  // "under a big tree", and "flower planet / fields full of flowers" cleanly without clashing with holiday/papercraft trees!
+  const askedFlowerPlanet = /\b(?:flower\s+planet|planet\s+(?:full\s+)?of\s+flowers?|fields?\s+full\s+of\s+flowers?|endless\s+fields?\s+of\s+flowers?)\b/i.test(lowerAll);
+  const askedBigTree = /\b(?:one\s+big\s+tree|a\s+big\s+tree|big\s+tree|giant\s+tree|huge\s+tree|tall\s+tree|lone\s+tree|single\s+tree|solitary\s+tree|ancient\s+tree|great\s+tree|oak\s+tree|big\s+oak|giant\s+oak|english\s+oak|tree\s+of\s+life|under\s+(?:a|the)\s+(?:(?:big|giant|huge|old|ancient|lone|oak|sakura|cherry|blossom|autumn|fall|winter|snowy|spring|golden|pink|blue|purple|lavender|red|white)\s+){0,2}tree|(?:sakura|cherry\s+blossom|cherry|blossom|autumn|fall|maple|winter|snowy|frosted|spring|golden)\s+(?:big\s+|giant\s+|lone\s+|oak\s+)?tree|(?:red|crimson|scarlet|pink|blush|white|ivory|lavender|purple|violet|blue|cyan|yellow|gold|orange|peach|coral|emerald|green)\s+(?:(?:big|giant|huge|lone|oak|blossom|flowering)\s+){0,2}tree)\b/i.test(lowerAll);
+  const explicitContainer = settings.has("vase") || settings.has("bouquet") || settings.has("flowerbox") || settings.has("heartbox")
+    || settings.has("photobouquet") || settings.has("conebouquet") || settings.has("conecup")
+    || settings.has("christmas") || settings.has("diorama") || settings.has("moonpond") || settings.has("pond") || settings.has("waterfall");
+  let heroTree: HeroTreeSpec | undefined;
+  if (!askedHolidayTree && !isPaperPrompt && !settings.has("underwater") && (askedBigTree || (askedFlowerPlanet && !explicitContainer))) {
+    // Parse explicit tree color strictly from words modifying "tree" / "oak" so flower colors stay untouched!
+    const treeColorMatch = lowerAll.match(/\b(red|crimson|scarlet|ruby|pink|blush|rose|white|ivory|snow|lavender|purple|violet|lilac|blue|cyan|cobalt|ice|yellow|gold|golden|amber|orange|peach|coral)\s+(?:(?:big|giant|huge|tall|lone|single|ancient|great|oak|sakura|cherry|blossom|autumn|fall|winter|snowy|spring|flowering)\s+){0,2}(?:tree|oak)\b/i);
+    const mapTreeColor = (w?: string): ColorName | undefined => {
+      if (!w) return undefined;
+      const c = w.toLowerCase();
+      if (/^(?:red|crimson|scarlet|ruby)$/.test(c)) return "red";
+      if (/^(?:pink|blush|rose)$/.test(c)) return "pink";
+      if (/^(?:white|ivory|snow)$/.test(c)) return "white";
+      if (/^(?:lavender|purple|violet|lilac)$/.test(c)) return "lavender";
+      if (/^(?:blue|cyan|cobalt|ice)$/.test(c)) return "blue";
+      if (/^(?:yellow|gold|golden|amber)$/.test(c)) return "yellow";
+      if (/^(?:orange|peach|coral)$/.test(c)) return "orange";
+      return undefined;
+    };
+    const treeColor = mapTreeColor(treeColorMatch?.[1]);
+    const isSakuraTree = /\b(?:sakura|cherry\s+blossom|cherry\s+tree|blossom\s+tree)\b/i.test(lowerAll);
+    const isAutumnTree = /\b(?:autumn|fall\s+tree|fall\s+oak|maple\s+tree|october|november)\b/i.test(lowerAll);
+    const isWinterTree = /\b(?:winter|snowy\s+tree|frosted\s+tree|frozen\s+tree|icy\s+tree)\b/i.test(lowerAll) || weather.has("snow");
+    const isSpringTree = /\bspring\b/i.test(lowerAll);
+    const season: HeroTreeSeason = isSakuraTree ? "sakura"
+      : isAutumnTree ? "autumn"
+      : isWinterTree ? "winter"
+      : isSpringTree ? "spring"
+      : treeColor ? "custom"
+      : "oak";
+    if (isWinterTree && !/\b(?:no\s+snow|without\s+snow)\b/i.test(lowerAll)) {
+      weather.add("snow");
+    }
+    heroTree = {
+      season,
+      ...(treeColor ? { color: treeColor } : {}),
+      // Lone centerpiece tree whenever "one big tree" / lone tree / centerpiece oak/sakura/autumn/winter tree is requested -> ZERO extra background trees!
+      lone: askedBigTree || askedFlowerPlanet,
+      ...(askedFlowerPlanet ? { flowerPlanet: true } : {}),
+      ...(isSakuraTree ? { blossoms: true } : {}),
+    };
+    if (!explicitContainer) {
+      setting = "meadow";
+      settings.add("meadow");
+    }
+    // "One big tree in a field of red roses": the word "one" belongs to the tree, NOT a single flower!
+    if (count === 1 && /\b(?:one|a\s+single|single)\s+(?:(?:big|giant|huge|tall|lone|ancient|great|oak|sakura|cherry|blossom|autumn|fall|winter|snowy|spring|\w+)\s+){0,3}tree\b/i.test(lowerAll)
+      && !/\b(?:one|a\s+single|single)\s+(?:rose|peony|tulip|lily|sunflower|daisy|lotus|orchid|dandelion|flower|bloom|stem)\b/i.test(lowerAll)) {
+      count = undefined;
+    }
+    // Ensure a lush field full of flowers always blooms around the tree even if only the tree was named!
+    if (!flowers.length) {
+      if (season === "sakura") {
+        flowers.push({ kind: "daisy", name: ["wildflower", "wildflowers"], color: treeColor ?? "pink" });
+        flowers.push({ kind: "tulip", name: ["tulip", "tulips"], color: "white" });
+      } else if (season === "autumn") {
+        flowers.push({ kind: "sunflower", name: ["sunflower", "sunflowers"], color: "yellow" });
+        flowers.push({ kind: "daisy", name: ["wildflower", "wildflowers"], color: "orange" });
+      } else if (season === "winter") {
+        flowers.push({ kind: "rose", name: ["winter rose", "winter roses"], color: "white" });
+        flowers.push({ kind: "tulip", name: ["tulip", "tulips"], color: treeColor ?? "blue" });
+      } else if (treeColor) {
+        flowers.push({ kind: "daisy", name: ["wildflower", "wildflowers"], color: treeColor });
+        flowers.push({ kind: "tulip", name: ["tulip", "tulips"], color: "white" });
+      } else {
+        flowers.push({ kind: "daisy", name: ["wildflower", "wildflowers"], color: "yellow" });
+        flowers.push({ kind: "tulip", name: ["tulip", "tulips"], color: "pink" });
+        flowers.push({ kind: "daisy", name: ["daisy", "daisies"], color: "white" });
+      }
+    }
+  }
   // Van Gogh impasto still life: default to the iconic 1888 two-tone ceramic vase (and sunflowers if no flower was named)
   // when no explicit outdoor/container setting or bouquet wrap was asked. "Starry night" implies night sky + stars!
   if (style === "vangogh") {
@@ -1645,6 +1754,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(setting === "christmas" ? { present: present ?? "snowflake" } : isPapercraft && present ? { present } : {}),
     ...(setting === "diorama" ? { diorama: diorama ?? "cabin" } : {}),
     ...(setting === "holidaytree" && holidayTree ? { holidayTree } : {}),
+    ...(heroTree ? { heroTree } : {}),
     ...(fishColor ? { fish: fishColor } : {}),
     ...(heartStems ? { heartStems: true as const } : {}),
     ...(robotFestive ? { robotFestive } : {}),
@@ -1892,6 +2002,7 @@ export function describeSpec(spec: FlowerSpec) {
     : spec.setting === "christmas" ? `${presentNames[spec.present ?? "snowflake"].title}${!spec.count ? "" : !wrappedPresents.includes(spec.present ?? "snowflake") ? ` with ${flowers}` : spec.count === 1 ? ` with a single ${flowers}` : ` of ${flowers}`}`
     : spec.setting === "diorama" ? `${dioramaNames[spec.diorama ?? "cabin"].title}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
     : spec.setting === "holidaytree" ? `${holidayTreeTitle(spec.holidayTree)}${!spec.count ? "" : spec.count === 1 ? ` with a single ${flowers}` : ` with ${flowers}`}`
+    : spec.heroTree ? `${spec.heroTree.season === "sakura" ? "A giant sakura tree" : spec.heroTree.season === "autumn" ? "A giant autumn oak tree" : spec.heroTree.season === "winter" ? "A giant winter oak tree" : spec.heroTree.season === "spring" ? "A giant spring oak tree" : spec.heroTree.color ? `A giant ${colorLabels[spec.heroTree.color]} tree` : "A giant oak tree"} in a field of ${flowers}`
     : spec.setting === "vase" ? `${capitalize(flowers)} in a ${spec.vaseStyle === "cotton" ? "cotton" : spec.vaseStyle === "ceramic" ? "ceramic" : "glass"} vase${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`
     : `${capitalize(flowers)}${settingPhrases[spec.setting][1]}${spec.surface ? ` ${surfaceWords[spec.surface].said}` : ""}`;
   const plural = (word: string) => word === "koi" ? "koi" : /[^aeiou]y$/.test(word) ? word.slice(0, -1) + "ies" : word + "s";
@@ -2021,6 +2132,7 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.bursts ?? []).map(b => burstWords[b].tag),
       ...(spec.style ? [styleTags[spec.style]] : []),
       ...(spec.setting === "vase" && spec.vaseStyle === "cotton" ? ["Cotton cloth vase"] : spec.setting === "vase" && spec.vaseStyle === "ceramic" ? ["Ceramic vase"] : []),
+      ...(spec.heroTree ? [spec.heroTree.season === "sakura" ? "Sakura tree" : spec.heroTree.season === "autumn" ? "Autumn oak" : spec.heroTree.season === "winter" ? "Winter oak" : spec.heroTree.season === "spring" ? "Spring oak" : "Lone oak tree"] : []),
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),

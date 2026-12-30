@@ -2043,7 +2043,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     const look = skyFor(spec);
     const inBook = gift === "roses" && !!spec.popup;
     const allDandelionsPre = !spec.bare && spec.flowers.length > 0 && spec.flowers.every(f => f.form === "dandelion");
-    const meadowHasPath = gift === "roses" && spec.setting === "meadow" && !inBook && !allDandelionsPre && spec.style !== "toon" && spec.style !== "sketch" && !(spec.count === 1 && !spec.heartStems);
+    const meadowHasPath = gift === "roses" && spec.setting === "meadow" && !inBook && !allDandelionsPre && !spec.heroTree && spec.style !== "toon" && spec.style !== "sketch" && !(spec.count === 1 && !spec.heartStems);
     const meadowPathClear = meadowHasPath ? (spec.heartStems ? 2.05 : 2.55) : 0;
     const meadowPathFn = meadowHasPath ? createFieldPath(look, spec.seed, meadowPathClear, 1.5, false) : undefined;
     const avoidPath = meadowPathFn ? (x: number, z: number) => meadowPathFn(x, z, 0.55) > 0.02 : undefined;
@@ -2218,12 +2218,49 @@ export function createGiftWorld(host: HTMLElement, options: {
             ? mix(toneFor(dandelionColor, spec.shade, "daisy").body, "#ffffff", spec.fluorescent ? 0.14 : 0.35)
             : "#ffffff")
       : spec.effects.includes("seeds") ? "#fbf7ef" : undefined;
+    // When a Hero Oak Tree stands centerpiece in a field full of flowers, match the endless rolling hills'
+    // instanced flower carpet directly to the user's described flower colors (and hide all other background trees!).
+    const heroFieldPalette: [string, string, number][] | undefined = spec.heroTree
+      ? (() => {
+          const out: [string, string, number][] = [];
+          const seen = new Set<string>();
+          const pushTone = (hex: string, eye: string, w: number) => {
+            if (seen.has(hex)) return;
+            seen.add(hex);
+            out.push([hex, eye, w]);
+          };
+          spec.flowers.forEach((f, idx) => {
+            const cName = colorFor(spec, f.kind, idx, f);
+            const t = toneFor(cName, spec.shade, f.kind);
+            const eye = f.kind === "sunflower" ? "#3b1d0c" : cName === "yellow" ? "#b86b14" : "#f4d35e";
+            pushTone(t.body, eye, 1.0);
+            pushTone(t.edge, eye, 0.72);
+          });
+          if (out.length < 3) {
+            if (spec.heroTree.season === "sakura") {
+              pushTone("#f9bfd2", "#ffe8a3", 0.7);
+              pushTone("#fff5f8", "#f7d47c", 0.55);
+            } else if (spec.heroTree.season === "autumn") {
+              pushTone("#f2bd32", "#4e220c", 0.7);
+              pushTone("#e06d24", "#4a1c08", 0.55);
+            } else if (spec.heroTree.season === "winter") {
+              pushTone("#f4f8ff", "#d4e6ff", 0.65);
+              pushTone("#9ac2f4", "#fff4c2", 0.5);
+            } else {
+              pushTone("#f3efe6", "#e2b21f", 0.5);
+              pushTone("#f1c232", "#c98a18", 0.45);
+            }
+          }
+          return out.slice(0, 5);
+        })()
+      : undefined;
     const fieldOptions = {
       night: spec.sky === "night", sunset: spec.sky === "sunset" || spec.sky === "dawn", snow: spec.weather.includes("snow") || isDioramaOutdoor,
       overcast: spec.weather.length > 0 && !isDioramaOutdoor && !spec.effects.includes("aurora"), seed: spec.seed, sky: look, lite: coarse, painted,
       ...(allDandelions && !singleDandelionOutdoor ? { dandelionsOnly: true } : {}),
       ...(singleDandelionOutdoor || singleWindFlowerOutdoor || spec.setting === "lanternhill" ? { noWildflowers: true, noPath: true } : {}),
       ...(spec.setting === "lanternhill" || (spec.effects.includes("aurora") && (singleDandelionOutdoor || spec.setting === "meadow")) ? { openHorizon: true } : {}),
+      ...(spec.heroTree ? { noTrees: spec.heroTree.lone, denseFlowers: true, noPath: true, ...(heroFieldPalette ? { flowerPalette: heroFieldPalette } : {}) } : {}),
       ...(isDioramaOutdoor ? { winterFlowers: true, noPath: true } : {}),
       ...(fieldDandelionTint ? { dandelionTint: fieldDandelionTint } : {}),
     };
@@ -2254,7 +2291,7 @@ export function createGiftWorld(host: HTMLElement, options: {
           kit,
         })
       : sea ? undersea({ sky: spec.sky, seed: spec.seed, lite: coarse, clear: footprint(current.group), top: flowersTop, ...(spec.fish ? { fish: spec.fish } : {}) })
-      : natural ? openField(kit, { ...fieldOptions, ...(spec.bare ? {} : { clear: fieldClear, ...(meadowPathClear ? { pathClear: meadowPathClear } : {}), scale: fieldScale, sea: !spec.effects.includes("aurora") && spec.setting !== "pond" && spec.setting !== "lanternhill" && !allDandelions && !singleWindFlowerOutdoor }) }) : undefined;
+      : natural ? openField(kit, { ...fieldOptions, ...(spec.bare ? {} : { clear: fieldClear, ...(meadowPathClear ? { pathClear: meadowPathClear } : {}), scale: fieldScale, sea: !spec.heroTree && !spec.effects.includes("aurora") && spec.setting !== "pond" && spec.setting !== "lanternhill" && !allDandelions && !singleWindFlowerOutdoor }) }) : undefined;
     if (place && !toon && (current.surface === "picnic" || current.surface === "bench")) {
       field = true;
       const lawn = openField(kit, { ...fieldOptions, clear: current.surface === "picnic" ? 3.3 : 2.7, scale: fieldScale });
@@ -2409,9 +2446,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       studioSet.scale.z = Math.max(1, (2.5 - book.deepest) / 3.7); // (behind every room, whichever faces the viewer)
       if (!motion) book.pose(99, 99);
     }
-    const reach = book ? Math.max(4.6, -book.frame.minX, book.frame.maxX, -book.frame.back) * 1.05 : isPapercraftDiorama ? 9.8 : isBeach ? 6.8 : inStudio ? 4.6 : 3.2;
+    const reach = book ? Math.max(4.6, -book.frame.minX, book.frame.maxX, -book.frame.back) * 1.05 : spec.heroTree ? 9.2 : isPapercraftDiorama ? 9.8 : isBeach ? 6.8 : inStudio ? 4.6 : 3.2;
     if (key.shadow.camera.right !== reach) {
       key.shadow.camera.left = key.shadow.camera.bottom = -reach; key.shadow.camera.right = key.shadow.camera.top = reach;
+      key.shadow.camera.far = spec.heroTree ? 34 : 20;
       key.shadow.camera.updateProjectionMatrix();
     }
     key.position.copy(keyBase).applyAxisAngle(UP_AXIS, keyTurn(sky.mesh.rotation.y));

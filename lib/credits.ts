@@ -9,6 +9,7 @@ export const modelCredits = [
   { title: "An Animated Cat", url: "https://sketchfab.com/3d-models/an-animated-cat-aec25699660043a29595f9572149d1e8", author: "Evil_Katz", authorUrl: "https://sketchfab.com/Evil_Katz" },
   { title: "Chibi Kitten With Bell - Tripo 3D vs SupaVoxel", url: "https://sketchfab.com/3d-models/chibi-kitten-with-bell-tripo-3d-vs-supavoxel-e75473f853184396ab630f4819b8350e", author: "Cato Berg", authorUrl: "https://sketchfab.com/catoberg13" },
   { title: "3d modelling my cat: Fripouille", url: "https://sketchfab.com/3d-models/3d-modelling-my-cat-fripouille-0ab14bf98e754f8d90fe1bf1c84ca66c", author: "guillaume bolis", authorUrl: "https://sketchfab.com/guillaume.bolis.neko" },
+  { title: "Realistic 3D Oak Tree", url: "https://x.com/thebuggeddev", author: "@thebuggeddev", authorUrl: "https://x.com/thebuggeddev" },
 ];
 
 /** Models given to the public domain (CC0): no credit is required, but they're thanked all the same. */

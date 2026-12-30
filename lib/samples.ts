@@ -79,6 +79,8 @@ export const sampleGroups: SampleGroup[] = [
     title: "Favorites",
     tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “Jirachi under shooting stars”, “with midnight fireworks”, “with floating wish lanterns”, “with a golden sparkler”, “under the aurora borealis”, or “New Year photo lanterns”.",
     prompts: [
+      "One big tree in a field of red roses at sunset",
+      "One big sakura tree in a field of white lilies",
       "Van Gogh sunflowers in a two-tone ceramic vase",
       "Deep red roses in a cream cotton vase",
       "Jirachi under shooting stars with white lilies",
@@ -357,6 +359,20 @@ export const sampleGroups: SampleGroup[] = [
 
 /** Prompts that show what each part of the vocabulary does: the robots and their moves, company, wrapping, sky. */
 export const guideGroups: SampleGroup[] = [
+  {
+    title: "Giant Oak & Flower Planet",
+    tip: "Say “one big tree”, “giant oak”, “sakura tree”, “autumn tree”, “winter tree”, or any color tree (“blue big tree”, “lavender blossom tree”) + any flowers, sky, weather, or character. The lone towering oak stands 5×–8× taller than the flower carpet below with zero distracting background trees.",
+    prompts: [
+      "One big oak tree in a field full of golden sunflowers",
+      "One big sakura tree in a field of pink peonies at sunset",
+      "One big autumn oak tree in a field of orange marigolds at golden hour",
+      "One big winter tree in a field of blue roses under the aurora borealis",
+      "One big lavender blossom tree in a field of white tulips under shooting stars",
+      "One big spring oak tree in a flower planet of colorful wildflowers with butterflies",
+      "One big tree in a field of red tulips with Wall-E and Eve at sunset",
+      "One big sakura tree with Jirachi under shooting stars and fireflies",
+    ],
+  },
   {
     title: "New Year & Wishes",
     tip: "Celebrate the New Year with blazing 3D shooting stars, midnight fireworks, warm floating wish sky lanterns, a golden fizzing sparkler, or glowing New Year photo lanterns holding your favorite memories together.",

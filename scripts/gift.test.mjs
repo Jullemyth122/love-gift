@@ -1796,3 +1796,56 @@ test('Van Gogh impasto living canvas and woven cotton / two-tone ceramic vases w
  assert.equal(imp.setting,'vase');
  assert.equal(imp.vaseStyle,'ceramic');
 });
+
+test('Hero Realistic 3D Oak Tree stands lone centerpiece across oak, sakura, autumn, winter, and any custom color without clashing with holiday trees',()=>{
+ const oak=flowerSpec('One big tree in a field of red roses at sunset');
+ assert.equal(oak.setting,'meadow');
+ assert.ok(oak.heroTree);
+ assert.equal(oak.heroTree.season,'oak');
+ assert.equal(oak.heroTree.lone,true);
+ assert.deepEqual(oak.colors,['red']);
+ assert.equal(oak.kinds[0],'rose');
+ assert.ok(oak.count>1,'one big tree must not clamp flower count to 1');
+ assert.equal(oak.sky,'sunset');
+ assert.ok(describeSpec(oak).tags.includes('Lone oak tree'));
+
+ const sakura=flowerSpec('One big sakura tree in a field of white lilies');
+ assert.equal(sakura.setting,'meadow');
+ assert.equal(sakura.heroTree?.season,'sakura');
+ assert.equal(sakura.heroTree?.blossoms,true);
+ assert.equal(sakura.heroTree?.lone,true);
+ assert.deepEqual(sakura.colors,['white']);
+ assert.equal(sakura.kinds[0],'lily');
+
+ const autumn=flowerSpec('One big autumn oak tree in a field of golden sunflowers');
+ assert.equal(autumn.heroTree?.season,'autumn');
+ assert.equal(autumn.heroTree?.lone,true);
+ assert.equal(autumn.kinds[0],'sunflower');
+
+ const winter=flowerSpec('One big winter tree in a field of blue roses under the aurora borealis');
+ assert.equal(winter.heroTree?.season,'winter');
+ assert.equal(winter.heroTree?.lone,true);
+ assert.ok(winter.weather.includes('snow'));
+ assert.ok(winter.effects.includes('aurora'));
+ assert.deepEqual(winter.colors,['blue']);
+
+ // Custom color on the tree stays isolated from the field flowers!
+ const custom=flowerSpec('One big blue tree in a field of red tulips');
+ assert.equal(custom.heroTree?.season,'custom');
+ assert.equal(custom.heroTree?.color,'blue');
+ assert.equal(custom.heroTree?.lone,true);
+ assert.deepEqual(custom.colors,['red']);
+ assert.equal(custom.kinds[0],'tulip');
+
+ // Characters stand beneath the lone oak instead of replacing the tree with a bare stage!
+ const robots=flowerSpec('One big tree in a field of red tulips with Wall-E and Eve at sunset');
+ assert.equal(robots.setting,'meadow');
+ assert.ok(robots.heroTree?.lone);
+ assert.ok(!robots.bare);
+ assert.ok(robots.creatures.some(c=>c.species==='WALL-E'));
+
+ // Holiday Christmas tree & papercraft trees stay 100% untouched!
+ const xmas=flowerSpec('Classic fir Christmas tree in a snowy village');
+ assert.equal(xmas.setting,'holidaytree');
+ assert.equal(xmas.heroTree,undefined);
+});

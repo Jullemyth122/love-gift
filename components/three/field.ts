@@ -48,6 +48,12 @@ export type FieldOptions = {
   winterFlowers?: boolean;
   /** Keep the horizon open (no background tree groves or photobombing mid-frame trees) for scenic valley overlooks like twilight lantern hillsides. */
   openHorizon?: boolean;
+  /** Omit ALL background trees & hill groves (used when a lone centerpiece Hero Oak Tree stands alone in the flower field!). */
+  noTrees?: boolean;
+  /** Carpet the entire rolling meadow & hills with dense wind-swaying flowers ("field full of flowers / flower planet")! */
+  denseFlowers?: boolean;
+  /** Custom flower-field color palette [petalHex, centerHex, weight] matching the user's described flowers! */
+  flowerPalette?: [string, string, number][];
 };
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -707,18 +713,22 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
     if (o.night && o.dandelionTint) {
       scatterFieldDandelions(o.lite ? 120 : 260, o.dandelionTint, Math.max(2.6, CLEAR + 1.0), 10.5, 0.52, 0.56, 0.48);
     }
-  } else if (!o.snow || o.winterFlowers) {
-    const kinds: [string, string, number][] = o.winterFlowers
+  } else if (!o.snow || o.winterFlowers || o.denseFlowers) {
+    const kinds: [string, string, number][] = o.flowerPalette?.length
+      ? o.flowerPalette
+      : o.winterFlowers
       ? [["#dc2d44", "#ffd54f", 1.15], ["#f7faff", "#ffd866", 1.0], ["#f2c144", "#d98218", 0.72], ["#ef8da8", "#ffe4ec", 0.68], ["#a99be6", "#f4e18e", 0.55]]
       : [["#f3efe6", "#e2b21f", 1], ["#f1c232", "#c98a18", 0.8], ["#e898b4", "#f4d6e0", 0.6], ["#a596dc", "#e9d27a", 0.5], ["#d6402c", "#2a1812", 0.45]];
-    const total = o.winterFlowers ? (o.lite ? 950 : 2200) : (o.lite ? 700 : 1800);
+    const total = o.denseFlowers
+      ? (o.lite ? 1350 : 3200)
+      : o.winterFlowers ? (o.lite ? 950 : 2200) : (o.lite ? 700 : 1800);
     const weight = kinds.reduce((s, k) => s + k[2], 0);
-    const minFlowerR = o.winterFlowers ? Math.max(2.6, CLEAR + 0.55) : Math.max(0.9, CLEAR + 0.2);
-    const maxFlowerSpan = o.winterFlowers ? 11.5 : 8;
-    const fbmCutoff = o.winterFlowers ? 0.44 : 0.58;
+    const minFlowerR = o.denseFlowers ? Math.max(0.88, CLEAR + 0.1) : o.winterFlowers ? Math.max(2.6, CLEAR + 0.55) : Math.max(0.9, CLEAR + 0.2);
+    const maxFlowerSpan = o.denseFlowers ? 14.5 : o.winterFlowers ? 11.5 : 8;
+    const fbmCutoff = o.denseFlowers ? 0.24 : o.winterFlowers ? 0.44 : 0.58;
     kinds.forEach(([head, eye, share], kind) => {
       const want = Math.round(total * share / weight);
-      const flowers = new THREE.InstancedMesh(kit.geometry(`field:flower:${head}`, () => wildflower(new THREE.Color(head), new THREE.Color(eye))), fieldGrass(kit.wind), want);
+      const flowers = new THREE.InstancedMesh(kit.geometry(`field:flower:${head}:${eye}`, () => wildflower(new THREE.Color(head), new THREE.Color(eye))), fieldGrass(kit.wind), want);
       let placed = 0;
       for (let tries = 0; placed < want && tries < want * 14; tries++) {
         const a = rnd() * Math.PI * 2, r = minFlowerR + Math.pow(rnd(), 0.85) * maxFlowerSpan * S;
@@ -728,7 +738,7 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
         if (o.winterFlowers && Math.hypot(at.x, at.z) < CLEAR + 0.48) continue;
         at.y = heightAt(at.x, at.z);
         q.setFromEuler(e.set((rnd() - 0.5) * 0.26, (rnd() - 0.5) * 2.2, (rnd() - 0.5) * 0.26));
-        const s = (o.winterFlowers ? 0.88 + rnd() * 0.62 : 0.55 + rnd() * 0.45) * Math.sqrt(S);
+        const s = (o.denseFlowers ? 0.56 + rnd() * 0.42 : o.winterFlowers ? 0.88 + rnd() * 0.62 : 0.55 + rnd() * 0.45) * Math.sqrt(S);
         flowers.setMatrixAt(placed++, m.compose(at, q, sc.set(s, s * (0.85 + rnd() * 0.5), s)));
       }
       flowers.count = placed;
@@ -747,7 +757,9 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   const leafDeep = new THREE.Color(o.snow ? "#8e9aab" : "#27461f"), leafLit = new THREE.Color(o.snow ? "#eef2f7" : "#8db552");
   // (Placed for the picture: off to the left of them and far off on the right, both more than the view can turn (35°)
   // from straight behind them, so turning never brings a crown up behind a robot's head.)
-  const heroes: { x: number; z: number; height: number; kind: TreeKind }[] = o.openHorizon
+  const heroes: { x: number; z: number; height: number; kind: TreeKind }[] = o.noTrees
+    ? []
+    : o.openHorizon
     ? [
       // Panoramic valley / macro aurora overlook: keep the horizon wide open with only tall far-margin silhouette trees
       // so distant trees read naturally huge & far away instead of miniature bonsai trees beside foreground flowers!
@@ -783,7 +795,7 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   });
   // The groves: one lighter tree, instanced across the hills (never on the path, the shore or the sun's valley, nor on
   // the viewer's side, where a scene framed from farther off would put one at the lens).
-  const max = o.openHorizon ? 0 : Math.round((o.lite ? 50 : 110) * (CLEAR ? (o.dandelionsOnly ? 0.9 : 0.6) : 1));
+  const max = (o.openHorizon || o.noTrees) ? 0 : Math.round((o.lite ? 50 : 110) * (CLEAR ? (o.dandelionsOnly ? 0.9 : 0.6) : 1));
   if (max > 0) {
     const small = growTree("leafy", { height: 2.6, seed: o.seed + 5, detail: 0.6, bark: barkColor, deep: leafDeep, lit: leafLit });
     const groveBark = new THREE.InstancedMesh(small.bark, trees.bark, max), groveLeaves = new THREE.InstancedMesh(small.leaves, trees.leaves, max);
