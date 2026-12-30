@@ -332,7 +332,7 @@ function canopyPalette(season: HeroTreeSeason, color?: ColorName) {
   }
   if (season === "winter") {
     if (color && color !== "white") {
-      const t = toneFor(color, "pastel", "rose");
+      const t = toneFor(color, "soft", "rose");
       return {
         deep: new THREE.Color(mix(t.base, "#8aa4c2", 0.45)),
         mid: new THREE.Color(mix(t.body, "#d9e8f8", 0.52)),
