@@ -1010,6 +1010,14 @@ export function createGiftWorld(host: HTMLElement, options: {
       camera.position.sub(middle).applyAxisAngle(camRight, -tilt).add(middle);
       camera.lookAt(middle);
     }
+    // Never let downward tilt or low sky framing dip below the grass canopy in meadows/fields or below the stage floor.
+    const minSafeCamY = floor + (latest?.setting === "meadow" || field ? 0.92 : skyHeroFraming > 0 ? 0.46 : 0.28);
+    if (camera.position.y < minSafeCamY && latest?.setting !== "underwater") {
+      camera.getWorldDirection(centerFix);
+      const lookPoint = camera.position.clone().addScaledVector(centerFix, reachNow);
+      camera.position.y = minSafeCamY;
+      camera.lookAt(lookPoint);
+    }
     // When dragged (or zoomed in), the camera slides across and up/down, and keeps looking most of the way back toward
     // the middle, so nearer things shift more than farther ones (real perspective) and the scene never slides away.
     if (pan.x || pan.y) {
@@ -1278,11 +1286,12 @@ export function createGiftWorld(host: HTMLElement, options: {
           maxTilt: Math.max(arrangement.cameraLimits?.maxTilt ?? TILT_MAX, THREE.MathUtils.degToRad(26)),
         };
       } else if (spec.effects.includes("shootingstars") && openSky) {
-        skyHeroFraming = 0.55;
-        arrangement.pitch = -0.052;
+        const isMeadowField = spec.setting === "meadow";
+        skyHeroFraming = isMeadowField ? 0.26 : 0.55;
+        arrangement.pitch = isMeadowField ? 0.015 : -0.052;
         arrangement.cameraLimits = {
           ...arrangement.cameraLimits,
-          minTilt: Math.min(arrangement.cameraLimits?.minTilt ?? TILT_MIN, THREE.MathUtils.degToRad(-6)),
+          minTilt: Math.min(arrangement.cameraLimits?.minTilt ?? TILT_MIN, THREE.MathUtils.degToRad(isMeadowField ? -1 : -6)),
           maxTilt: Math.max(arrangement.cameraLimits?.maxTilt ?? TILT_MAX, THREE.MathUtils.degToRad(24)),
         };
       }
