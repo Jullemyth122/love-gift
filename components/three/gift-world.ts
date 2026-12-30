@@ -3403,7 +3403,7 @@ export function createGiftWorld(host: HTMLElement, options: {
           const subjectH = Math.max(1.35, subjectAbove * 1.85);
           const isIndoorSurface = Boolean(latest.surface && latest.surface !== "beach" && latest.surface !== "picnic" && latest.surface !== "bench");
           const isOpenLandscape = Boolean(
-            current?.field
+            field
             || latest.setting === "meadow"
             || latest.setting === "pond"
             || latest.setting === "moonpond"
