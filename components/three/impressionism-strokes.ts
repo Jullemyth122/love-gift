@@ -376,7 +376,9 @@ export function buildImpressionismStrokes(
     let sampler: MeshSurfaceSampler;
     try {
       sampler = new MeshSurfaceSampler(c.mesh);
-      sampler.setRandomGenerator(rnd);
+      const seeded = sampler as unknown as { setRandomGenerator?: (fn: () => number) => void; randomFunction?: () => number };
+      if (seeded.setRandomGenerator) seeded.setRandomGenerator(rnd);
+      else seeded.randomFunction = rnd;
       sampler.build();
     } catch {
       continue;
