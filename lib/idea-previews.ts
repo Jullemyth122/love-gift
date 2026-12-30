@@ -41,8 +41,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "nature",
     label: "Nature & Worlds",
-    description: "Botanical 3D Holiday Trees & Christmas houses worlds, Swash ocean beaches, Christmas dioramas, dandelion fields & blowing wishes, coral reefs under the sea, cafés & rainy windows.",
-    groups: ["Holiday trees & houses", "Ocean & Swash Beach", "Christmas dioramas", "Dandelions & wishes", "Under the sea", "Places to set them down"],
+    description: "Towering realistic 3D Oak, Sakura, Autumn & Winter trees in flower planets, Swash ocean beaches, dandelion fields, coral reefs under the sea, holiday trees & cafés.",
+    groups: ["Giant Oak & Flower Planet", "Holiday trees & houses", "Ocean & Swash Beach", "Christmas dioramas", "Dandelions & wishes", "Under the sea", "Places to set them down"],
   },
   {
     id: "characters",
@@ -94,6 +94,18 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
 
   // Concise visual feature badges for the right-side preview card
   const tags: string[] = [];
+  if (spec.heroTree) {
+    const ht = spec.heroTree;
+    tags.push(
+      ht.season === "sakura" ? "Giant sakura tree"
+        : ht.season === "autumn" ? "Autumn oak tree"
+        : ht.season === "winter" ? "Winter oak tree"
+        : ht.season === "spring" ? "Spring oak tree"
+        : ht.color ? `Giant ${ht.color} tree`
+        : "Giant oak tree",
+    );
+    tags.push("Flower planet");
+  }
   if (spec.heartStems) tags.push("Heart stems");
   if (spec.robotFestive?.hat && spec.robotFestive?.cape) tags.push("Santa hat & cape");
   else if (spec.robotFestive?.hat) tags.push("Santa hat");

@@ -26,7 +26,7 @@ const groupMap = new Map(promptGroups.map(g => [g.title, g]));
 /** The recipe every prompt follows, shown as a quick builder guide. */
 const recipe = [
   ["Flowers & color", "deep red roses, gumamela, dandelions, bioluminescent spider lilies"],
-  ["Pose & setting", "on the beach with ocean waves, two roses bending into a heart, in a meadow, in a glass vase"],
+  ["Pose & setting", "one big oak or sakura tree in a flower field, on the beach with ocean waves, two roses bending into a heart, in a meadow, in a cotton or ceramic vase"],
   ["Sky & light", "under the aurora borealis, by moonlight, at sunset, at golden hour, at dawn"],
   ["Motion & magic", "fluorescent green, crystal dew, glowing seafoam, blowing in the wind, optical lens flare, fireflies"],
   ["Style & lens", "papercraft Christmas house, cinematic bokeh, dark moody editorial, broken glass, mesh toon, ASCII art"],
@@ -147,7 +147,7 @@ export function PromptIdeas({ open, onOpenChange, onPick }: { open: boolean; onO
                 type="search"
                 value={query}
                 onChange={e => { setQuery(e.target.value); setPage(0); }}
-                placeholder={t("Search Jirachi, fireworks, lanterns, smoke, beach, roses…")}
+                placeholder={t("Search giant oak, sakura tree, Van Gogh, Jirachi, fireworks, roses…")}
                 autoComplete="off"
                 spellCheck={false}
               />
