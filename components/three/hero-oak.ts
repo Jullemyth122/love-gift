@@ -1250,7 +1250,7 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
     if (options.torches) {
       const tCount = options.lite ? 4 : 6;
       const tSpots = Array.from({ length: tCount }, (_, i) => {
-        const u = tCount === 1 ? 0 : (i / (tCount - 1)) * 2 - 1; // -1..1 arc facing the front & sides of the meadow
+        const u = (i / (tCount - 1)) * 2 - 1; // -1..1 arc facing the front & sides of the meadow
         const ang = u * 1.38;
         const rad = 2.65 + (i % 2) * 0.55;
         return { x: Math.sin(ang) * rad, z: Math.cos(ang) * rad + 0.25, h: 1.28 + (i % 2) * 0.14, phase: rnd() * Math.PI * 2 };
