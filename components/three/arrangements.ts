@@ -1,7 +1,8 @@
 // Turns a FlowerSpec into a staged arrangement: a hand-tied bouquet, a glass vase, a pond, or a single stem.
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CharacterHold, type ColorName, type FlowerForm, type FlowerKind, type FlowerSpec, type Robot, type Surface, type Tone } from "@/lib/flower-spec";
+import { castPlaces, standAside, colorFor, heldColor, mix, themeColor, toneFor, type CharacterHold, type ColorName, type FlowerForm, type FlowerKind, type FlowerSpec, type PetalFinish, type Robot, type Surface, type Tone } from "@/lib/flower-spec";
+import { createPetalFinishTextures, finishVariantCount } from "./petal-textures";
 import {
   branchRelief, branchTexture, crinkleTexture, leafRelief, leafTexture, marbleTexture, paint, paperTexture, petalGeometry, petalRelief, petalTexture, printTexture, stemRelief, stemTexture,
   random, ribbonGeometry, roseLeafGeometry, toothedLeafGeometry, twineTexture, type Print,
@@ -396,7 +397,8 @@ function bedew(bloom: THREE.Object3D, drop: THREE.BufferGeometry, material: THRE
   const places: { at: THREE.Vector3; n: THREE.Vector3 }[] = [];
   bloom.traverse(o => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !(mesh.material as THREE.Material).userData?.petal) return;
+    const firstMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!mesh.isMesh || !(firstMat as THREE.Material | undefined)?.userData?.petal) return;
     const pos = mesh.geometry.attributes.position, index = mesh.geometry.index;
     const tris = (index ? index.count : pos.count) / 3;
     for (let k = 0; k < 40; k++) {
@@ -431,6 +433,10 @@ export function createKit() {
   const cached = new Map<string, THREE.BufferGeometry>();
   const heads = new Map<string, FlowerHead>();
   const petals = new Map<string, THREE.MeshPhysicalMaterial>();
+  const groupedPetalGeos = new Map<string, THREE.BufferGeometry>();
+  let activePetalFinish: PetalFinish | undefined;
+  let activeFinishSeed = 17;
+  let petalBloomCounter = 0;
   const pappuses = new Map<string, { rays: THREE.MeshStandardMaterial; pappus: THREE.MeshStandardMaterial }>();
   const textures = {
     leaf: leafTexture(), leafRelief: leafRelief(), paper: paperTexture(), relief: petalRelief(), marble: marbleTexture(),
@@ -577,24 +583,96 @@ export function createKit() {
     lilyPad: keep(new THREE.MeshPhysicalMaterial({ map: padSurface, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.12, side: THREE.DoubleSide })),
     /** A drop of dew or rain on a petal: clear water, a bright highlight and the sky in it. */
     dew: keep(waterDrop()),
-    petal(tone: Tone) {
-      const key = tone.base + tone.body + tone.edge;
+    setPetalFinish(finish: PetalFinish | undefined, seed = 17) {
+      activePetalFinish = finish;
+      activeFinishSeed = seed;
+      petalBloomCounter = 0;
+    },
+    petalFinish() {
+      return activePetalFinish;
+    },
+    petal(tone: Tone, variant = 0) {
+      const finish = activePetalFinish;
+      const slots = finish ? finishVariantCount(finish) : 1;
+      const v = slots > 1 ? ((variant % slots) + slots) % slots : 0;
+      // Bucket seed for randomized finish so distinct prompts generate unique randomized combos while keeping cache bounded!
+      const seedBucket = finish === "randomized" ? Math.abs(activeFinishSeed) % 12 : 0;
+      const key = `${tone.base}|${tone.body}|${tone.edge}|${finish ?? "classic"}|${v}|${seedBucket}`;
       if (!petals.has(key)) {
-        const map = petalTexture(tone); petalMaps.push(map);
-        // A white or ivory petal glows warm in its folds, where a colored one just deepens: shaded like the others, it
-        // turns a dusty grey. Pale petals get a stronger warm glow so their shadows read cream.
-        const body = new THREE.Color(tone.body), pale = body.r * 0.3 + body.g * 0.59 + body.b * 0.11 > 0.85;
-        // Thin petals let the light through and catch an optical Fresnel rim (iridescent when asked).
-        const material = translucent(new THREE.MeshPhysicalMaterial({
-          color: "#ffffff", map, bumpMap: textures.relief, bumpScale: 0.6, vertexColors: true,
-          roughness: 0.6, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(tone.sheen), side: THREE.DoubleSide,
-          // A faint glow of the petal's own color: the soft, lit-from-within look of real petals.
-          emissive: pale ? new THREE.Color("#fff3dc") : body.clone().lerp(new THREE.Color("#ffffff"), 0.25), emissiveIntensity: pale ? 0.26 : 0.07,
-        }), 0.55, "petal", optics);
-        material.userData.petal = true;
-        petals.set(key, keep(material));
+        if (finish) {
+          const built = createPetalFinishTextures(tone, finish, v, 37 + seedBucket * 97 + v * 41);
+          petalMaps.push(built.map, built.bumpMap);
+          const material = translucent(new THREE.MeshPhysicalMaterial({
+            color: "#ffffff",
+            map: built.map,
+            bumpMap: built.bumpMap,
+            bumpScale: built.bumpScale,
+            vertexColors: true,
+            roughness: built.roughness,
+            metalness: built.metalness,
+            sheen: built.sheen,
+            sheenRoughness: built.sheenRoughness,
+            sheenColor: new THREE.Color(tone.sheen),
+            clearcoat: built.clearcoat,
+            clearcoatRoughness: built.clearcoatRoughness,
+            alphaTest: built.alphaTest,
+            side: THREE.DoubleSide,
+            emissive: built.emissive,
+            emissiveIntensity: built.emissiveIntensity,
+          }), finish === "broken" || finish === "pressed" ? 0.35 : 0.55, "petal", optics);
+          material.userData.petal = true;
+          petals.set(key, keep(material));
+        } else {
+          const map = petalTexture(tone); petalMaps.push(map);
+          // A white or ivory petal glows warm in its folds, where a colored one just deepens: shaded like the others, it
+          // turns a dusty grey. Pale petals get a stronger warm glow so their shadows read cream.
+          const body = new THREE.Color(tone.body), pale = body.r * 0.3 + body.g * 0.59 + body.b * 0.11 > 0.85;
+          // Thin petals let the light through and catch an optical Fresnel rim (iridescent when asked).
+          const material = translucent(new THREE.MeshPhysicalMaterial({
+            color: "#ffffff", map, bumpMap: textures.relief, bumpScale: 0.6, vertexColors: true,
+            roughness: 0.6, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(tone.sheen), side: THREE.DoubleSide,
+            // A faint glow of the petal's own color: the soft, lit-from-within look of real petals.
+            emissive: pale ? new THREE.Color("#fff3dc") : body.clone().lerp(new THREE.Color("#ffffff"), 0.25), emissiveIntensity: pale ? 0.26 : 0.07,
+          }), 0.55, "petal", optics);
+          material.userData.petal = true;
+          petals.set(key, keep(material));
+        }
       }
       return petals.get(key)!;
+    },
+    /** Returns 1 material for uniform finishes, or an array of cached finish variants for petal-by-petal finishes (`broken`, `marbled`, `randomized`). */
+    petalMaterials(tone: Tone): THREE.MeshPhysicalMaterial | THREE.MeshPhysicalMaterial[] {
+      const finish = activePetalFinish;
+      const slots = finish ? finishVariantCount(finish) : 1;
+      if (slots <= 1) return this.petal(tone, 0);
+      return Array.from({ length: slots }, (_, i) => this.petal(tone, i));
+    },
+    /** Shallow BufferGeometry sharing GPU vertex attributes with per-petal material groups for zero-overhead petal-by-petal textures! */
+    groupedPetalGeometry(baseGeo: THREE.BufferGeometry, slotCount: number, bloomIdx: number) {
+      const ranges = baseGeo.userData.petalRanges as { start: number; count: number }[] | undefined;
+      if (!ranges || ranges.length < 2 || slotCount <= 1) return baseGeo;
+      const perm = Math.abs(bloomIdx) % 4;
+      const key = `${baseGeo.uuid}:${slotCount}:${perm}`;
+      const existing = groupedPetalGeos.get(key);
+      if (existing) return existing;
+      const g = new THREE.BufferGeometry();
+      if (baseGeo.index) g.setIndex(baseGeo.index);
+      for (const [name, attr] of Object.entries(baseGeo.attributes)) g.setAttribute(name, attr);
+      if (baseGeo.boundingBox) g.boundingBox = baseGeo.boundingBox.clone();
+      if (baseGeo.boundingSphere) g.boundingSphere = baseGeo.boundingSphere.clone();
+      const rnd = random(131 + perm * 59 + ranges.length * 17);
+      for (let i = 0; i < ranges.length; i++) {
+        const r = ranges[i];
+        const slot = (i + perm + Math.floor(rnd() * slotCount)) % slotCount;
+        g.addGroup(r.start, r.count, slot);
+      }
+      g.userData.cached = true;
+      g.userData.petalRanges = ranges;
+      groupedPetalGeos.set(key, g);
+      return g;
+    },
+    nextBloomIndex() {
+      return petalBloomCounter++;
     },
     pappusFeather: textures.pappus,
     dandelion(tone: Tone) {
@@ -621,6 +699,7 @@ export function createKit() {
       return cached.get(key)!;
     },
     dispose() {
+      groupedPetalGeos.clear();
       cached.forEach(g => g.dispose());
       heads.forEach(h => h.forEach(p => p.geometry.dispose()));
       owned.forEach(m => m.dispose());
@@ -883,9 +962,31 @@ export function flower(kit: Kit, kind: FlowerKind, tone: Tone, variant: number, 
   const special = (variant === HERO_ROSE && (kind === "rose" || kind === "peony" || kind === "lily") && !form) || (variant === FLOATING_BLOSSOMS && (form === "twig" || form === "blossom"));
   const shown = form === "dandelion" ? (variant % 3 + 3) % 3 : special ? variant : Math.max(0, Math.min(headVariants[kind] - 1, variant));
   const dand = form === "dandelion" ? kit.dandelion(tone) : null;
+  const bloomIdx = kit.nextBloomIndex();
   for (const { part, geometry } of kit.head(kind, shown, form)) {
-    const mat = part === "pappusRays" ? dand!.rays : part === "pappus" ? dand!.pappus : part === "petal" ? kit.petal(tone) : kit.part(part);
-    const mesh = new THREE.Mesh(geometry, mat);
+    let geo = geometry;
+    let mat: THREE.Material | THREE.Material[];
+    if (part === "pappusRays") {
+      mat = dand!.rays;
+    } else if (part === "pappus") {
+      mat = dand!.pappus;
+    } else if (part === "petal") {
+      const pMats = kit.petalMaterials(tone);
+      if (Array.isArray(pMats) && pMats.length > 1) {
+        const grouped = kit.groupedPetalGeometry(geometry, pMats.length, bloomIdx);
+        if (grouped !== geometry) {
+          geo = grouped;
+          mat = pMats;
+        } else {
+          mat = pMats[bloomIdx % pMats.length];
+        }
+      } else {
+        mat = pMats;
+      }
+    } else {
+      mat = kit.part(part);
+    }
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.userData.headPart = part;
     if (part === "pappus") {
       mesh.castShadow = false; mesh.receiveShadow = false;
@@ -3996,7 +4097,7 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean, avoidPath?: (x: numb
           seed: spec.seed + 19,
           tone,
           sky: spec.sky,
-          petalMaterial: kit.petal(tone),
+          petalMaterial: kit.petalMaterials(tone),
           partMaterial: part => kit.part(part),
           direction: -1,
         })

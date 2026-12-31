@@ -149,6 +149,9 @@ export type Creature = { kind: CreatureKind; species: string; color: string; cou
 
 export type FogKind = "mist" | "fog" | "smoke" | "dryice";
 
+export const petalFinishes = ["broken", "flame", "autumn", "kintsugi", "frosted", "galaxy", "marbled", "pressed", "randomized"] as const;
+export type PetalFinish = typeof petalFinishes[number];
+
 export type FlowerSpec = {
   flowers: FlowerEntry[];
   kinds: FlowerKind[];
@@ -291,6 +294,8 @@ export type FlowerSpec = {
   auroraColor?: AuroraColor;
   /** Post-processing volumetric 3D cloud/smoke fog configuration (mist, rolling cloud fog, billowing smoke, or low dry ice) with optional user-specified tint hex. */
   fog?: { kind: FogKind; color?: string };
+  /** Global procedural artistic petal texture finish applied across every bloom, single flower, bouquet & plucked petal. */
+  petalFinish?: PetalFinish;
 };
 
 /** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
@@ -1791,6 +1796,50 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
   const mood = moodPriority.find(m => moods.has(m)) ?? (occasion ? occasionMoods[occasion] : undefined) ?? "tender";
   const entries = flowers.length ? flowers : [{ kind: "rose" as const, name: ["rose", "roses"] as [string, string] }];
 
+  // Global procedural artistic petal texture finishes (work on EVERY flower — classic & mythic, single stems, bouquets & plucked petals!):
+  // Checked carefully so "broken petals" never triggers broken glass, "kintsugi petals" never hijacks the scene into lacquer shader,
+  // and "galaxy petals" never forces night sky unless night/stars/moon were also requested!
+  let petalFinish: PetalFinish | undefined;
+  if (/\b(?:broken|torn|shattered|ripped|frayed|weathered|tattered|cracked|wilted)\s+petals?\b|\bpetals?\s+(?:that\s+(?:are|look)\s+|are\s+)?(?:broken|torn|ripped|frayed|tattered|weathered)\b/i.test(lowerAll)) {
+    petalFinish = "broken";
+    if (!/\b(?:broken\s+glass|shattered\s+glass|mirror|crystal\s+shards?)\b/i.test(lowerAll)) effects.delete("glass");
+  } else if (/\b(?:flame|fire|ember|burning|fiery|blazing|molten|scorched|singed)\s+petals?\b|\bpetals?\s+(?:of\s+fire|on\s+fire|like\s+flames?|made\s+of\s+fire)\b|\bflame[-\s]?tipped\b/i.test(lowerAll)) {
+    petalFinish = "flame";
+  } else if (/\b(?:autumn|fall|maple|harvest|crisp\s+autumn)\s+petals?\b|\bpetals?\s+(?:that\s+look\s+|like\s+)?(?:autumn|fall\s+leaves?|maple\s+leaves?)\b/i.test(lowerAll)) {
+    petalFinish = "autumn";
+  } else if (/\b(?:kintsugi|gold[-\s]?cracked|gold[-\s]?veined|gilded\s+cracks?|cracked\s+gold)\s+petals?\b|\bkintsugi\s+(?:roses?|flowers?|peonies|tulips?|lilies|blooms?|bouquet|lotus(?:es)?|solaris|celestia|prism\s+roses?)\b/i.test(lowerAll)) {
+    petalFinish = "kintsugi";
+    if (spectrum === "kintsugi" && !/\b(?:lacquer|urushi|quadrant|panels?|filter|shader|style)\b/i.test(lowerAll)) {
+      spectrum = undefined;
+      if (!sky && !/\b(?:night|moon|moonlight|stars?|midnight)\b/i.test(lowerAll)) impliedSky = undefined;
+    }
+  } else if (/\b(?:frosted|frozen|icy|ice|crystallized|crystal\s+frost|snow[-\s]?rimmed|hoarfrost)\s+petals?\b|\bpetals?\s+(?:frosted|covered\s+in\s+frost|with\s+frost)\b/i.test(lowerAll)) {
+    petalFinish = "frosted";
+  } else if (/\b(?:galaxy|cosmic|nebula|starry|starfield|constellation)\s+petals?\b|\bpetals?\s+(?:like\s+(?:a\s+)?galaxy|of\s+stars)\b/i.test(lowerAll)) {
+    petalFinish = "galaxy";
+    const strippedGalaxyPetals = lowerAll.replace(/\b(?:galaxy|cosmic|nebula|starry|starfield|constellation)\s+petals?\b/g, "");
+    if (!/\b(?:stars?|starry|starlight|starlit|constellation|galaxy|milky\s+way|night|moon|moonlight|midnight)\b/i.test(strippedGalaxyPetals)) {
+      effects.delete("stars");
+      if (!sky) impliedSky = undefined;
+    }
+  } else if (/\b(?:marbled|marble|swirled|swirl|painted\s+swirl|fluid\s+art|ebru|tie[-\s]?dye)\s+petals?\b|\bmarbled\s+(?:roses?|peonies|tulips?|lilies|flowers?|blooms?|bouquet|prism\s+roses?|solaris|celestia)\b/i.test(lowerAll)) {
+    petalFinish = "marbled";
+  } else if (/\b(?:pressed|dried|vintage|herbarium|parchment|antique|preserved)\s+petals?\b|\b(?:pressed|dried)\s+(?:roses?|flowers?|bouquet|blooms?)\b/i.test(lowerAll)) {
+    petalFinish = "pressed";
+  } else if (/\b(?:random(?:ized|ise[d]?)?|varied|mixed\s+texture|assorted\s+texture|unique\s+texture|artistic\s+texture|petal[-\s]by[-\s]petal)\s+(?:petal(?:s)?(?:\s+textures?)?|textures?|blooms?|flowers?)\b|\bpetals?\s+by\s+petals?\b|\brandom(?:ized|ise[d]?)?\s+petals?\b/i.test(lowerAll)) {
+    petalFinish = "randomized";
+  }
+  // Naming a petal texture ("with broken petals", "with kintsugi petals", "with flame petals") must NOT accidentally
+  // trigger falling/blowing petals unless the prompt also asks for falling/blowing/drifting/wind petals!
+  if (petalFinish && effects.has("petals")) {
+    const strippedFinish = lowerAll
+      .replace(/\b(?:broken|torn|shattered|ripped|frayed|weathered|tattered|cracked|wilted|flame|fire|ember|burning|fiery|blazing|molten|scorched|singed|autumn|fall|maple|harvest|crisp\s+autumn|kintsugi|gold[-\s]?cracked|gold[-\s]?veined|gilded\s+cracks?|cracked\s+gold|frosted|frozen|icy|ice|crystallized|crystal\s+frost|snow[-\s]?rimmed|hoarfrost|galaxy|cosmic|nebula|starry|starfield|constellation|marbled|marble|swirled|swirl|painted\s+swirl|fluid\s+art|ebru|tie[-\s]?dye|pressed|dried|vintage|herbarium|parchment|antique|preserved|random(?:ized|ise[d]?)?|varied|mixed\s+texture|assorted\s+texture|unique\s+texture|artistic\s+texture|petal[-\s]by[-\s]petal)\s+petals?\b/gi, "")
+      .replace(/\bpetals?\s+by\s+petals?\b/gi, "");
+    if (!/\b(?:falling|drifting|floating|flying|blowing|wind|breeze|shower|rain\s+of|shedding|petals?)\b/i.test(strippedFinish)) {
+      effects.delete("petals");
+    }
+  }
+
   // Keep Santa's flying sleigh strictly in compatible outdoor scenes (never indoors, underwater, or in a pop-up book!)
   if (santaSleighOverlay && (setting === "underwater" || book || !!surface || diorama === "papercraftCozyHome" || diorama === "gingerbreadBaker" || (setting === "holidaytree" && holidayTree?.world !== "village"))) {
     santaSleighOverlay = false;
@@ -1839,6 +1888,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(fluorescentSelf ? { fluorescentSelf: true as const } : {}),
     ...(effects.has("aurora") && auroraColor ? { auroraColor } : {}),
     ...(weather.has("mist") ? { fog: { kind: fogKind ?? "mist", ...(fogColor ? { color: fogColor } : {}) } } : {}),
+    ...(petalFinish ? { petalFinish } : {}),
     seed: hash(text.trim() || "aphrodite"),
   };
 }
@@ -2226,6 +2276,7 @@ export function describeSpec(spec: FlowerSpec) {
       ] : []),
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
+      ...(spec.petalFinish ? [petalFinishTags[spec.petalFinish]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),
       mood.label,
     ],
@@ -2261,6 +2312,17 @@ const spectrumTags: Record<SpectrumMode, string> = {
   plasmaShock: "Plasma Shockwave",
 };
 const cinemaTags: Record<CinemaLook, string> = { golden: "Cinematic bokeh", film: "35mm film", moody: "Moody editorial" };
+const petalFinishTags: Record<PetalFinish, string> = {
+  broken: "Broken torn petals",
+  flame: "Flame ember petals",
+  autumn: "Autumn foliage petals",
+  kintsugi: "Kintsugi gold petals",
+  frosted: "Frosted ice petals",
+  galaxy: "Galaxy nebula petals",
+  marbled: "Marbled swirl petals",
+  pressed: "Pressed vintage petals",
+  randomized: "Randomized petal textures",
+};
 const holidayTreeSpeciesTag: Record<HolidayTreeSpecies, string> = {
   classicFir: "Classic Fir Tree",
   frostedPine: "Frosted Pine Tree",

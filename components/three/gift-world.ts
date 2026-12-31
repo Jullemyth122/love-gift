@@ -2065,6 +2065,7 @@ export function createGiftWorld(host: HTMLElement, options: {
     const meadowPathClear = meadowHasPath ? (spec.heartStems ? 2.05 : 2.55) : 0;
     const meadowPathFn = meadowHasPath ? createFieldPath(look, spec.seed, meadowPathClear, 1.5, false) : undefined;
     const avoidPath = meadowPathFn ? (x: number, z: number) => meadowPathFn(x, z, 0.55) > 0.02 : undefined;
+    kit.setPetalFinish(spec.petalFinish, spec.seed);
     current = gift === "roses" ? buildArrangement(spec, kit, (hero || reveal) && !coarse, avoidPath) : keepsake(gift);
     // Approach A: True 3D Impressionism Strokes (`InstancedMesh` + `MeshSurfaceSampler` + alpha-masked oil dabs)
     // layered directly over the sculpted 6-variation impasto blooms & solid two-tone ceramic / woven cotton vase!
@@ -2175,14 +2176,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     airGroup.scale.setScalar(close);
     airGroup.position.y = spec.bare ? floor + current.view.above + 0.25 : 0; // and float around them, not up in the sky
     petalArea.ground = current.water && !current.floats ? current.water.y + 0.006 : 0.004;
-    const petal = kit.petal(current.accent);
-    drifting.forEach(p => {
+    const driftingAccent = current.accent;
+    drifting.forEach((p, idx) => {
       p.material?.dispose();
       p.material = null;
       p.mesh.visible = asked;
       if (!asked) return;
-      // Each petal fades on its own, so each gets its own copy of the shared petal look.
-      const own = petal.clone();
+      // Each petal fades on its own, inheriting the active artistic petal finish (broken, flame, autumn, randomized...).
+      const own = kit.petal(driftingAccent, idx).clone();
       own.transparent = true;
       p.material = own; p.mesh.material = own;
       dropPetal(p, true);

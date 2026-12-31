@@ -646,7 +646,15 @@ export function roseHeadGeometry(openness: number, seed: number, peony = false, 
     petal.rotateY(i * 2.39996 + (rnd() - 0.5) * 0.2);
     parts.push(petal);
   }
+  const ranges: { start: number; count: number }[] = [];
+  let cursor = 0;
+  for (const part of parts) {
+    const c = part.index ? part.index.count : part.attributes.position.count;
+    ranges.push({ start: cursor, count: c });
+    cursor += c;
+  }
   const head = mergeGeometries(parts)!;
+  head.userData.petalRanges = ranges;
   parts.forEach(part => part.dispose());
   return head;
 }
@@ -705,7 +713,15 @@ export function peonyHeadGeometry(openness: number, seed: number, open = false) 
       parts.push(petal);
     }
   });
+  const ranges: { start: number; count: number }[] = [];
+  let cursor = 0;
+  for (const part of parts) {
+    const c = part.index ? part.index.count : part.attributes.position.count;
+    ranges.push({ start: cursor, count: c });
+    cursor += c;
+  }
   const head = mergeGeometries(parts)!;
+  head.userData.petalRanges = ranges;
   parts.forEach(part => part.dispose());
   // A double peony sits a little wider than it is tall, its crown rounded rather than tall.
   return open ? head : head.scale(1, 0.86, 1);

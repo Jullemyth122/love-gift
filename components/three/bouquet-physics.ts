@@ -891,7 +891,10 @@ export function createBouquetPhysics(opts: {
       pg.setIndex(newIdx);
       pg.computeBoundingSphere();
 
-      const pm = new THREE.Mesh(pg, mesh.material);
+      const petalMat = Array.isArray(mesh.material)
+        ? mesh.material[attached.length % mesh.material.length]
+        : mesh.material;
+      const pm = new THREE.Mesh(pg, petalMat);
       pm.position.set(cx, cy, cz);
       pm.castShadow = mesh.castShadow;
       pm.receiveShadow = mesh.receiveShadow;

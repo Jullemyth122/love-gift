@@ -25,7 +25,8 @@ const groupMap = new Map(promptGroups.map(g => [g.title, g]));
 
 /** The recipe every prompt follows, shown as a quick builder guide. */
 const recipe = [
-  ["Flowers & color", "deep red roses, gumamela, dandelions, bioluminescent spider lilies"],
+  ["Flowers & mythic blooms", "deep red roses, solaris blooms, prism roses, celestias, phoenix plumes, froststars, lantern bells, ribbon orchids, nebula lotuses"],
+  ["Petal textures", "with broken petals, flame petals, autumn petals, kintsugi petals, frosted petals, galaxy petals, marbled petals, pressed petals, randomized petal textures"],
   ["Pose & setting", "one big oak or sakura tree with a wooden tree swing, carved heart, picnic blanket, campfire, or stepping stones; on the beach; in a cotton or ceramic vase"],
   ["Sky & light", "under the aurora borealis, with golden sunbeams, by moonlight, at sunset, at golden hour, at dawn"],
   ["Motion & magic", "hanging photos, hanging lanterns, fairy lights, torches, wish ribbons, wisteria vines, wind chimes, firefly mason jars, blowing petals, fireflies"],

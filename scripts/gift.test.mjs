@@ -1889,3 +1889,66 @@ test('Hero Realistic 3D Oak Tree stands lone centerpiece across oak, sakura, aut
  assert.equal(nightCamp.heroTree?.campfire,true);
  assert.equal(nightCamp.heroTree?.stonePath,true);
 });
+
+test('8 invented mythic sculptural blooms and 9 global procedural petal finishes parse cleanly without clashing',()=>{
+ const mythicCases=[
+  ['A bouquet of solaris blooms','solaris','orange'],
+  ['Blue celestias in a glass vase','celestia','blue'],
+  ['Crimson phoenix plumes in black paper','phoenix','red'],
+  ['White froststars in falling snow','froststar','white'],
+  ['Lavender lantern bells in a glass vase','velvetbell','lavender'],
+  ['Pink ribbon orchids in frosted paper','aurorabloom','pink'],
+  ['A bouquet of pink prism roses','prismrose','pink'],
+  ['Nebula lotuses on a still pond','nebulalotus','lavender'],
+ ];
+ for(const [prompt,expectedForm] of mythicCases){
+  const s=flowerSpec(prompt);
+  assert.equal(s.flowers[0]?.form,expectedForm,`expected ${expectedForm} for: ${prompt}`);
+ }
+ // Prism roses must stay a normal bright bouquet and NOT hijack the dark prismatic rainbow aura effect!
+ const prismBouquet=flowerSpec('A bouquet of pink prism roses against a blush wall');
+ assert.equal(prismBouquet.setting,'bouquet');
+ assert.equal(prismBouquet.flowers[0]?.form,'prismrose');
+ assert.ok(!prismBouquet.effects.includes('prism'),'prism rose flower must not trigger prism dark portrait');
+
+ // All 9 global petal finishes work across classic & mythic flowers, singles, bouquets, and meadows!
+ const finishCases=[
+  ['A bouquet of red roses with broken petals','broken'],
+  ['A single solaris bloom with flame petals','flame'],
+  ['Deep red roses with autumn petals in kraft paper','autumn'],
+  ['A single white rose with kintsugi petals','kintsugi'],
+  ['White lilies with frosted petals in a glass vase','frosted'],
+  ['Blue celestias with galaxy petals','galaxy'],
+  ['Pink prism roses with marbled petals','marbled'],
+  ['Vintage blush roses with pressed petals','pressed'],
+  ['A single pink peony with randomized petal textures','randomized'],
+ ];
+ for(const [prompt,expectedFinish] of finishCases){
+  const s=flowerSpec(prompt);
+  assert.equal(s.petalFinish,expectedFinish,`expected petalFinish=${expectedFinish} for: ${prompt}`);
+  const desc=describeSpec(s);
+  assert.ok(desc.tags.some(t=>/petals|petal textures/i.test(t)),`describeSpec should include petal finish tag for ${expectedFinish}`);
+ }
+
+ // Collision protection:
+ // 1. "broken petals" must NOT trigger "broken glass" shatter overlay
+ const broken=flowerSpec('A bouquet of red roses with broken petals in black paper');
+ assert.equal(broken.petalFinish,'broken');
+ assert.ok(!broken.effects.includes('glass'));
+ // 2. "kintsugi petals" must NOT hijack spectrum into dark urushi lacquer shader
+ const kintsugi=flowerSpec('A single white rose with kintsugi petals');
+ assert.equal(kintsugi.petalFinish,'kintsugi');
+ assert.equal(kintsugi.spectrum,undefined);
+ assert.equal(kintsugi.sky,'day');
+ // 3. "galaxy petals" in a studio bouquet without stars/night must NOT force night sky
+ const galaxyStudio=flowerSpec('A bouquet of blue roses with galaxy petals');
+ assert.equal(galaxyStudio.petalFinish,'galaxy');
+ assert.equal(galaxyStudio.sky,'day');
+ assert.ok(!galaxyStudio.effects.includes('stars'));
+ // 4. Naming a petal texture must NOT accidentally trigger falling/blowing petals unless requested!
+ assert.ok(!kintsugi.effects.includes('petals'),'kintsugi petals should stay intact when blowing/falling is not asked');
+ assert.ok(!broken.effects.includes('petals'),'broken petals bouquet should not spawn stray falling petals unless asked');
+ const brokenWind=flowerSpec('A single red rose with broken petals blowing in the wind at sunset');
+ assert.equal(brokenWind.petalFinish,'broken');
+ assert.ok(brokenWind.effects.includes('petals'),'explicit blowing in the wind still blows real broken petals');
+});

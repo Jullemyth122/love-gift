@@ -77,8 +77,11 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “one big oak tree with a wooden tree swing, carved heart, hanging photos & lanterns”, “sakura tree with wish ribbons & wisteria”, “Jirachi under shooting stars”, or “Van Gogh sunflowers”.",
+    tip: "Mix any flower + petal texture + setting + sky + magic + style in plain words. Try “broken petals”, “flame petals”, “autumn petals”, “randomized petal textures”, mythic blooms like “solaris blooms”, “prism roses”, “celestias”, or “one big oak tree with a wooden tree swing”.",
     prompts: [
+      "A bouquet of red roses with broken petals in black paper with a gold ribbon",
+      "Solaris blooms and phoenix plumes with flame petals in a glass vase by moonlight",
+      "A bouquet of prism roses and celestias with randomized petal textures",
       "One big oak tree with a wooden tree swing, carved heart A + B, and hanging photos in a field of red roses at sunset",
       "One big sakura tree with wish ribbons, wisteria vines, and fairy lights in a field of white lilies by moonlight",
       "One big oak tree with firefly mason jars, a campfire, and stepping stones in a field of golden sunflowers at sunset",
@@ -1028,6 +1031,30 @@ export const guideGroups: SampleGroup[] = [
       "Pink peonies in pink plaid with a cream ribbon",
       "Peach ranunculus in polka dot paper with a butter yellow ribbon",
       "Calla lilies in clear cellophane with a long white ribbon",
+    ],
+  },
+  {
+    title: "Mythic Blooms & Petal Textures",
+    tip: "Try our 8 original sculptural flowers (solaris bloom, celestia, phoenix plume, froststar, lantern bell, ribbon orchid, prism rose, nebula lotus) or dress ANY flower globally — single stems, bouquets, meadows, and plucked petals — with broken petals, flame petals, autumn petals, kintsugi petals, frosted petals, galaxy petals, marbled petals, pressed petals, or randomized petal textures.",
+    prompts: [
+      "A single red rose with broken petals blowing in the wind at sunset",
+      "A single white rose with kintsugi petals",
+      "Deep red roses with autumn petals in kraft paper tied with twine",
+      "A single solaris bloom with flame petals at sunset",
+      "Blue celestias with galaxy petals under the stars with fireflies",
+      "A bouquet of crimson phoenix plumes with flame petals in black paper",
+      "White froststars with frosted petals in falling snow by moonlight",
+      "Lavender lantern bells with kintsugi petals in a glass vase",
+      "Pink ribbon orchids with marbled petals in frosted paper with a satin ribbon",
+      "A bouquet of pink prism roses with marbled petals against a blush wall",
+      "Nebula lotuses with galaxy petals floating on a still pond",
+      "A single pink peony with randomized petal textures",
+      "A bouquet of roses, tulips and peonies with autumn petals on a wooden table",
+      "Blue roses with flame petals by moonlight",
+      "Vintage blush roses and peonies with pressed petals in kraft paper",
+      "A mixed bouquet of solaris blooms, celestias, froststars and prism roses with randomized petals",
+      "White lilies with frosted petals in a glass vase at dawn",
+      "One big autumn oak tree in a field of red roses with autumn petals at sunset",
     ],
   },
 ];

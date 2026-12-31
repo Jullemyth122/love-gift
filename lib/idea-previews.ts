@@ -53,8 +53,8 @@ export const IDEA_CATEGORIES: readonly IdeaCategory[] = [
   {
     id: "florist",
     label: "Florist & Flowers",
-    description: "Luxury wrapping & bows, gifts beside the flowers, tall spikes, Philippine flowers & Christmas boxes.",
-    groups: ["Wrapping & ribbon", "Gifts with the flowers", "Tall spike flowers", "Philippine flowers", "Single flowers & branches", "More florist flowers", "Christmas gifts"],
+    description: "8 invented mythic blooms & global petal textures (broken, flame, autumn, kintsugi, frosted, galaxy, marbled, pressed & randomized), luxury wrapping, gifts, spikes & florist blooms.",
+    groups: ["Mythic Blooms & Petal Textures", "Wrapping & ribbon", "Gifts with the flowers", "Tall spike flowers", "Philippine flowers", "Single flowers & branches", "More florist flowers", "Christmas gifts"],
   },
   {
     id: "occasions",
@@ -120,6 +120,22 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
     if (ht.sunbeams) tags.push("Sunbeams");
     if (tags.length === 1) tags.push("Flower planet");
   }
+  if (spec.petalFinish) {
+    const finishBadges: Record<string, string> = {
+      broken: "Broken petals",
+      flame: "Flame petals",
+      autumn: "Autumn petals",
+      kintsugi: "Kintsugi petals",
+      frosted: "Frosted petals",
+      galaxy: "Galaxy petals",
+      marbled: "Marbled petals",
+      pressed: "Pressed petals",
+      randomized: "Randomized petals",
+    };
+    tags.push(finishBadges[spec.petalFinish] ?? "Artistic petals");
+  }
+  const mythicForms = new Set(["solaris", "celestia", "phoenix", "froststar", "velvetbell", "aurorabloom", "prismrose", "nebulalotus"]);
+  if (spec.flowers.some(f => f.form && mythicForms.has(f.form))) tags.push("Mythic bloom");
   if (spec.heartStems) tags.push("Heart stems");
   if (spec.robotFestive?.hat && spec.robotFestive?.cape) tags.push("Santa hat & cape");
   else if (spec.robotFestive?.hat) tags.push("Santa hat");

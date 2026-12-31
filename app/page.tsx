@@ -60,6 +60,8 @@ const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } a
  */
 const promptGuide: { label: string; hint: string; examples: string[] }[] = [
   { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies", "dandelions"] },
+  { label: "Mythic Blooms", hint: "8 original 3D sculptural flowers invented for Aphrodite — grow them as a single stem, wrapped bouquet, vase, or flower field in any color.", examples: ["solaris blooms", "blue celestias", "phoenix plumes", "white froststars", "lantern bells", "ribbon orchids", "prism roses", "nebula lotuses"] },
+  { label: "Petal Textures", hint: "Procedural artistic textures that dress ANY flower globally — single flowers, bouquets, meadows, and plucked petals.", examples: ["with broken petals", "with flame petals", "with autumn petals", "with kintsugi petals", "with frosted petals", "with galaxy petals", "with marbled petals", "with pressed petals", "with randomized petal textures"] },
   { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["one big tree", "one big sakura tree", "hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single red rose in a meadow", "two red roses bending into a heart", "a single stem", "in a heart box", "in a hat box"] },
   { label: "Giant Tree", hint: "One towering realistic 3D oak, sakura, autumn, winter, or custom-color tree centered in a rolling flower planet — swipe or tap branches to shake leaves, tap the swing to push it, or carve your initials into the bark.", examples: ["one big tree", "one big oak tree", "one big sakura tree", "one big autumn oak tree", "one big winter tree", "with hanging photos", "with hanging lanterns", "with fairy lights", "with torches", "with a wooden tree swing", "with a carved heart", "with wish ribbons", "with wisteria vines", "with wind chimes", "with firefly mason jars", "with a picnic blanket", "with a campfire", "with stepping stones", "with golden sunbeams"] },
   { label: "Sky", hint: "The time of day and the weather.", examples: ["at sunset", "by moonlight", "at dawn", "in the rain", "in falling snow", "in the mist", "in swirling pink smoke fog", "under shooting stars", "with midnight fireworks", "with floating wish lanterns"] },
@@ -112,6 +114,20 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
   // (Curated front-page highlights — Van Gogh impasto living canvas, cotton vases, New Year, Jirachi shooting stars, fireworks, wish lanterns, smoke fog & classic bouquets.)
+  {
+    label: "Broken petal roses",
+    featured: true,
+    swatch: "red",
+    occasion: "I’m sorry",
+    prompt: "A bouquet of red roses with broken petals in black paper with a gold ribbon",
+  },
+  {
+    label: "Solaris flame blooms",
+    featured: true,
+    swatch: "orange",
+    occasion: "I love you",
+    prompt: "Solaris blooms and phoenix plumes with flame petals in a glass vase by moonlight",
+  },
   {
     label: "Oak swing & photos",
     featured: true,

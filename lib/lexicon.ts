@@ -101,7 +101,8 @@ export const wrappedPresents: Present[] = ["snowflake", "tartan", "candystripe",
  * a hydrangea grows like a peony but its head is a dome of tiny florets.
  */
 export type FlowerForm = "hydrangea" | "carnation" | "dahlia" | "orchid" | "blossom" | "twig" | "poppy" | "hibiscus" | "daffodil" | "spike"
-  | "phalaenopsis" | "protea" | "wisteria" | "gypsophila" | "iris" | "dandelion" | "spiderlily";
+  | "phalaenopsis" | "protea" | "wisteria" | "gypsophila" | "iris" | "dandelion" | "spiderlily"
+  | "solaris" | "celestia" | "phoenix" | "froststar" | "velvetbell" | "aurorabloom" | "prismrose" | "nebulalotus";
 /**
  * What WALL-E, EVE and the snowman can be asked to do, and feel. Only EVE flies. The second row is the snowman's own
  * (see `snowmanMoves`): warm hugs, melting, sneezing his head off, smelling a flower, blowing a kiss, taking a bow,
@@ -390,6 +391,16 @@ export const concepts: Concept[] = [
   flower("lily", ["hibiscus", "hibiscus"], ["hibiscuses"], "red", undefined, "hibiscus"),
   flower("lily", ["daffodil", "daffodils"], ["narcissus"], "yellow", undefined, "daffodil"),
   flower("lily", ["amaryllis", "amaryllises"], [], "red"),
+
+  /* Invented Mythic Sculptural Flowers — Aphrodite original 3D botanical species (work globally in bouquets, vases, singles, meadows & plucking!). */
+  flower("lotus", ["solaris bloom", "solaris blooms"], ["solaris", "solaris flower", "solaris flowers", "sunflare lotus", "sunflare flower", "solar lotus", "flame lotus", "ember crown"], "orange", undefined, "solaris"),
+  flower("lily", ["celestia", "celestias"], ["celestia bloom", "celestia blooms", "celestia flower", "celestia flowers", "mooncrest", "mooncrests", "mooncrest flower", "mooncrest bloom", "crescent flower", "crescent bloom", "lunar bloom", "lunar flower"], "blue", undefined, "celestia"),
+  flower("lily", ["phoenix plume", "phoenix plumes"], ["phoenix flower", "phoenix flowers", "phoenix lily", "phoenix lilies", "emberwing", "emberwings", "firebird flower", "flame lily", "flame lilies"], "red", undefined, "phoenix"),
+  flower("daisy", ["froststar", "froststars"], ["frost star", "frost stars", "froststar bloom", "froststar flower", "crystal starbloom", "crystal starblooms", "starbloom", "starblooms", "ice star flower", "snowflake flower", "snowflake bloom"], "white", undefined, "froststar"),
+  flower("tulip", ["lantern bell", "lantern bells"], ["velvetbell", "velvetbells", "velvet bell", "velvet bells", "fairy bellflower", "fairy bellflowers", "fairy bell", "fairy bells", "bell lantern", "hanging bellflower"], "lavender", undefined, "velvetbell"),
+  flower("lily", ["ribbon orchid", "ribbon orchids"], ["aurora bloom", "aurora blooms", "aurora ribbon", "aurora ribbons", "spiral orchid", "spiral orchids", "silk ribbon flower", "ribbon flower", "ribbon flowers"], "pink", undefined, "aurorabloom"),
+  flower("rose", ["prism rose", "prism roses"], ["faceted rose", "faceted roses", "crystal rose", "crystal roses", "crystal fold rose", "folded rose", "folded roses", "geometric rose", "geometric roses"], "pink", undefined, "prismrose"),
+  flower("peony", ["nebula lotus", "nebula lotuses"], ["nebula crown", "nebula crowns", "nebula flower", "nebula flowers", "nebula bloom", "nebula blooms", "cosmic lotus", "cosmic flower", "cosmic bloom"], "lavender", undefined, "nebulalotus"),
 
   /* Spike flowers: a tall column of small florets, open at the bottom and in bud at the top (the "spike" shape). */
   flower("tulip", ["hyacinth", "hyacinths"], ["hyacinthus", "grape hyacinth", "grape hyacinths", "muscari"], "blue", undefined, "spike"),

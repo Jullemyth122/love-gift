@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { FlowerForm, FlowerKind, Sky, Tone } from "@/lib/flower-spec";
 import { leafletGeometry, paint, PEONY_HEART, peonyHeadGeometry, petalGeometry, random, roseHeadGeometry, softDisc } from "./flora";
 import { dandelionHead } from "./dandelion";
+import { isMythicForm, MYTHIC_FORM_SCALE, MYTHIC_STEM_WEIGHT, mythicFlowerHead } from "./mythic-heads";
 
 /* ---------- Textures ---------- */
 
@@ -103,17 +104,22 @@ export type HeadPart = "petal" | "green" | "stem" | "bark" | "pod" | "stamen" | 
   | "dandelionCore" | "achene" | "beak" | "pappusRays" | "pappus";
 export type FlowerHead = { part: HeadPart; geometry: THREE.BufferGeometry }[];
 
-/** Brings parts to one attribute layout so they can be merged into a single draw call. */
+/** Brings parts to one attribute layout so they can be merged into a single draw call (and records per-petal ranges). */
 function unify(geometries: THREE.BufferGeometry[]) {
+  const ranges: { start: number; count: number }[] = [];
+  let cursor = 0;
   const ready = geometries.map(geometry => {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone();
     const count = flat.attributes.position.count;
     if (!flat.attributes.uv) flat.setAttribute("uv", new THREE.Float32BufferAttribute(new Array(count * 2).fill(0.5), 2));
     if (!flat.attributes.color) flat.setAttribute("color", new THREE.Float32BufferAttribute(new Array(count * 3).fill(1), 3));
     if (!flat.attributes.normal) flat.computeVertexNormals();
+    ranges.push({ start: cursor, count });
+    cursor += count;
     return flat;
   });
   const merged = mergeGeometries(ready)!;
+  merged.userData.petalRanges = ranges;
   geometries.forEach(g => g.dispose()); ready.forEach(g => g.dispose());
   return merged;
 }
@@ -226,13 +232,13 @@ function filaments(count: number, from: number, length: number, spread: number, 
  */
 export function stemWeight(kind: FlowerKind, form?: FlowerForm) {
   if (form) return ({ blossom: 0.45, twig: 0.5, spike: 0.6, orchid: 0.5, poppy: 0.55, carnation: 0.6, daffodil: 0.65, hibiscus: 0.75, dahlia: 0.85, hydrangea: 0.9,
-    phalaenopsis: 0.5, protea: 0.95, wisteria: 0.5, gypsophila: 0.35, iris: 0.65, dandelion: 0.44, spiderlily: 0.54 } as Record<FlowerForm, number>)[form];
+    phalaenopsis: 0.5, protea: 0.95, wisteria: 0.5, gypsophila: 0.35, iris: 0.65, dandelion: 0.44, spiderlily: 0.54, ...MYTHIC_STEM_WEIGHT } as Record<FlowerForm, number>)[form];
   return ({ rose: 0.85, peony: 0.95, tulip: 0.8, lotus: 1, sunflower: 1.15, daisy: 0.6, lily: 0.8 } as Record<FlowerKind, number>)[kind];
 }
 
 /** How big each form sits beside the kind whose stem it borrows. */
 export const formScale: Record<FlowerForm, number> = { hydrangea: 1.2, carnation: 0.95, dahlia: 1.05, orchid: 1, blossom: 0.95, poppy: 1, hibiscus: 1.05, daffodil: 0.9, spike: 1, twig: 1,
-  phalaenopsis: 0.82, protea: 1.15, wisteria: 1, gypsophila: 1, iris: 1, dandelion: 0.95, spiderlily: 1.22 };
+  phalaenopsis: 0.82, protea: 1.15, wisteria: 1, gypsophila: 1, iris: 1, dandelion: 0.95, spiderlily: 1.22, ...MYTHIC_FORM_SCALE };
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -354,6 +360,7 @@ function blossomBranch(rnd: () => number, seed: number, floating = false, woody 
 }
 
 function formHead(form: FlowerForm, variant: number, seed: number): FlowerHead {
+  if (isMythicForm(form)) return mythicFlowerHead(form, variant, seed);
   const rnd = random(seed);
   switch (form) {
     case "hydrangea": {
@@ -982,7 +989,7 @@ export function makeLiveSheddingFlowerHead(options: {
   seed: number;
   tone: Tone;
   sky: Sky;
-  petalMaterial: THREE.Material;
+  petalMaterial: THREE.Material | THREE.Material[];
   partMaterial: (part: Exclude<HeadPart, "petal" | "pappusRays" | "pappus">) => THREE.Material;
   direction?: 1 | -1;
 }) {
@@ -1053,7 +1060,8 @@ export function makeLiveSheddingFlowerHead(options: {
   const livePetals: LivePetalMesh[] = [];
   for (let i = 0; i < N; i++) {
     const p = extracted[i];
-    const mesh = new THREE.Mesh(p.geometry, petalMaterial);
+    const pMat = Array.isArray(petalMaterial) ? petalMaterial[i % petalMaterial.length] : petalMaterial;
+    const mesh = new THREE.Mesh(p.geometry, pMat);
     mesh.position.copy(p.anchor);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.noFrame = true;
