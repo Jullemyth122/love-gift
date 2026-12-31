@@ -77,8 +77,11 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “Jirachi under shooting stars”, “with midnight fireworks”, “with floating wish lanterns”, “with a golden sparkler”, “under the aurora borealis”, or “New Year photo lanterns”.",
+    tip: "Mix any flower + pose or setting + sky + magic + style in plain words. Try “one big oak tree with a wooden tree swing, carved heart, hanging photos & lanterns”, “sakura tree with wish ribbons & wisteria”, “Jirachi under shooting stars”, or “Van Gogh sunflowers”.",
     prompts: [
+      "One big oak tree with a wooden tree swing, carved heart A + B, and hanging photos in a field of red roses at sunset",
+      "One big sakura tree with wish ribbons, wisteria vines, and fairy lights in a field of white lilies by moonlight",
+      "One big oak tree with firefly mason jars, a campfire, and stepping stones in a field of golden sunflowers at sunset",
       "One big tree in a field of red roses at sunset",
       "One big sakura tree in a field of white lilies",
       "Van Gogh sunflowers in a two-tone ceramic vase",
@@ -368,10 +371,13 @@ export const guideGroups: SampleGroup[] = [
       "One big oak tree with firefly mason jars, a campfire, and stepping stones in a field of red roses by moonlight",
       "One big oak tree with hanging photos and warm hanging lanterns in a field of red roses at sunset",
       "One big sakura tree with fairy lights and torches in a field of white lilies by moonlight",
+      "One big autumn oak tree with a wooden tree swing, hanging lanterns, and a picnic blanket in a field of orange marigolds at golden hour",
+      "One big winter tree with fairy lights, firefly mason jars, and glowing mushrooms in a field of blue roses under the aurora borealis",
       "One big oak tree in a field full of golden sunflowers",
       "One big sakura tree in a field of pink peonies at sunset",
       "One big autumn oak tree in a field of orange marigolds at golden hour",
       "One big winter tree in a field of blue roses under the aurora borealis",
+      "One big lavender blossom tree with wisteria vines and wind chimes in a field of white tulips under shooting stars",
       "One big lavender blossom tree in a field of white tulips under shooting stars",
       "One big spring oak tree in a flower planet of colorful wildflowers with butterflies",
       "One big tree in a field of red tulips with Wall-E and Eve at sunset",

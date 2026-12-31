@@ -113,18 +113,18 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
   // (Curated front-page highlights — Van Gogh impasto living canvas, cotton vases, New Year, Jirachi shooting stars, fireworks, wish lanterns, smoke fog & classic bouquets.)
   {
-    label: "Giant oak & roses",
+    label: "Oak swing & photos",
     featured: true,
     swatch: "gold",
     occasion: "I love you",
-    prompt: "One big tree in a field of red roses at sunset",
+    prompt: "One big oak tree with a wooden tree swing, carved heart A + B, and hanging photos in a field of red roses at sunset",
   },
   {
-    label: "Sakura tree & lilies",
+    label: "Sakura & wish ribbons",
     featured: true,
     swatch: "pink",
     occasion: "Thinking of you",
-    prompt: "One big sakura tree in a field of white lilies",
+    prompt: "One big sakura tree with wish ribbons, wisteria vines, and fairy lights in a field of white lilies by moonlight",
   },
   {
     label: "Van Gogh sunflowers",

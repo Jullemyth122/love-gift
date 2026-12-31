@@ -26,9 +26,9 @@ const groupMap = new Map(promptGroups.map(g => [g.title, g]));
 /** The recipe every prompt follows, shown as a quick builder guide. */
 const recipe = [
   ["Flowers & color", "deep red roses, gumamela, dandelions, bioluminescent spider lilies"],
-  ["Pose & setting", "one big oak or sakura tree in a flower field, on the beach with ocean waves, two roses bending into a heart, in a meadow, in a cotton or ceramic vase"],
-  ["Sky & light", "under the aurora borealis, by moonlight, at sunset, at golden hour, at dawn"],
-  ["Motion & magic", "fluorescent green, crystal dew, glowing seafoam, blowing in the wind, optical lens flare, fireflies"],
+  ["Pose & setting", "one big oak or sakura tree with a wooden tree swing, carved heart, picnic blanket, campfire, or stepping stones; on the beach; in a cotton or ceramic vase"],
+  ["Sky & light", "under the aurora borealis, with golden sunbeams, by moonlight, at sunset, at golden hour, at dawn"],
+  ["Motion & magic", "hanging photos, hanging lanterns, fairy lights, torches, wish ribbons, wisteria vines, wind chimes, firefly mason jars, blowing petals, fireflies"],
   ["Style & lens", "papercraft Christmas house, cinematic bokeh, dark moody editorial, broken glass, mesh toon, ASCII art"],
   ["Company & friends", "with butterflies, WALL-E and EVE, a ginger kitten, a blocky couple"],
 ] as const;
@@ -147,7 +147,7 @@ export function PromptIdeas({ open, onOpenChange, onPick }: { open: boolean; onO
                 type="search"
                 value={query}
                 onChange={e => { setQuery(e.target.value); setPage(0); }}
-                placeholder={t("Search giant oak, sakura tree, Van Gogh, Jirachi, fireworks, roses…")}
+                placeholder={t("Search tree swing, carved heart, hanging photos, wisteria, sakura, Jirachi…")}
                 autoComplete="off"
                 spellCheck={false}
               />
