@@ -21,6 +21,7 @@ export default function GiftScene({
   controls = true,
   typing = false,
   sceneTitle,
+  carvedLabel,
 }: {
   gift: GiftData["gift"];
   motion?: boolean;
@@ -44,6 +45,8 @@ export default function GiftScene({
   typing?: boolean;
   /** Human-readable title of the current/incoming scene shown on the loading veil. */
   sceneTitle?: string;
+  /** Optional initials carved inside a heart on the Hero Oak bark (derived from sender/recipient names). */
+  carvedLabel?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<GiftWorld | null>(null);
@@ -54,6 +57,8 @@ export default function GiftScene({
   useEffect(() => { tapped.current = onPhoto; }, [onPhoto]);
   const inset = useRef(insetRight);
   useEffect(() => { inset.current = insetRight; world.current?.setInsetRight(insetRight); }, [insetRight]);
+  const carved = useRef(carvedLabel);
+  useEffect(() => { carved.current = carvedLabel; world.current?.setCarvedLabel(carvedLabel); }, [carvedLabel]);
   // The photos, by value: a new array with the same photos changes nothing.
   const collageKey = collage && collage.photos.length ? JSON.stringify(collage) : "";
   const latestCollage = useRef(collage);
@@ -105,6 +110,7 @@ export default function GiftScene({
             onPluckedPetals: next => { if (!disposed) setHasPluckedPetals(next); },
           });
           world.current.setInsetRight(inset.current);
+          world.current.setCarvedLabel(carved.current);
         } catch {
           setFailed(true);
           return;

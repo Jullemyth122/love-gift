@@ -48,6 +48,28 @@ export interface HeroTreeSpec {
   fairyLights?: boolean;
   /** Carved wooden garden/tiki torches with flickering flames planted around the meadow clearing ("torches", "tiki torches"). */
   torches?: boolean;
+  /** Interactive flower-draped wooden rope swing hanging from a sturdy side oak bough ("tree swing", "rope swing"). */
+  swing?: boolean;
+  /** Carved heart with sender/recipient initials etched right into the oak bark ("carved heart", "carved initials"). */
+  carvedHeart?: boolean;
+  /** Optional explicit initials written in the prompt (e.g. "carved heart J + M" -> "J ♥ M"). */
+  carvedText?: string;
+  /** Japanese Tanabata wish ribbons / tanzaku strips fluttering from the boughs ("wish ribbons", "tanabata", "tanzaku"). */
+  wishRibbons?: boolean;
+  /** Cascading wisteria / glowing willow flower vines draping down from the canopy ("wisteria", "hanging vines", "glowing vines"). */
+  wisteria?: boolean;
+  /** Glass furin wind chimes & crystal suncatcher prisms dangling from the boughs ("wind chimes", "furin", "suncatchers"). */
+  windChimes?: boolean;
+  /** Hanging glass mason jars glowing with swirling tiny fireflies ("mason jars", "firefly jars"). */
+  fireflyJars?: boolean;
+  /** Cozy under-tree picnic blanket with throw pillows, wicker basket & glowing candles ("under-tree picnic", "picnic"). */
+  picnic?: boolean;
+  /** Storybook stone-ringed campfire with crackling flames & rising embers beside the roots ("campfire", "bonfire"). */
+  campfire?: boolean;
+  /** Mossy stepping-stone path lined with tiny glowing fairy mushrooms leading to the oak ("stepping stones", "glowing mushrooms"). */
+  stonePath?: boolean;
+  /** Soft volumetric sunbeams / god rays slanting down through the lacy oak canopy ("sunbeams", "god rays"). */
+  sunbeams?: boolean;
 }
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
@@ -1309,6 +1331,20 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       || (/\blanterns?\b/i.test(lowerAll) && !/\b(?:floating|sky|wish|photo|new\s+year|hillside)\s+(?:\w+\s+)?lanterns?\b/i.test(lowerAll));
     const askedFairyLights = /\b(?:fairy\s+lights?|string\s+lights?|tree\s+lights?|twinkle\s+lights?|warm\s+lights?|hanging\s+lights?|glowing\s+lights?|lights?\s+(?:on|in|draped)\s+(?:the\s+)?(?:tree|oak|branches?))\b/i.test(lowerAll);
     const askedTorches = /\b(?:tiki\s+torch(?:es)?|fire\s+torch(?:es)?|flaming\s+torch(?:es)?|garden\s+torch(?:es)?|torch\s+lights?|torch(?:es)?)\b/i.test(lowerAll);
+    const askedSwing = /\b(?:tree\s+swing|rope\s+swing|wooden\s+swing|flower\s+swing|swing(?:ing)?)\b/i.test(lowerAll);
+    const askedCarvedHeart = /\b(?:carved\s+heart|carved\s+initials?|initials?\s+on\s+(?:the\s+)?(?:tree|bark|trunk)|bark\s+carving|carve\s+our\s+(?:names?|initials?)|heart\s+carving)\b/i.test(lowerAll);
+    const carvedPairMatch = askedCarvedHeart
+      ? text.match(/\b(?:carved\s+(?:heart|initials?)|initials?|carving)\s+(?:with\s+|of\s+)?([A-Za-z]{1,2})\s*(?:\+|&|and|♥|❤|x)\s*([A-Za-z]{1,2})\b/i)
+      : null;
+    const carvedText = carvedPairMatch ? `${carvedPairMatch[1].toUpperCase()} ♥ ${carvedPairMatch[2].toUpperCase()}` : undefined;
+    const askedWishRibbons = /\b(?:wish\s+ribbons?|tanabata|tanzaku|wish\s+tags?|ribbons?\s+(?:hanging\s+)?(?:on|from)\s+(?:the\s+)?(?:tree|oak|branches?)|silk\s+ribbons?)\b/i.test(lowerAll);
+    const askedWisteria = /\b(?:wisteria|hanging\s+vines?|willow\s+vines?|glowing\s+vines?|floral\s+garlands?|flower\s+vines?|cascading\s+vines?)\b/i.test(lowerAll);
+    const askedWindChimes = /\b(?:wind\s+chimes?|furin|suncatchers?|crystal\s+prisms?|hanging\s+crystals?|glass\s+chimes?)\b/i.test(lowerAll);
+    const askedFireflyJars = /\b(?:mason\s+jars?|firefly\s+jars?|jar\s+lanterns?|jars?\s+of\s+fireflies)\b/i.test(lowerAll);
+    const askedTreePicnic = /\b(?:picnic\s+blanket|under[-\s]?tree\s+picnic|picnic\s+basket|cozy\s+picnic|picnic)\b/i.test(lowerAll);
+    const askedCampfire = /\b(?:campfire|camp\s+fire|bonfire|fire\s+pit)\b/i.test(lowerAll);
+    const askedStonePath = /\b(?:stepping\s+stones?|stone\s+path|glowing\s+mushrooms?|fairy\s+mushrooms?|mushroom\s+path)\b/i.test(lowerAll);
+    const askedSunbeams = /\b(?:sunbeams?|god\s+rays?|light\s+rays?|sun\s+rays?|sunlight\s+beams?)\b/i.test(lowerAll);
     if (askedHangingLanterns && !/\b(?:floating|sky|wish)\s+(?:\w+\s+)?lanterns?\b/i.test(lowerAll)) {
       effects.delete("skylanterns");
     }
@@ -1318,8 +1354,9 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
         layout = "tucked";
       }
     }
-    // Keep the towering oak centerpiece even when "lanterns" was mentioned alongside "field/meadow"
+    // Keep the towering oak centerpiece even when "lanterns" or "picnic blanket" was mentioned!
     settings.delete("lanternhill");
+    if (askedTreePicnic) surface = undefined; // picnic blanket is built right under the giant oak roots instead of replacing the meadow!
     heroTree = {
       season,
       ...(treeColor ? { color: treeColor } : {}),
@@ -1331,6 +1368,16 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       ...(askedHangingLanterns ? { hangingLanterns: true } : {}),
       ...(askedFairyLights ? { fairyLights: true } : {}),
       ...(askedTorches ? { torches: true } : {}),
+      ...(askedSwing ? { swing: true } : {}),
+      ...(askedCarvedHeart ? { carvedHeart: true, ...(carvedText ? { carvedText } : {}) } : {}),
+      ...(askedWishRibbons ? { wishRibbons: true } : {}),
+      ...(askedWisteria ? { wisteria: true } : {}),
+      ...(askedWindChimes ? { windChimes: true } : {}),
+      ...(askedFireflyJars ? { fireflyJars: true } : {}),
+      ...(askedTreePicnic ? { picnic: true } : {}),
+      ...(askedCampfire ? { campfire: true } : {}),
+      ...(askedStonePath ? { stonePath: true } : {}),
+      ...(askedSunbeams ? { sunbeams: true } : {}),
     };
     if (!explicitContainer) {
       setting = "meadow";
@@ -2166,6 +2213,16 @@ export function describeSpec(spec: FlowerSpec) {
         ...(spec.heroTree.hangingLanterns ? ["Hanging lanterns"] : []),
         ...(spec.heroTree.fairyLights ? ["Fairy lights"] : []),
         ...(spec.heroTree.torches ? ["Torches"] : []),
+        ...(spec.heroTree.swing ? ["Tree swing"] : []),
+        ...(spec.heroTree.carvedHeart ? ["Carved initials"] : []),
+        ...(spec.heroTree.wishRibbons ? ["Wish ribbons"] : []),
+        ...(spec.heroTree.wisteria ? ["Wisteria vines"] : []),
+        ...(spec.heroTree.windChimes ? ["Wind chimes"] : []),
+        ...(spec.heroTree.fireflyJars ? ["Firefly jars"] : []),
+        ...(spec.heroTree.picnic ? ["Under-tree picnic"] : []),
+        ...(spec.heroTree.campfire ? ["Campfire"] : []),
+        ...(spec.heroTree.stonePath ? ["Stepping stones"] : []),
+        ...(spec.heroTree.sunbeams ? ["Sunbeams"] : []),
       ] : []),
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),

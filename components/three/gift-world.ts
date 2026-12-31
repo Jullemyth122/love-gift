@@ -96,6 +96,8 @@ export type GiftWorld = {
   setSpec(spec: FlowerSpec): void;
   /** Shows these photos beside the flowers (or none). Changing them plays their arrival again. */
   setCollage(collage: CollageInput | null): void;
+  /** Sets the optional carved-bark initials (e.g. "A ♥ S") when the active scene has a carved heart oak tree. */
+  setCarvedLabel(label?: string): void;
   /** Keeps the gift framed inside what's left visible when a panel (the note) covers this much of the right side, in px. */
   setInsetRight(px: number): void;
   open(): void; replay(): void; dispose(): void;
@@ -578,6 +580,13 @@ export function createGiftWorld(host: HTMLElement, options: {
   const placeGroup = new THREE.Group();
   placeGroup.position.y = floor;
   scene.add(placeGroup);
+  let carvedLabel = "";
+  const applyCarvedLabel = () => {
+    const heroOak = current?.group?.userData?.heroOak as { setCarvedText?: (text: string) => void } | undefined;
+    if (heroOak?.setCarvedText && !latest.heroTree?.carvedText && carvedLabel) {
+      heroOak.setCarvedText(carvedLabel);
+    }
+  };
   let placeUpdate: ((t: number) => void) | undefined;
   let placeSetSun: ((dir: THREE.Vector3, col: THREE.Color) => void) | undefined;
   let placeDispose: (() => void) | undefined;
@@ -2529,6 +2538,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       if (around && collageStart !== null && motion) collageStart = boxNow() + 0.55;
       collage?.update(collageStart === null ? -1 : motion ? boxNow() - collageStart : 99, clock, camera);
     }
+    applyCarvedLabel();
     frameGift();
     const canUntieBouquet = motion && gift === "roses" && spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface;
     if (canUntieBouquet && current) {
@@ -3912,13 +3922,18 @@ export function createGiftWorld(host: HTMLElement, options: {
   let lastOakHover: [number, number, number] | null = null;
   const oakBrushRay = new THREE.Raycaster(), oakBrushNdc = new THREE.Vector2(), oakBrushPush = new THREE.Vector3(), oakBrushFwd = new THREE.Vector3();
   const brushHeroOakAt = (clientX: number, clientY: number, dx: number, dy: number, force: number, wide = 0.20) => {
-    const heroOak = current?.group?.userData?.heroOak as { brushWorld?: (o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, f: number, w?: number) => boolean } | undefined;
+    const heroOak = current?.group?.userData?.heroOak as {
+      brushWorld?: (o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, f: number, w?: number) => boolean;
+      tapSwing?: (ray: THREE.Raycaster) => boolean;
+    } | undefined;
     if (!heroOak?.brushWorld) return false;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return false;
     oakBrushNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
     camera.updateMatrixWorld();
     oakBrushRay.setFromCamera(oakBrushNdc, camera);
+    // On an explicit tap/click (dx === 0 && dy === 0), let tapping the wooden rope swing push it first!
+    if (dx === 0 && dy === 0 && heroOak.tapSwing?.(oakBrushRay)) return true;
     const e = camera.matrixWorld.elements;
     if (dx === 0 && dy === 0) {
       oakBrushPush.set(-e[8], -0.45 - e[9], -e[10]).normalize();
@@ -4465,6 +4480,10 @@ export function createGiftWorld(host: HTMLElement, options: {
       return canvas.toDataURL("image/png");
     },
     setCollage,
+    setCarvedLabel(label?: string) {
+      carvedLabel = (label ?? "").trim();
+      applyCarvedLabel();
+    },
     setInsetRight(px: number) {
       insetRight = Math.max(0, px);
       if (!motion) { insetNow = insetRight; placeCamera(); render(); }

@@ -1868,4 +1868,24 @@ test('Hero Realistic 3D Oak Tree stands lone centerpiece across oak, sakura, aut
  assert.ok(blockyCats.heroTree?.lone);
  assert.ok(blockyCats.creatures.some(c=>c.kind==='blocky'));
  assert.ok(blockyCats.creatures.some(c=>c.kind==='cat'));
+
+ // Romantic tree decor: swing, carved bark heart initials, picnic, wish ribbons, wisteria, wind chimes, firefly jars, campfire, stepping stones & sunbeams!
+ const dateOak=flowerSpec('One big oak tree with a wooden tree swing, carved heart J + M, and a picnic blanket in a field of red roses with golden sunbeams at sunset');
+ assert.equal(dateOak.setting,'meadow');
+ assert.equal(dateOak.surface,undefined);
+ assert.equal(dateOak.heroTree?.swing,true);
+ assert.equal(dateOak.heroTree?.carvedHeart,true);
+ assert.equal(dateOak.heroTree?.carvedText,'J ♥ M');
+ assert.equal(dateOak.heroTree?.picnic,true);
+ assert.equal(dateOak.heroTree?.sunbeams,true);
+
+ const sakuraDecor=flowerSpec('One big sakura tree with wish ribbons, wisteria vines, and wind chimes in a field of white lilies');
+ assert.equal(sakuraDecor.heroTree?.wishRibbons,true);
+ assert.equal(sakuraDecor.heroTree?.wisteria,true);
+ assert.equal(sakuraDecor.heroTree?.windChimes,true);
+
+ const nightCamp=flowerSpec('One big oak tree with firefly mason jars, a campfire, and stepping stones in a field of red roses by moonlight');
+ assert.equal(nightCamp.heroTree?.fireflyJars,true);
+ assert.equal(nightCamp.heroTree?.campfire,true);
+ assert.equal(nightCamp.heroTree?.stonePath,true);
 });

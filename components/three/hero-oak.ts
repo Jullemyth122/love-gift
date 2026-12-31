@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { mix, toneFor, type ColorName, type HeroTreeSeason } from "@/lib/flower-spec";
 import { random, softDisc } from "./flora";
 import { OakSway } from "./oak-sway";
+import { buildHeroOakDecor, type OakDecorResult } from "./hero-oak-decor";
 
 export interface TreePhotoAnchor {
   /** Branch attachment point in tree-group space (relative to heroOak.group origin). */
@@ -39,6 +40,30 @@ export interface HeroOakOptions {
   fairyLights?: boolean;
   /** Carved dark-wood & wrought-iron flaming meadow torches encircling the clearing. */
   torches?: boolean;
+  /** Interactive flower-draped wooden rope swing hanging from a sturdy side oak bough. */
+  swing?: boolean;
+  /** Carved heart + initials etched flush onto the oak trunk bark. */
+  carvedHeart?: boolean;
+  /** Initials text to carve inside the bark heart (e.g. "A ♥ S"). */
+  carvedText?: string;
+  /** Japanese Tanabata wish ribbons / tanzaku strips fluttering from the boughs. */
+  wishRibbons?: boolean;
+  /** Cascading wisteria / glowing willow flower vines draping down from the oak skirt. */
+  wisteria?: boolean;
+  /** Glass furin wind chimes & crystal suncatcher prisms dangling from the boughs. */
+  windChimes?: boolean;
+  /** Hanging glass mason jars glowing with swirling tiny fireflies. */
+  fireflyJars?: boolean;
+  /** Cozy under-tree picnic blanket with throw pillows, wicker basket & candles. */
+  picnic?: boolean;
+  /** Storybook stone-ringed campfire with crackling flames & rising embers. */
+  campfire?: boolean;
+  /** Mossy stepping-stone path lined with glowing fairy mushrooms leading to the oak. */
+  stonePath?: boolean;
+  /** Soft volumetric sunbeams / god rays slanting down through the lacy oak canopy. */
+  sunbeams?: boolean;
+  /** Primary flower accent color hex for harmonizing picnic blanket, swing blooms, etc. */
+  accentHex?: string;
 }
 
 export interface HeroOakHandle {
@@ -46,6 +71,10 @@ export interface HeroOakHandle {
   update: (timeSec: number, dtSec?: number) => void;
   /** Interactive canopy brush/tap: ray & push direction in WORLD space; physically bends branches & shakes loose leaves! */
   brushWorld: (worldOrigin: THREE.Vector3, worldDir: THREE.Vector3, worldPush: THREE.Vector3, force: number, wide?: number) => boolean;
+  /** Tests if a click/tap ray hit the interactive wooden rope swing and pushes it if so! */
+  tapSwing: (ray: THREE.Raycaster) => boolean;
+  /** Live-updates the carved bark heart initials when To/From names change. */
+  setCarvedText: (text: string) => void;
   /** Returns well-spaced lower-bough hang points (in heroOak.group space) for dangling Polaroids cleanly under the canopy. */
   getPhotoAnchors: (count: number) => TreePhotoAnchor[];
   dispose: () => void;
@@ -831,6 +860,8 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
   const borrowedInstGeos: THREE.InstancedBufferGeometry[] = [];
   const ownedTextures: THREE.Texture[] = [];
   const accessoryUpdaters: ((timeSec: number) => void)[] = [];
+  let decor: OakDecorResult | null = null;
+  let pendingCarvedText: string | undefined = options.carvedText;
   let sway: OakSway | null = null;
   let treeRoot: THREE.Group | null = null;
   let lastTime = -1;
@@ -1353,6 +1384,37 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
       });
     }
 
+    // 5. Optional Modular Hanging & Under-Tree Romantic Decor (swing, carved initials, ribbons, wisteria, chimes, jars, picnic, campfire, stone path, sunbeams!)
+    const hasDecor = Boolean(
+      options.swing || options.carvedHeart || options.wishRibbons || options.wisteria
+      || options.windChimes || options.fireflyJars || options.picnic || options.campfire
+      || options.stonePath || options.sunbeams,
+    );
+    if (hasDecor) {
+      decor = buildHeroOakDecor({
+        targetHeight,
+        scaleFactor,
+        lite: Boolean(options.lite),
+        night: Boolean(options.night),
+        sunset: Boolean(options.sunset),
+        sakura: isSakura,
+        seed: options.seed ?? 1888,
+        accentHex: options.accentHex ?? (isSakura ? "#f08fb3" : "#d96b7c"),
+        swing: options.swing,
+        carvedHeart: options.carvedHeart,
+        carvedText: pendingCarvedText,
+        wishRibbons: options.wishRibbons,
+        wisteria: options.wisteria,
+        windChimes: options.windChimes,
+        fireflyJars: options.fireflyJars,
+        picnic: options.picnic,
+        campfire: options.campfire,
+        stonePath: options.stonePath,
+        sunbeams: options.sunbeams,
+      }, pickSpacedBoughs);
+      group.add(decor.group);
+    }
+
     group.add(root);
   });
 
@@ -1391,15 +1453,28 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
       locP.copy(worldPush).applyMatrix3(invRot).normalize();
       const hit = sway.brush(locO, locD, locP, force, wide);
       if (hit) {
-        spawnBurstLeaves(hit, force > 1.0 ? 12 : 5);
+        // Strong tap/shake releases a cinematic shower of drifting leaves/petals across the meadow!
+        spawnBurstLeaves(hit, force > 1.0 ? 28 : 8);
         return true;
       }
       return false;
+    },
+    tapSwing(ray: THREE.Raycaster) {
+      if (!decor || !decor.swingHits.length) return false;
+      const hits = ray.intersectObjects(decor.swingHits, false);
+      if (!hits.length) return false;
+      decor.kickSwing(1.25);
+      return true;
+    },
+    setCarvedText(text: string) {
+      pendingCarvedText = text;
+      decor?.setCarvedText(text);
     },
     update(timeSec: number, dtSec?: number) {
       const dt = dtSec ?? (lastTime >= 0 ? Math.min(0.05, Math.max(0.004, timeSec - lastTime)) : 0.016);
       lastTime = timeSec;
       sway?.step(dt);
+      decor?.update(timeSec, dt);
       for (const fn of accessoryUpdaters) fn(timeSec);
 
       if (looseMesh && looseState.length) {
@@ -1442,6 +1517,8 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
     },
     dispose() {
       disposed = true;
+      decor?.dispose();
+      decor = null;
       sway?.dispose();
       sway = null;
       // Detach borrowed shared prototype attributes BEFORE disposing InstancedBufferGeometries

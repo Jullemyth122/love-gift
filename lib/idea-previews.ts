@@ -108,7 +108,17 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
     if (ht.hangingLanterns) tags.push("Hanging lanterns");
     if (ht.fairyLights) tags.push("Fairy lights");
     if (ht.torches) tags.push("Torches");
-    if (!ht.hangingPhotos && !ht.hangingLanterns && !ht.fairyLights && !ht.torches) tags.push("Flower planet");
+    if (ht.swing) tags.push("Tree swing");
+    if (ht.carvedHeart) tags.push("Carved heart");
+    if (ht.wishRibbons) tags.push("Wish ribbons");
+    if (ht.wisteria) tags.push("Wisteria vines");
+    if (ht.windChimes) tags.push("Wind chimes");
+    if (ht.fireflyJars) tags.push("Firefly jars");
+    if (ht.picnic) tags.push("Under-tree picnic");
+    if (ht.campfire) tags.push("Campfire");
+    if (ht.stonePath) tags.push("Stepping stones");
+    if (ht.sunbeams) tags.push("Sunbeams");
+    if (tags.length === 1) tags.push("Flower planet");
   }
   if (spec.heartStems) tags.push("Heart stems");
   if (spec.robotFestive?.hat && spec.robotFestive?.cape) tags.push("Santa hat & cape");
