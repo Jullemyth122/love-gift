@@ -447,3 +447,98 @@ export async function updateOwnedGift(uid: string, email: string, txId: string, 
   await updateGiftContent(id, validated, encoded);
   return { updated: true as const, status: pass, giftStatus: summary.status, expiresAt: summary.expiresAt };
 }
+
+/**
+ * Hourly maintenance for `accounts/`: removes dead pointers to already-deleted gifts from `accounts/<uid>/gifts`,
+ * drops expired entries from `accounts/<uid>/open`, and clears stale `usage` on accounts whose passes have expired
+ * (or whose usage predates `lastPassGrantedAt`). Preserves account identity, pass history, and `passClaims` for
+ * audit and anti-replay protection.
+ */
+export async function cleanupStaleAccountData(now = Date.now()): Promise<{
+  accountsCleaned: number;
+  orphanGiftsRemoved: number;
+  expiredOpenRemoved: number;
+  staleUsageCleared: number;
+}> {
+  const token = await getGoogleAccessToken();
+  const [{ value: accounts }, shallowRes] = await Promise.all([
+    read<Record<string, Account & { gifts?: Record<string, number>; open?: Record<string, OpenGift> }>>("accounts"),
+    fetch(`${dbUrl()}/gifts.json?shallow=true`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+  ]);
+  if (!accounts) return { accountsCleaned: 0, orphanGiftsRemoved: 0, expiredOpenRemoved: 0, staleUsageCleared: 0 };
+
+  let liveGiftKeys: Record<string, unknown> | null = null;
+  if (shallowRes && shallowRes.ok) {
+    liveGiftKeys = (await shallowRes.json().catch(() => null)) as Record<string, unknown> | null;
+  }
+  // Shallow keys list of every gift still in `/gifts` (fallback to full read only if shallow query is unsupported).
+  let liveIds: Set<string>;
+  if (liveGiftKeys && typeof liveGiftKeys === "object") {
+    liveIds = new Set(Object.keys(liveGiftKeys));
+  } else {
+    const full = await read<Record<string, unknown>>("gifts").catch(() => ({ value: null }));
+    liveIds = new Set(Object.keys(full.value ?? {}));
+  }
+
+  const patch: Record<string, null> = {};
+  const touchedAccounts = new Set<string>();
+  let orphanGiftsRemoved = 0;
+  let expiredOpenRemoved = 0;
+  let staleUsageCleared = 0;
+
+  for (const [uid, acc] of Object.entries(accounts)) {
+    if (!acc || typeof acc !== "object") continue;
+    const base = accountPath(uid);
+
+    // 1) Remove pointers in `accounts/<uid>/gifts` whose gift no longer exists in `/gifts`.
+    if (acc.gifts && typeof acc.gifts === "object") {
+      for (const giftId of Object.keys(acc.gifts)) {
+        if (!liveIds.has(giftId)) {
+          patch[`${base}/gifts/${encodeURIComponent(giftId)}`] = null;
+          orphanGiftsRemoved++;
+          touchedAccounts.add(uid);
+        }
+      }
+    }
+
+    // 2) Remove expired entries in `accounts/<uid>/open` (`until <= now`).
+    if (acc.open && typeof acc.open === "object") {
+      for (const [giftId, openEntry] of Object.entries(acc.open)) {
+        if (!openEntry || typeof openEntry.until !== "number" || openEntry.until <= now) {
+          patch[`${base}/open/${encodeURIComponent(giftId)}`] = null;
+          expiredOpenRemoved++;
+          touchedAccounts.add(uid);
+        }
+      }
+    }
+
+    // 3) Clear stale `usage` when an account has no active pass or its usage predates `lastPassGrantedAt`.
+    if (acc.usage && typeof acc.usage === "object") {
+      const status = statusOf(acc, now);
+      const isInactive = !status.active;
+      const isBeforeLastGrant = Boolean(acc.lastPassGrantedAt && acc.usage.since < acc.lastPassGrantedAt);
+      const isPastResetWindow = Boolean(status.active && status.tier !== "trial" && status.sendsResetAt === 0 && acc.usage.count > 0);
+      if (isInactive || isBeforeLastGrant || isPastResetWindow) {
+        patch[`${base}/usage`] = null;
+        staleUsageCleared++;
+        touchedAccounts.add(uid);
+      }
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    const res = await fetch(`${dbUrl()}/.json`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${await getGoogleAccessToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw new Error(`Account cleanup write failed (${res.status})`);
+  }
+
+  return {
+    accountsCleaned: touchedAccounts.size,
+    orphanGiftsRemoved,
+    expiredOpenRemoved,
+    staleUsageCleared,
+  };
+}

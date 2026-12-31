@@ -629,3 +629,51 @@ test('buying another pass after exhausting all sends immediately refills the sen
   assert.equal(staleStatus.sendsLeft, PLANS.month.sends);
   assert.equal(staleStatus.canSend, true);
 });
+
+test('hourly cleanupStaleAccountData prunes orphan gift pointers, expired open records, and stale usage without touching active passes', async t => {
+  configure(t);
+  const { cleanupStaleAccountData } = await import('../lib/server/accounts.ts');
+  const now = Date.now();
+  const { writes } = mockServices(t, {
+    store: {
+      gifts: { 'APH-LIVE': true },
+      accounts: {
+        'user-expired': {
+          email: 'old@example.com',
+          createdAt: now - 40 * DAY,
+          trialEndsAt: now - 26 * DAY,
+          passUntil: now - 10 * DAY,
+          passes: [{ plan: 'month', until: now - 10 * DAY }],
+          usage: { since: now - 20 * DAY, count: 3 },
+          gifts: { 'APH-DEAD': now - 20 * DAY },
+          open: { 'APH-DEAD': { until: now - 6 * DAY, words: 500 } },
+        },
+        'user-active': {
+          email: 'active@example.com',
+          createdAt: now - 5 * DAY,
+          trialEndsAt: now + 9 * DAY,
+          passUntil: now + 25 * DAY,
+          passes: [{ plan: 'month', until: now + 25 * DAY }],
+          usage: { since: now - DAY, count: 1 },
+          gifts: { 'APH-LIVE': now - DAY, 'APH-OLD-GONE': now - 20 * DAY },
+          open: { 'APH-LIVE': { until: now + 13 * DAY, words: 200 } },
+        },
+      },
+    },
+  });
+
+  const res = await cleanupStaleAccountData(now);
+  assert.equal(res.accountsCleaned, 2);
+  assert.equal(res.orphanGiftsRemoved, 2);
+  assert.equal(res.expiredOpenRemoved, 1);
+  assert.equal(res.staleUsageCleared, 1);
+
+  const patch = writes.find(w => w.method === 'PATCH' && w.path === '');
+  assert.ok(patch);
+  assert.equal(patch.body['accounts/user-expired/usage'], null);
+  assert.equal(patch.body['accounts/user-expired/gifts/APH-DEAD'], null);
+  assert.equal(patch.body['accounts/user-expired/open/APH-DEAD'], null);
+  assert.equal(patch.body['accounts/user-active/gifts/APH-OLD-GONE'], null);
+  assert.equal(patch.body['accounts/user-active/usage'], undefined);
+  assert.equal(patch.body['accounts/user-active/gifts/APH-LIVE'], undefined);
+});
