@@ -947,7 +947,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   /** Where the mouse asks the view to be (-1 to 1 each way), and the view itself, following on a soft spring. */
   const aim = { x: 0, y: 0 }, steer = { x: 0, y: 0, vx: 0, vy: 0 };
   /** When the mouse last steered (ms), how much of the idle sway shows (0–1), and the drag turn as it eases in. */
-  let lastSteer = -Infinity, idle = 1, turnNow = 0;
+  let lastSteer = -Infinity, idle = 1, turnY = 0, turnNow = 0;
   /** How far the view is zoomed in past its fitted framing, 0 (not at all) to 1 (as far as it goes). */
   const zoomedInBy = () => THREE.MathUtils.clamp((0.97 - zoom) / (0.97 - 0.54), 0, 1);
   /** The furthest the scene ever turns from facing the viewer, either way (35°): enough to walk a little around it. */
@@ -956,6 +956,21 @@ export function createGiftWorld(host: HTMLElement, options: {
   const TILT_MIN = THREE.MathUtils.degToRad(-2), TILT_MAX = THREE.MathUtils.degToRad(22);
   /** The orbit's tilt: where it's asked to be, and where it is, easing after it. */
   let tiltY = 0, tiltNow = 0;
+  // Camera clamping helpers declared above show() so initial gift loads with cameraLimits never hit TDZ!
+  const turnTo = (y: number) => {
+    const lim = current?.cameraLimits?.maxTurn ?? MAX_TURN;
+    return THREE.MathUtils.clamp(y, -lim, lim);
+  };
+  const tiltTo = (y: number) => THREE.MathUtils.clamp(
+    y,
+    current?.cameraLimits?.minTilt ?? TILT_MIN,
+    current?.cameraLimits?.maxTilt ?? TILT_MAX,
+  );
+  const zoomTo = (z: number) => THREE.MathUtils.clamp(
+    z,
+    current?.cameraLimits?.minZoom ?? 0.54,
+    current?.cameraLimits?.maxZoom ?? 1.35,
+  );
   let camDistance = 8;
   let skyHeroFraming = 0;
   const corner = new THREE.Vector3(), centerFix = new THREE.Vector3(), camRight = new THREE.Vector3(), camUp = new THREE.Vector3();
@@ -3797,7 +3812,7 @@ export function createGiftWorld(host: HTMLElement, options: {
   //  · Pinch or scroll zooms; two fingers (or a right / shift drag) slide the view. Double-tap / double-click resets.
   //  · With a mouse, just hovering also leans the view a little (±8°), so it feels alive before anyone clicks.
   //  · Keyboard: arrows orbit, + / − zoom, 0 resets, Enter opens a waiting box. The canvas is focusable and labelled.
-  let dragging = false, lastX = 0, lastY = 0, turnY = 0, dragMode: "pan" | "orbit" = "orbit", following = false;
+  let dragging = false, lastX = 0, lastY = 0, dragMode: "pan" | "orbit" = "orbit", following = false;
   /** The orbit's glide after a flick (radians per second). */
   const spin = { yaw: 0, tilt: 0 };
   let lastMoveAt = 0, wasFull = false, lastTap = { x: 0, y: 0, at: -Infinity };
@@ -3806,20 +3821,6 @@ export function createGiftWorld(host: HTMLElement, options: {
   let pinchFrom = 0, pinchZoom = 1, pinchMid = { x: 0, y: 0 }, tap: { x: number; y: number; at: number } | null = null;
   const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const midpoint = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-  const turnTo = (y: number) => {
-    const lim = current?.cameraLimits?.maxTurn ?? MAX_TURN;
-    return THREE.MathUtils.clamp(y, -lim, lim);
-  };
-  const tiltTo = (y: number) => THREE.MathUtils.clamp(
-    y,
-    current?.cameraLimits?.minTilt ?? TILT_MIN,
-    current?.cameraLimits?.maxTilt ?? TILT_MAX,
-  );
-  const zoomTo = (z: number) => THREE.MathUtils.clamp(
-    z,
-    current?.cameraLimits?.minZoom ?? 0.54,
-    current?.cameraLimits?.maxZoom ?? 1.35,
-  );
   /** Radians of orbit per pixel dragged: about the whole range across the canvas, whatever its size. */
   const orbitPerPixel = () => 2.6 / Math.max(320, Math.min(width || 800, 1400));
   /** Shows a turn or slide straight away when nothing animates (reduced motion). */

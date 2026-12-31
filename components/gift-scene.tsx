@@ -23,6 +23,7 @@ export default function GiftScene({
   sceneTitle,
   carvedLabel,
   active = true,
+  onFailed,
 }: {
   gift: GiftData["gift"];
   motion?: boolean;
@@ -50,12 +51,16 @@ export default function GiftScene({
   carvedLabel?: string;
   /** When false (e.g. offscreen or covered by a modal), releases the WebGL context so the active stage gets full GPU memory. */
   active?: boolean;
+  /** Called if WebGL permanently falls back so a boxed reveal still lets the recipient read their love note. */
+  onFailed?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<GiftWorld | null>(null);
   const latest = useRef(spec);
   const opened = useRef(onOpened);
   useEffect(() => { opened.current = onOpened; }, [onOpened]);
+  const failedCb = useRef(onFailed);
+  useEffect(() => { failedCb.current = onFailed; }, [onFailed]);
   const tapped = useRef(onPhoto);
   useEffect(() => { tapped.current = onPhoto; }, [onPhoto]);
   const inset = useRef(insetRight);
@@ -110,6 +115,7 @@ export default function GiftScene({
       if (disposed) return;
       if (autoRetriesRef.current >= 3) {
         setFailed(true);
+        failedCb.current?.();
         return;
       }
       autoRetriesRef.current += 1;
@@ -157,7 +163,8 @@ export default function GiftScene({
           });
           world.current.setInsetRight(inset.current);
           world.current.setCarvedLabel(carved.current);
-        } catch {
+        } catch (err) {
+          console.error("[GiftScene] createGiftWorld failed:", err);
           // Transient GPU pool contention (e.g. closing another tab/modal): retry once before falling back.
           scheduleRecovery(380);
           return;

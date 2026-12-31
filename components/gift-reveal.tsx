@@ -280,7 +280,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
               </div>
             </div>
             <div className="reveal-scene">
-              <GiftScene gift={data.gift} motion={motion} spec={spec} stage="reveal" opening="tap" onOpened={onBoxOpened} openRequest={openRequest} collage={collage} onPhoto={viewPhoto} insetRight={insetRight} carvedLabel={data.to.trim() && data.from.trim() ? `${data.to.trim()[0].toUpperCase()} ♥ ${data.from.trim()[0].toUpperCase()}` : undefined} />
+              <GiftScene gift={data.gift} motion={motion} spec={spec} stage="reveal" opening="tap" onOpened={onBoxOpened} onFailed={onBoxOpened} openRequest={openRequest} collage={collage} onPhoto={viewPhoto} insetRight={insetRight} carvedLabel={data.to.trim() && data.from.trim() ? `${data.to.trim()[0].toUpperCase()} ♥ ${data.from.trim()[0].toUpperCase()}` : undefined} />
               {countdownStep !== null && (
                 <div className={`ny-countdown${countdownStep === 0 ? " is-celebrate" : ""}`} role="status" aria-live="polite">
                   <div className="ny-countdown-card" key={countdownStep}>
