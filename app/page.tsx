@@ -113,7 +113,14 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (Curated front-page highlights — Van Gogh impasto living canvas, cotton vases, New Year, Jirachi shooting stars, fireworks, wish lanterns, smoke fog & classic bouquets.)
+  // (7 curated front-page highlights — realistic 3D oak swing & photos, broken-petal roses, mythic flame blooms, Van Gogh impasto, Jirachi shooting stars, New Year photo lanterns & playful Bulbasaur.)
+  {
+    label: "Oak swing & photos",
+    featured: true,
+    swatch: "gold",
+    occasion: "I love you",
+    prompt: "One big oak tree with a wooden tree swing, carved heart A + B, and hanging photos in a field of red roses at sunset",
+  },
   {
     label: "Broken petal roses",
     featured: true,
@@ -129,32 +136,11 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "Solaris blooms and phoenix plumes with flame petals in a glass vase by moonlight",
   },
   {
-    label: "Oak swing & photos",
-    featured: true,
-    swatch: "gold",
-    occasion: "I love you",
-    prompt: "One big oak tree with a wooden tree swing, carved heart A + B, and hanging photos in a field of red roses at sunset",
-  },
-  {
-    label: "Sakura & wish ribbons",
-    featured: true,
-    swatch: "pink",
-    occasion: "Thinking of you",
-    prompt: "One big sakura tree with wish ribbons, wisteria vines, and fairy lights in a field of white lilies by moonlight",
-  },
-  {
     label: "Van Gogh sunflowers",
     featured: true,
     swatch: "gold",
     occasion: "Just because",
     prompt: "Van Gogh sunflowers in a two-tone ceramic vase",
-  },
-  {
-    label: "Cotton vase & roses",
-    featured: true,
-    swatch: "red",
-    occasion: "I love you",
-    prompt: "Deep red roses in a cream cotton vase",
   },
   {
     label: "Jirachi & shooting stars",
@@ -164,32 +150,11 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     prompt: "Jirachi under shooting stars with white lilies",
   },
   {
-    label: "New Year fireworks",
-    featured: true,
-    swatch: "gold",
-    occasion: "Happy New Year",
-    prompt: "Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year",
-  },
-  {
-    label: "Wish sky lanterns",
-    featured: true,
-    swatch: "gold",
-    occasion: "Happy New Year",
-    prompt: "White lilies and pink peonies with floating wish lanterns under the stars",
-  },
-  {
     label: "New Year photo lanterns",
     featured: true,
     swatch: "gold",
     occasion: "Happy New Year",
     prompt: "New Year photo lanterns with red roses and midnight fireworks — our memories",
-  },
-  {
-    label: "Pink smoke & red roses",
-    featured: true,
-    swatch: "pink",
-    occasion: "I love you",
-    prompt: "Red roses in swirling pink smoke fog by moonlight",
   },
   {
     label: "Playful Bulbasaur & heart",
@@ -198,21 +163,49 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
     occasion: "I love you",
     prompt: "Bulbasaur in love with a vine heart",
   },
+  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
+  {
+    label: "Sakura & wish ribbons",
+    swatch: "pink",
+    occasion: "Thinking of you",
+    prompt: "One big sakura tree with wish ribbons, wisteria vines, and fairy lights in a field of white lilies by moonlight",
+  },
+  {
+    label: "Cotton vase & roses",
+    swatch: "red",
+    occasion: "I love you",
+    prompt: "Deep red roses in a cream cotton vase",
+  },
+  {
+    label: "New Year fireworks",
+    swatch: "gold",
+    occasion: "Happy New Year",
+    prompt: "Red roses and gold peonies with midnight fireworks and a golden sparkler — happy New Year",
+  },
+  {
+    label: "Wish sky lanterns",
+    swatch: "gold",
+    occasion: "Happy New Year",
+    prompt: "White lilies and pink peonies with floating wish lanterns under the stars",
+  },
+  {
+    label: "Pink smoke & red roses",
+    swatch: "pink",
+    occasion: "I love you",
+    prompt: "Red roses in swirling pink smoke fog by moonlight",
+  },
   {
     label: "Pink peonies & teddy bear",
-    featured: true,
     swatch: "pink",
     occasion: "I love you",
     prompt: "A mesh toon bouquet of pink peonies and roses with pink bear and pink butterflies",
   },
   {
     label: "Red roses & chocolates",
-    featured: true,
     swatch: "red",
     occasion: "I love you",
     prompt: "Deep red roses with a box of chocolates and candles at golden hour",
   },
-  // (Additional holiday & year-round scenes, browsable inside “Describe Ideas”.)
   {
     label: "Dandelion & green aurora",
     swatch: "pine",
