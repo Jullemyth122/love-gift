@@ -267,9 +267,11 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
       const data = (await res.json()) as { orders?: ManualQrOrder[] };
       const list = data.orders || [];
       setQrOrders(list);
-      if (checkUnlock && list.some(o => o.status === "approved")) {
+      // Check the newest receipt (not an older already-used receipt from a previous pass!) and confirm sends are unlocked.
+      const newest = list[0];
+      if (checkUnlock && newest?.status === "approved") {
         const refreshed = await refreshAccount();
-        if (refreshed?.active) onPurchased(refreshed);
+        if (refreshed?.canSend) onPurchased(refreshed);
       }
     } catch {
       // Ignore transient poll errors
@@ -287,8 +289,16 @@ export function PassCheckout({ initialPlan = "month", onPurchased, beforeRedirec
 
   useEffect(() => {
     if (!latestPendingQr || !user) return;
-    const id = window.setInterval(() => { loadMyQrOrders(true); }, 15_000);
-    return () => window.clearInterval(id);
+    // Poll every 4 seconds + immediately when returning to the tab so admin approvals unlock the gift in real time!
+    const id = window.setInterval(() => { loadMyQrOrders(true); }, 4_000);
+    const onWake = () => { if (document.visibilityState !== "hidden") loadMyQrOrders(true); };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
   }, [latestPendingQr, user, loadMyQrOrders]);
 
   async function submitManualQrReceipt(e: React.FormEvent) {

@@ -29,10 +29,22 @@ let client: Promise<Client> | null = null;
 export const loadClient = () => (client ??= import("./firebase-client"));
 
 let started = false;
+let lastFocusRefresh = 0;
 /** Starts watching who is signed in (once). */
 export function startAccount() {
   if (started) return;
   started = true;
+  if (typeof window !== "undefined") {
+    const syncOnReturn = () => {
+      if (document.visibilityState === "hidden" || !state.user) return;
+      const now = Date.now();
+      if (now - lastFocusRefresh < 8000) return;
+      lastFocusRefresh = now;
+      refreshAccount().catch(() => {});
+    };
+    window.addEventListener("focus", syncOnReturn);
+    document.addEventListener("visibilitychange", syncOnReturn);
+  }
   loadClient().then(c => {
     c.watchUser(user => {
       set({ user, account: user ? state.account : null });

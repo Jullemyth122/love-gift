@@ -2255,7 +2255,7 @@ export default function Home() {
               </div>
 
               {!devModeActive && user === null && <SignInButtons />}
-              {!devModeActive && user && account && (!account.canSend || noteOverPass) && account.tier !== "year" && account.tier !== "lifetime" && <PassCheckout initialPlan={planForWords(noteWords)} onPurchased={() => { /* the gift sends as the account updates */ }} beforeRedirect={savePendingGift} />}
+              {!devModeActive && user && account && (!account.canSend || noteOverPass) && account.tier !== "lifetime" && <PassCheckout initialPlan={planForWords(noteWords)} onPurchased={() => { /* the gift sends as the account updates */ }} beforeRedirect={savePendingGift} />}
 
               {paymentError && <p className="form-error" role="alert">{paymentError}</p>}
 

@@ -163,7 +163,7 @@ export function AccountButton() {
           if (attempt >= 2) {
             const fresh = await refreshAccount().catch(() => null);
             if (!alive) return;
-            if (fresh && fresh.active && fresh.passUntil > beforePassUntil) {
+            if (fresh && fresh.active && (fresh.passUntil > beforePassUntil || (fresh.canSend && !account?.canSend))) {
               try { window.localStorage.removeItem(storageKey); } catch { /* optional */ }
               setConfirming(false);
               if (!isGiftWaiting()) setBought(fresh);

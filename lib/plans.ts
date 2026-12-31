@@ -280,7 +280,7 @@ export function sendBlockedMessage(a: AccountStatus, now = Date.now(), tr: Trans
   if (!a.active) return a.passUntil ? tr("Your pass has ended. Choose a pass to keep sending.") : tr("Choose a pass to send your gift.");
   if (a.tier === "trial") return tr("You’ve used your one free gift for this account. Get a pass from ${0} or {1} to keep sending.", { 0: activePlanUsd("month", now), 1: activePlanPhp("month", now) });
   const wait = describeWait(a.sendsResetAt, now);
-  return `You’ve sent all ${a.sendLimit} gifts your pass allows ${perWindow(a.perDays)}. You can send more ${wait}${a.tier && tierRank(a.tier) >= tierRank("year") ? "." : ", or move up to a bigger pass now."}`;
+  return `You’ve sent all ${a.sendLimit} gifts your pass allows ${perWindow(a.perDays)}. You can send more ${wait}${a.tier && tierRank(a.tier) >= tierRank("lifetime") ? "." : ", or get a pass now to refill your gifts right away."}`;
 }
 
 /** Compact summary of a sent or pending (unpaid) flower gift shown inside the sender's account dropdown (no images). */

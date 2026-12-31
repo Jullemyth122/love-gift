@@ -90,10 +90,10 @@ async function remove(path: string) {
 /* ---------- Accounts ---------- */
 
 /** One bought pass: its plan's limits apply until it ends. */
-type Pass = { plan: PlanId; until: number };
+type Pass = { plan: PlanId; until: number; grantedAt?: number };
 /** The current stretch of sending: when its first gift went out, and how many have gone out since. */
 type Usage = { since: number; count: number };
-type Account = { email: string; createdAt: number; trialEndsAt: number; passUntil: number; passes?: Pass[]; usage?: Usage; priceNoticeSeenAt?: number };
+type Account = { email: string; createdAt: number; trialEndsAt: number; passUntil: number; lastPassGrantedAt?: number; passes?: Pass[]; usage?: Usage; priceNoticeSeenAt?: number };
 const accountPath = (uid: string) => `accounts/${encodeURIComponent(cleanGiftId(uid))}`;
 const usagePath = (uid: string) => `${accountPath(uid)}/usage`;
 
@@ -112,7 +112,10 @@ export function statusOf(account: Account, now = Date.now()): AccountStatus {
   const tier: TierId | null = passTier(account, now) ?? (FREE_GIFT_ENABLED && !account.passUntil ? "trial" : null);
   const activeUntil = tier && tier !== "trial" ? Math.max(account.trialEndsAt || 0, account.passUntil || 0) : 0;
   const limits = tier ? limitsOf(tier) : { sends: 0, perDays: 0, giftDays: 0, words: 0, photos: 0 };
-  const usage = account.usage;
+  // Any usage stretch started before the most recently granted pass is cleared so repeat pass purchases & upgrades
+  // immediately grant a full fresh send quota instead of staying locked by the previous pass's cooldown!
+  const rawUsage = account.usage;
+  const usage = rawUsage && account.lastPassGrantedAt && rawUsage.since < account.lastPassGrantedAt ? undefined : rawUsage;
   const resetAt = usage && tier !== "trial" ? usage.since + limits.perDays * DAY : 0;
   const running = Boolean(tier && usage && (tier === "trial" || resetAt > now));
   const sendsLeft = tier ? Math.max(0, limits.sends - (running ? usage!.count : 0)) : 0;
@@ -192,15 +195,20 @@ export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypa
       const account: Account = value ?? { email: "", createdAt: now, trialEndsAt: now + TRIAL_MS, passUntil: 0 };
       const from = Math.max(now, account.trialEndsAt || 0, account.passUntil || 0);
       const until = from + planMs(p.plan);
+      // Buying or renewing any pass (PayPal, PayMongo, Polar, HitPay, or approved Manual QR) immediately refills
+      // the sender's gift quota by clearing the previous pass's usage stretch!
+      const { usage: _previousUsage, ...baseAccount } = account;
       const next: Account = {
-        ...account,
+        ...baseAccount,
         passUntil: until,
-        passes: [...(account.passes ?? []), { plan: p.plan, until }],
+        lastPassGrantedAt: now,
+        passes: [...(account.passes ?? []), { plan: p.plan, until, grantedAt: now }],
         // Anyone buying a pass at the new prices already knows them; only earlier paid users see the one-time notice.
         priceNoticeSeenAt: account.priceNoticeSeenAt ?? now,
       };
       if (await writeIf(accountPath(p.uid), etag, next)) {
-        const status = statusOf(next);
+        await remove(usagePath(p.uid)).catch(() => {});
+        const status = statusOf(next, now);
         await extendOpenGifts(p.uid, status.giftDays).catch(() => {});
         return status;
       }

@@ -552,3 +552,80 @@ test('existing paid users see the price-update thank-you notice once, keep their
   const unpaid = await (await call(GET, { token: idToken({ uid: 'free-1' }), method: 'GET' })).json();
   assert.equal(unpaid.priceNotice, false);
 });
+
+test('buying another pass after exhausting all sends immediately refills the send quota across payment methods', async t => {
+  configure(t);
+  const { grantPass, statusOf } = await import('../lib/server/accounts.ts');
+  const now = Date.now();
+  const threeDaysAgo = now - 3 * DAY;
+  const { store, writes } = mockServices(t, {
+    store: {
+      'accounts/user-1': {
+        email: 'sai@example.com',
+        createdAt: threeDaysAgo,
+        trialEndsAt: threeDaysAgo + 14 * DAY,
+        passUntil: threeDaysAgo + 30 * DAY,
+        passes: [{ plan: 'month', until: threeDaysAgo + 30 * DAY }],
+      },
+      'accounts/user-1/usage': { since: threeDaysAgo, count: PLANS.month.sends },
+      'gifts/APH-NEXT/status': 'pending',
+      'gifts/APH-NEXT-2/status': 'pending',
+      'gifts/APH-UPGRADE/status': 'pending',
+    },
+    orders: {
+      'O-RENEW': paypalOrder(passOrderId('month', 'user-1'), PLANS.month.usd),
+      'O-UP': paypalOrder(passOrderId('quarter', 'user-1'), PLANS.quarter.usd),
+    },
+  });
+
+  // Before renewing: account is active, but 0 sends left and blocked for 11 more days.
+  const blocked = await (await call(GET, { method: 'GET' })).json();
+  assert.equal(blocked.active, true);
+  assert.equal(blocked.sendsLeft, 0);
+  assert.equal(blocked.canSend, false);
+  assert.equal((await send('APH-NEXT')).status, 429);
+
+  // Admin approves a 2nd 1-month Manual QR pass -> quota immediately refills to 3/3 and unlocks!
+  const refilledQr = await grantPass({ uid: 'user-1', plan: 'month', provider: 'manual_qr', ref: 'MQR-9GMBS', amount: '192 PHP' });
+  assert.equal(refilledQr.active, true);
+  assert.equal(refilledQr.sendsLeft, PLANS.month.sends);
+  assert.equal(refilledQr.canSend, true);
+  assert.equal(refilledQr.sendsResetAt, 0);
+  assert.equal(store['accounts/user-1/usage'], undefined);
+  assert.ok(store['accounts/user-1'].lastPassGrantedAt > threeDaysAgo);
+
+  // Sending the waiting gift immediately succeeds and decrements to 2 left.
+  const sent1 = await send('APH-NEXT');
+  assert.equal(sent1.status, 200);
+  assert.equal((await sent1.json()).account.sendsLeft, PLANS.month.sends - 1);
+  assert.ok(unlockOf(writes, 'APH-NEXT'));
+
+  // Exhausting all 3 sends again and buying via PayPal also immediately refills to 3/3.
+  store['accounts/user-1/usage'] = { since: Date.now(), count: PLANS.month.sends };
+  assert.equal((await send('APH-NEXT-2')).status, 429);
+  const refilledPaypal = (await (await call(POST, { body: { action: 'paypal', plan: 'month', orderId: 'O-RENEW' } })).json()).account;
+  assert.equal(refilledPaypal.sendsLeft, PLANS.month.sends);
+  assert.equal(refilledPaypal.canSend, true);
+  assert.equal((await send('APH-NEXT-2')).status, 200);
+
+  // Exhausting month pass and upgrading to quarter gives the full 6 sends (not 6 - 3 = 3).
+  store['accounts/user-1/usage'] = { since: Date.now(), count: PLANS.month.sends };
+  const upgraded = (await (await call(POST, { body: { action: 'paypal', plan: 'quarter', orderId: 'O-UP' } })).json()).account;
+  assert.equal(upgraded.tier, 'quarter');
+  assert.equal(upgraded.sendsLeft, PLANS.quarter.sends);
+  assert.equal(upgraded.canSend, true);
+  assert.equal((await send('APH-UPGRADE')).status, 200);
+
+  // Even if a legacy usage object still lingers with since < lastPassGrantedAt, statusOf ignores it.
+  const staleStatus = statusOf({
+    email: 'sai@example.com',
+    createdAt: threeDaysAgo,
+    trialEndsAt: threeDaysAgo + 14 * DAY,
+    passUntil: now + 30 * DAY,
+    lastPassGrantedAt: now,
+    passes: [{ plan: 'month', until: now + 30 * DAY }],
+    usage: { since: threeDaysAgo, count: 3 },
+  }, now);
+  assert.equal(staleStatus.sendsLeft, PLANS.month.sends);
+  assert.equal(staleStatus.canSend, true);
+});
