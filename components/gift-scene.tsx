@@ -22,6 +22,7 @@ export default function GiftScene({
   typing = false,
   sceneTitle,
   carvedLabel,
+  active = true,
 }: {
   gift: GiftData["gift"];
   motion?: boolean;
@@ -47,6 +48,8 @@ export default function GiftScene({
   sceneTitle?: string;
   /** Optional initials carved inside a heart on the Hero Oak bark (derived from sender/recipient names). */
   carvedLabel?: string;
+  /** When false (e.g. offscreen or covered by a modal), releases the WebGL context so the active stage gets full GPU memory. */
+  active?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<GiftWorld | null>(null);
@@ -70,6 +73,8 @@ export default function GiftScene({
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const autoRetriesRef = useRef(0);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
   // Wrapped-bouquet Rapier3D physics state ("tied" | "pulling" | "untied" | "retying" | null).
@@ -85,8 +90,14 @@ export default function GiftScene({
 
   useEffect(() => {
     const element = host.current;
-    if (!element) return;
+    if (!element || !active) {
+      setReady(false);
+      setSwitching(false);
+      return;
+    }
     let disposed = false;
+    let recoverTimer: number | null = null;
+    let visibilityListener: (() => void) | null = null;
     setFailed(false);
     setReady(false);
     setSwitching(false);
@@ -94,6 +105,34 @@ export default function GiftScene({
     setBouquetState(null);
     setHoldingFlower(false);
     setHasPluckedPetals(false);
+
+    const scheduleRecovery = (delayMs: number) => {
+      if (disposed) return;
+      if (autoRetriesRef.current >= 3) {
+        setFailed(true);
+        return;
+      }
+      autoRetriesRef.current += 1;
+      const runRetry = () => {
+        if (disposed) return;
+        recoverTimer = window.setTimeout(() => {
+          if (!disposed) setRetryNonce(n => n + 1);
+        }, delayMs);
+      };
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        visibilityListener = () => {
+          if (document.visibilityState === "visible") {
+            document.removeEventListener("visibilitychange", visibilityListener!);
+            visibilityListener = null;
+            runRetry();
+          }
+        };
+        document.addEventListener("visibilitychange", visibilityListener);
+      } else {
+        runRetry();
+      }
+    };
+
     import("@/components/three/gift-world")
       .then(({ createGiftWorld }) => {
         if (disposed) return;
@@ -102,7 +141,14 @@ export default function GiftScene({
             gift, spec: latest.current, stage, motion, opening, onOpened: () => opened.current?.(),
             collage: latestCollage.current, onPhoto: tapped.current ? (i: number) => tapped.current?.(i) : undefined,
             // (The loading message stays until the first picture is drawn, once its shaders have compiled.)
-            onShown: () => { if (!disposed) { setReady(true); setSwitching(false); } },
+            onShown: () => {
+              if (!disposed) {
+                autoRetriesRef.current = 0;
+                setFailed(false);
+                setReady(true);
+                setSwitching(false);
+              }
+            },
             onSwitching: next => { if (!disposed) setSwitching(next); },
             onPages: next => { if (!disposed) setPages(next); },
             onBouquetState: next => { if (!disposed) setBouquetState(next); },
@@ -112,28 +158,43 @@ export default function GiftScene({
           world.current.setInsetRight(inset.current);
           world.current.setCarvedLabel(carved.current);
         } catch {
-          setFailed(true);
+          // Transient GPU pool contention (e.g. closing another tab/modal): retry once before falling back.
+          scheduleRecovery(380);
           return;
         }
-        element.querySelector("canvas")?.addEventListener("webglcontextlost", e => {
+        const canvas = element.querySelector("canvas");
+        canvas?.addEventListener("webglcontextlost", e => {
           e.preventDefault();
-          setFailed(true);
+          if (disposed) return;
+          // Auto-recover from browser tab-switch / mobile GPU context eviction instead of sticking in still mode!
+          world.current?.dispose();
+          world.current = null;
+          setReady(false);
+          scheduleRecovery(450);
+        });
+        canvas?.addEventListener("webglcontextrestored", () => {
+          if (disposed) return;
+          autoRetriesRef.current = 0;
+          setFailed(false);
+          setRetryNonce(n => n + 1);
         });
       })
       .catch(() => {
-        if (!disposed) setFailed(true);
+        if (!disposed) scheduleRecovery(380);
       });
     return () => {
       disposed = true;
+      if (recoverTimer !== null) window.clearTimeout(recoverTimer);
+      if (visibilityListener) document.removeEventListener("visibilitychange", visibilityListener);
       world.current?.dispose();
       world.current = null;
     };
-  }, [gift, motion, stage, opening]);
+  }, [gift, motion, stage, opening, active, retryNonce]);
 
   useEffect(() => { if (openRequest) world.current?.open(); }, [openRequest]);
   useEffect(() => { if (replayRequest) world.current?.replay(); }, [replayRequest]);
 
-  const showLoader = (!ready || switching) && !failed;
+  const showLoader = active && (!ready || switching) && !failed;
 
   return (
     <div className="scene-wrap">
@@ -218,7 +279,19 @@ export default function GiftScene({
       {failed && (
         <div className="scene-fallback">
           {gift === "roses" ? <Flower2 size={120} strokeWidth={0.8} /> : gift === "stars" ? <Stars size={120} /> : <Gift size={120} />}
-          <p>Your gift, in still mode</p>
+          <p>3D preview paused on this device</p>
+          <button
+            type="button"
+            className="secondary-button"
+            style={{ marginTop: 8 }}
+            onClick={() => {
+              autoRetriesRef.current = 0;
+              setFailed(false);
+              setRetryNonce(n => n + 1);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" /> Reload 3D view
+          </button>
         </div>
       )}
     </div>

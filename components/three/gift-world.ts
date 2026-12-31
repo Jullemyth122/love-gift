@@ -477,7 +477,27 @@ export function createGiftWorld(host: HTMLElement, options: {
   // No anti-aliasing on the canvas itself: every frame is drawn into the effects buffer.
   // Opaque swapchain (`alpha: false`) prevents mobile compositors (Android/Samsung Chrome) from ever flashing
   // the white webpage background through during scroll, fold/unfold, or WebGL buffer swaps.
-  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: (hero || reveal) ? "high-performance" : "default" });
+  // Resilient WebGLRenderer fallback chain so phones / integrated GPUs / battery-saver modes recover cleanly
+  // instead of crashing into "still mode".
+  const createResilientRenderer = (): THREE.WebGLRenderer => {
+    const attempts: THREE.WebGLRendererParameters[] = [
+      { antialias: false, alpha: false, powerPreference: (hero || reveal) ? "high-performance" : "default" },
+      { antialias: false, alpha: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: false },
+      { antialias: false, alpha: false, failIfMajorPerformanceCaveat: false },
+    ];
+    let lastErr: unknown;
+    for (const opts of attempts) {
+      try {
+        const r = new THREE.WebGLRenderer(opts);
+        if (r.getContext()) return r;
+        r.dispose();
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error("WebGL context unavailable");
+  };
+  const renderer = createResilientRenderer();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor("#161d2e", 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4552,7 +4572,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       loose.dispose(); shadowDisc.dispose(); contact.geometry.dispose(); contactMaterial.dispose();
       ground.geometry.dispose(); groundMaterial.dispose(); groundNoise.dispose();
       vanGoghShadowFloor.geometry.dispose(); vanGoghShadowMat.dispose();
-      kit.dispose(); scene.environment?.dispose(); renderer.dispose(); canvas.remove();
+      kit.dispose(); scene.environment?.dispose();
+      renderer.dispose();
+      // Explicitly release the WebGL context slot immediately so mobile Safari/Chrome never hits context-pool limits.
+      try { renderer.getContext()?.getExtension("WEBGL_lose_context")?.loseContext(); } catch { /* optional */ }
+      canvas.width = 1; canvas.height = 1;
+      canvas.remove();
     },
   };
 }

@@ -555,7 +555,9 @@ const TYPING_SETTLE_MS = 950;
  * Kept well under the 6 hours an unsent gift lasts before it's deleted.
  */
 const WRAPS_KEY = "aphrodite_wraps";
+const SENT_WRAPS_KEY = "aphrodite_sent_wraps";
 const REUSE_MS = 5 * 60 * 60 * 1000;
+const SENT_REUSE_MS = 10 * 60 * 1000;
 type Wrap = { f: string; tx: string; at: number };
 const fingerprint = (text: string) => {
   let h = 2166136261;
@@ -565,15 +567,27 @@ const fingerprint = (text: string) => {
 const recentWraps = (): Wrap[] => {
   try { return (JSON.parse(window.localStorage.getItem(WRAPS_KEY) || "[]") as Wrap[]).filter(w => Date.now() - w.at < REUSE_MS); } catch { return []; }
 };
+const recentSentWraps = (): Wrap[] => {
+  try { return (JSON.parse(window.localStorage.getItem(SENT_WRAPS_KEY) || "[]") as Wrap[]).filter(w => Date.now() - w.at < SENT_REUSE_MS); } catch { return []; }
+};
 /** The link this exact gift was already wrapped under, if it was, lately, on this device. */
 const wrappedBefore = (encoded: string) => recentWraps().find(w => w.f === fingerprint(encoded))?.tx ?? null;
+/** The link this exact unchanged gift was JUST sent under within the last 10 minutes (prevents double-charging sends!). */
+const sentBefore = (encoded: string) => recentSentWraps().find(w => w.f === fingerprint(encoded))?.tx ?? null;
 const rememberWrap = (encoded: string, tx: string) => {
   const f = fingerprint(encoded);
   if (recentWraps().some(w => w.f === f)) return;
   try { window.localStorage.setItem(WRAPS_KEY, JSON.stringify([{ f, tx, at: Date.now() }, ...recentWraps()].slice(0, 10))); } catch { /* optional */ }
 };
+const rememberSentWrap = (encoded: string, tx: string) => {
+  const f = fingerprint(encoded);
+  try {
+    const others = recentSentWraps().filter(w => w.f !== f && w.tx !== tx);
+    window.localStorage.setItem(SENT_WRAPS_KEY, JSON.stringify([{ f, tx, at: Date.now() }, ...others].slice(0, 10)));
+  } catch { /* optional */ }
+};
 
-/** A gift has been sent: wrapping again makes a new one. */
+/** A gift has been sent: clear from pending wraps (sent wraps dedup keeps accidental identical double-clicks safe for 10 min). */
 const forgetWrap = (tx: string) => {
   try { window.localStorage.setItem(WRAPS_KEY, JSON.stringify(recentWraps().filter(w => w.tx !== tx))); } catch { /* optional */ }
 };
@@ -674,6 +688,9 @@ export default function Home() {
   const [realtimeRecord, setRealtimeRecord] = useState<RealtimeGiftRecord | null>(null);
 
   const stageSlotRef = useRef<HTMLDivElement>(null);
+  const studioStageRef = useRef<HTMLDivElement>(null);
+  const [heroInView, setHeroInView] = useState(true);
+  const [studioInView, setStudioInView] = useState(false);
   const stageTimer = useRef<number | null>(null);
   const isFullscreen = stageMode !== "inline";
   const [cleanView, setCleanView] = useState(false);
@@ -812,7 +829,10 @@ export default function Home() {
   // Helper to update link + email drafts and auto-copy to clipboard
   const applyUnlockedRecipientUrl = useCallback(async (finalLink: string, giftObj: GiftData, finalRefId: string) => {
     const recipientTx = new URL(finalLink).searchParams.get("tx");
-    if (recipientTx) forgetWrap(recipientTx); // sent: the next wrap is a new gift
+    if (recipientTx) {
+      forgetWrap(recipientTx);
+      try { rememberSentWrap(encodeGift(giftObj), recipientTx); } catch { /* optional */ }
+    }
     const shareUrl = recipientTx ? buildRecipientUrl(finalLink, recipientTx) : finalLink;
     setLink(shareUrl);
     setVerifiedRefId(finalRefId);
@@ -1022,6 +1042,29 @@ export default function Home() {
       query.removeEventListener("change", onMotion);
     };
   }, []);
+
+  // Keep at most 1 active WebGL context on the page at a time so mobile Safari/Chrome never evicts contexts into still mode!
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setHeroInView(true);
+      setStudioInView(true);
+      return;
+    }
+    const heroEl = stageSlotRef.current;
+    const studioEl = studioStageRef.current;
+    const observer = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          if (entry.target === heroEl) setHeroInView(entry.isIntersecting);
+          if (entry.target === studioEl) setStudioInView(entry.isIntersecting);
+        }
+      },
+      { rootMargin: "220px 0px", threshold: 0.01 },
+    );
+    if (heroEl) observer.observe(heroEl);
+    if (studioEl) observer.observe(studioEl);
+    return () => observer.disconnect();
+  }, [ready, recipient]);
 
   // Real-time Firebase listener for the active wrapped gift transaction
   useEffect(() => {
@@ -1333,6 +1376,20 @@ export default function Home() {
         return;
       }
 
+      // If the exact unchanged gift was already sent in the last 10 minutes on this device, reopen its unlocked link
+      // instead of creating a duplicate gift and charging another pass send!
+      const alreadySentTx = sentBefore(encoded);
+      if (alreadySentTx) {
+        const existingUrl = buildRecipientUrl(window.location.href, alreadySentTx);
+        const parsedExisting = new URL(existingUrl);
+        setEncodedPayload(encoded);
+        setTxId(alreadySentTx);
+        setLocalLink(["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsedExisting.hostname));
+        setWrapped(true);
+        await applyUnlockedRecipientUrl(existingUrl, validated, `pass-${alreadySentTx}`);
+        return;
+      }
+
       // The same gift wrapped again keeps its first link (and record); only a changed gift is saved anew.
       const again = wrappedBefore(encoded);
       const newTxId = again ?? generateGiftTransactionId("APH");
@@ -1546,7 +1603,7 @@ export default function Home() {
               } as CSSProperties) : undefined}
             >
               <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
-              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
+              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" active={preview === null && (isFullscreen || heroInView)} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
               <div className="stage-label glass" aria-live="polite">
                 <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
                 <strong>{scene.title}</strong>
@@ -1756,7 +1813,7 @@ export default function Home() {
             <div className="studio-layout">
               <aside className={`bouquet-preview mood-${backdrop}`} aria-label={t("Your digital bouquet and love note preview")}>
                 <div className="preview-topline"><span>{t("LIVE GIFT PREVIEW")}</span><span className="preview-actions">{surprise && motion && <button type="button" className="studio-expand-btn" onClick={() => setReplayRequest(n => n + 1)}><RotateCcw size={13} strokeWidth={1.7} /> {t("Replay surprise")}</button>}<button type="button" className="studio-expand-btn" onClick={openFullscreen}><Maximize2 size={13} strokeWidth={1.7} /> {t("Full screen")}</button></span></div>
-                <div className="studio-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
+                <div className="studio-scene" ref={studioStageRef}><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" active={preview === null && !isFullscreen && studioInView} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
                 <div className="preview-caption">
                   <p>{scene.title}<span><Rotate3D size={13} /> <span className="hint-mouse">{t("Move over the 3D scene to look around")}</span><span className="hint-touch">{t("Drag the 3D scene to look around")}</span></span></p>
                   <label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion} /> {t("Gentle motion")}</label>
