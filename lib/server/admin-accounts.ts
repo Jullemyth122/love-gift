@@ -80,8 +80,38 @@ export interface AdminAccountRow {
 export interface AdminAccountCounts {
   total: number;
   paidActive: number;
+  paidEver: number;
+  paidExpired: number;
   stacked: number;
   quotaExhausted: number;
+}
+
+export interface AdminPaymentRow {
+  id: string;
+  uid: string;
+  email: string;
+  provider: string;
+  plan: PlanId | string;
+  ref: string;
+  amount: string;
+  createdAt: number;
+  accountActive: boolean;
+  accountTier: TierId | null;
+  accountPassUntil: number;
+  accountSendsLeft: number;
+  accountSendLimit: number;
+  accountStacked: boolean;
+}
+
+export interface AdminPaymentCounts {
+  all: number;
+  integrated: number;
+  polar: number;
+  paymongo: number;
+  paypal: number;
+  hitpay: number;
+  admin: number;
+  manualQr: number;
 }
 
 async function readDb<T>(path: string): Promise<{ value: T | null; etag: string }> {
@@ -160,8 +190,13 @@ function toAccountRow(uid: string, raw: StoredAccount, claims: AdminClaimEntry[]
   };
 }
 
-/** Lists all user accounts and their pass stack + payment claims for the owner /admin console. */
-export async function listAdminAccounts(now = Date.now()): Promise<{ accounts: AdminAccountRow[]; counts: AdminAccountCounts }> {
+/** Lists all user accounts, their pass stack, and the full payment ledger for the owner /admin console. */
+export async function listAdminAccounts(now = Date.now()): Promise<{
+  accounts: AdminAccountRow[];
+  counts: AdminAccountCounts;
+  payments: AdminPaymentRow[];
+  paymentCounts: AdminPaymentCounts;
+}> {
   const [{ value: accountsMap }, { value: claimsMap }] = await Promise.all([
     readDb<Record<string, StoredAccount>>("accounts"),
     readDb<Record<string, StoredClaim>>("passClaims"),
@@ -187,22 +222,68 @@ export async function listAdminAccounts(now = Date.now()): Promise<{ accounts: A
     .map(([uid, acc]) => toAccountRow(uid, acc, claimsByUid.get(uid) || [], now));
 
   rows.sort((a, b) => {
-    // Surface stacked & active paid accounts first, then newest activity.
+    // Surface stacked & active paid accounts first, then expired paid, then newest activity.
     if (a.stacked !== b.stacked) return a.stacked ? -1 : 1;
     if (a.active !== b.active) return a.active ? -1 : 1;
-    const aRecent = Math.max(a.lastPassGrantedAt, a.passUntil > 0 ? a.createdAt : 0, a.createdAt);
-    const bRecent = Math.max(b.lastPassGrantedAt, b.passUntil > 0 ? b.createdAt : 0, b.createdAt);
+    const aPaidEver = a.passUntil > 0 || a.claims.length > 0;
+    const bPaidEver = b.passUntil > 0 || b.claims.length > 0;
+    if (aPaidEver !== bPaidEver) return aPaidEver ? -1 : 1;
+    const aRecent = Math.max(a.lastPassGrantedAt, a.passUntil, a.createdAt);
+    const bRecent = Math.max(b.lastPassGrantedAt, b.passUntil, b.createdAt);
     return bRecent - aRecent;
   });
 
+  const rowByUid = new Map(rows.map(r => [r.uid, r]));
+
+  const payments: AdminPaymentRow[] = Object.entries(claimsMap || {})
+    .filter(([, c]) => Boolean(c && typeof c === "object"))
+    .map(([id, c]) => {
+      const uid = String(c.uid || "");
+      const row = rowByUid.get(uid);
+      return {
+        id,
+        uid,
+        email: row?.email || "",
+        provider: String(c.provider || "unknown").toLowerCase(),
+        plan: c.plan || "month",
+        ref: String(c.ref || id),
+        amount: String(c.amount || ""),
+        createdAt: Number(c.createdAt || 0),
+        accountActive: Boolean(row?.active && row.tier && row.tier !== "trial"),
+        accountTier: row?.tier ?? null,
+        accountPassUntil: row?.passUntil ?? 0,
+        accountSendsLeft: row?.sendsLeft ?? 0,
+        accountSendLimit: row?.sendLimit ?? 0,
+        accountStacked: Boolean(row?.stacked),
+      };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const paidActive = rows.filter(r => r.active && r.tier && r.tier !== "trial").length;
+  const paidEver = rows.filter(r => r.passUntil > 0 || r.claims.length > 0).length;
+  const paidExpired = rows.filter(r => (r.passUntil > 0 || r.claims.length > 0) && !(r.active && r.tier && r.tier !== "trial")).length;
+
   const counts: AdminAccountCounts = {
     total: rows.length,
-    paidActive: rows.filter(r => r.active && r.tier && r.tier !== "trial").length,
+    paidActive,
+    paidEver,
+    paidExpired,
     stacked: rows.filter(r => r.stacked).length,
     quotaExhausted: rows.filter(r => r.active && r.tier && r.tier !== "trial" && !r.canSend).length,
   };
 
-  return { accounts: rows, counts };
+  const paymentCounts: AdminPaymentCounts = {
+    all: payments.length,
+    integrated: payments.filter(p => p.provider !== "manual_qr").length,
+    polar: payments.filter(p => p.provider === "polar").length,
+    paymongo: payments.filter(p => p.provider === "paymongo").length,
+    paypal: payments.filter(p => p.provider === "paypal").length,
+    hitpay: payments.filter(p => p.provider === "hitpay").length,
+    admin: payments.filter(p => p.provider === "admin").length,
+    manualQr: payments.filter(p => p.provider === "manual_qr").length,
+  };
+
+  return { accounts: rows, counts, payments, paymentCounts };
 }
 
 async function readSingleAccountRow(uid: string): Promise<AdminAccountRow> {

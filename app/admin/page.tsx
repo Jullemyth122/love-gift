@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Clock3,
   Copy,
+  CreditCard,
   Layers,
   LogOut,
   Mail,
@@ -31,9 +32,10 @@ import { signOut, startAccount, useAccount } from "@/lib/account-store";
 import { ADMIN_EMAIL, formatTransferDateTime, QR_CHANNEL_MAP, type ManualQrOrder, type ManualQrStatus } from "@/lib/manual-qr";
 import { PLANS, planIds, type PlanId, type TierId } from "@/lib/plans";
 
-type AdminSection = "receipts" | "accounts";
+type AdminSection = "receipts" | "payments" | "accounts";
 type FilterTab = "pending_verification" | "approved" | "rejected" | "all";
-type AccountFilterTab = "paid" | "stacked" | "exhausted" | "all";
+type PaymentFilterTab = "integrated" | "polar" | "paymongo" | "paypal" | "hitpay" | "admin";
+type AccountFilterTab = "paid" | "paid_ever" | "expired" | "stacked" | "exhausted" | "all";
 
 interface AdminCounts {
   pending: number;
@@ -86,8 +88,61 @@ interface AdminAccountRow {
 interface AdminAccountCounts {
   total: number;
   paidActive: number;
+  paidEver: number;
+  paidExpired: number;
   stacked: number;
   quotaExhausted: number;
+}
+
+interface AdminPaymentRow {
+  id: string;
+  uid: string;
+  email: string;
+  provider: string;
+  plan: PlanId | string;
+  ref: string;
+  amount: string;
+  createdAt: number;
+  accountActive: boolean;
+  accountTier: TierId | null;
+  accountPassUntil: number;
+  accountSendsLeft: number;
+  accountSendLimit: number;
+  accountStacked: boolean;
+}
+
+interface AdminPaymentCounts {
+  all: number;
+  integrated: number;
+  polar: number;
+  paymongo: number;
+  paypal: number;
+  hitpay: number;
+  admin: number;
+  manualQr: number;
+}
+
+function providerLabel(provider: string): string {
+  switch (provider) {
+    case "polar": return "Polar";
+    case "paymongo": return "PayMongo";
+    case "paypal": return "PayPal";
+    case "hitpay": return "HitPay";
+    case "manual_qr": return "Direct QR";
+    case "admin": return "Admin Grant";
+    default: return provider;
+  }
+}
+
+function providerPillClass(provider: string): string {
+  switch (provider) {
+    case "polar": return "admin-pill-polar";
+    case "paymongo": return "admin-pill-paymongo";
+    case "paypal": return "admin-pill-paypal";
+    case "hitpay": return "admin-pill-hitpay";
+    case "admin": return "admin-pill-admin";
+    default: return "admin-pill-channel";
+  }
 }
 
 function formatTime(ts: number): string {
@@ -156,15 +211,30 @@ export default function AdminQrVerificationPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
-  // Accounts & Stacked Passes state
+  // Accounts, Stacked Passes & Direct Payments state
   const [accounts, setAccounts] = useState<AdminAccountRow[]>([]);
   const [accountCounts, setAccountCounts] = useState<AdminAccountCounts>({
     total: 0,
     paidActive: 0,
+    paidEver: 0,
+    paidExpired: 0,
     stacked: 0,
     quotaExhausted: 0,
   });
-  const [accountFilter, setAccountFilter] = useState<AccountFilterTab>("paid");
+  const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
+  const [paymentCounts, setPaymentCounts] = useState<AdminPaymentCounts>({
+    all: 0,
+    integrated: 0,
+    polar: 0,
+    paymongo: 0,
+    paypal: 0,
+    hitpay: 0,
+    admin: 0,
+    manualQr: 0,
+  });
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilterTab>("integrated");
+  const [paymentQuery, setPaymentQuery] = useState("");
+  const [accountFilter, setAccountFilter] = useState<AccountFilterTab>("paid_ever");
   const [accountQuery, setAccountQuery] = useState("");
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [accountBusyUid, setAccountBusyUid] = useState<string | null>(null);
@@ -211,11 +281,15 @@ export default function AdminQrVerificationPage() {
       const data = (await res.json()) as {
         accounts?: AdminAccountRow[];
         counts?: AdminAccountCounts;
+        payments?: AdminPaymentRow[];
+        paymentCounts?: AdminPaymentCounts;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || `Failed to load accounts (${res.status})`);
       setAccounts(data.accounts || []);
       if (data.counts) setAccountCounts(data.counts);
+      setPayments(data.payments || []);
+      if (data.paymentCounts) setPaymentCounts(data.paymentCounts);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load accounts.");
     } finally {
@@ -249,12 +323,34 @@ export default function AdminQrVerificationPage() {
     });
   }, [orders, filter, query]);
 
+  const filteredPayments = useMemo(() => {
+    const q = paymentQuery.trim().toLowerCase();
+    return payments.filter(p => {
+      // Keep Direct QR receipts strictly separate in the Direct QR Receipts tab.
+      if (p.provider === "manual_qr") return false;
+      if (paymentFilter !== "integrated" && p.provider !== paymentFilter) return false;
+      if (!q) return true;
+      return (
+        p.email.toLowerCase().includes(q) ||
+        p.uid.toLowerCase().includes(q) ||
+        p.provider.toLowerCase().includes(q) ||
+        p.ref.toLowerCase().includes(q) ||
+        p.amount.toLowerCase().includes(q) ||
+        String(p.plan).toLowerCase().includes(q)
+      );
+    });
+  }, [payments, paymentFilter, paymentQuery]);
+
   const filteredAccounts = useMemo(() => {
     const q = accountQuery.trim().toLowerCase();
     return accounts.filter(acc => {
-      if (accountFilter === "paid" && !(acc.active && acc.tier && acc.tier !== "trial")) return false;
+      const isPaidActive = Boolean(acc.active && acc.tier && acc.tier !== "trial");
+      const isPaidEver = acc.passUntil > 0 || acc.claims.length > 0;
+      if (accountFilter === "paid" && !isPaidActive) return false;
+      if (accountFilter === "paid_ever" && !isPaidEver) return false;
+      if (accountFilter === "expired" && !(isPaidEver && !isPaidActive)) return false;
       if (accountFilter === "stacked" && !acc.stacked) return false;
-      if (accountFilter === "exhausted" && !(acc.active && acc.tier && acc.tier !== "trial" && !acc.canSend)) return false;
+      if (accountFilter === "exhausted" && !(isPaidActive && !acc.canSend)) return false;
       if (!q) return true;
       return (
         acc.email.toLowerCase().includes(q) ||
@@ -264,6 +360,13 @@ export default function AdminQrVerificationPage() {
       );
     });
   }, [accounts, accountFilter, accountQuery]);
+
+  function inspectAccountFromPayment(emailOrUid: string) {
+    setAccountFilter("paid_ever");
+    setAccountQuery(emailOrUid);
+    setSection("accounts");
+    setError("");
+  }
 
   async function handleApprove(order: ManualQrOrder) {
     if (!user) return;
@@ -459,11 +562,19 @@ export default function AdminQrVerificationPage() {
               <ArrowLeft size={14} /> Back to Aphrodite
             </Link>
             <p className="eyebrow">APHRODITE OWNER ADMIN</p>
-            <h1>{section === "receipts" ? "Direct QR Receipt Verification" : "Accounts & Stacked Passes"}</h1>
+            <h1>
+              {section === "receipts"
+                ? "Direct QR Receipt Verification"
+                : section === "payments"
+                  ? "Direct Payments (Polar · PayMongo · PayPal · HitPay)"
+                  : "Accounts & Stacked Passes"}
+            </h1>
             <p className="admin-sub">
               {section === "receipts"
                 ? "Match the unique centavo amount and reference number in your GCash, GoTyme Bank, or MariBank app, then approve in one tap to activate the pass immediately."
-                : "Inspect active passes, see who stacked multiple passes, refill exhausted send quotas in one click, or edit any account's tier and expiry date."}
+                : section === "payments"
+                  ? "Track every automatic gateway payment (Polar, PayMongo, PayPal, HitPay) — both active and expired — kept separate from manual Direct QR receipts."
+                  : "Inspect all paid accounts (active & expired), see who stacked multiple passes, refill exhausted send quotas in one click, or edit any account's tier and expiry date."}
             </p>
           </div>
           {user && (
@@ -512,7 +623,20 @@ export default function AdminQrVerificationPage() {
               >
                 <ReceiptText size={16} />
                 Direct QR Receipts
-                {counts.pending > 0 && <span className="admin-section-badge is-alert">{counts.pending}</span>}
+                {counts.pending > 0 ? (
+                  <span className="admin-section-badge is-alert">{counts.pending} pending</span>
+                ) : (
+                  <span className="admin-section-badge">{counts.total}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`admin-section-btn${section === "payments" ? " is-active" : ""}`}
+                onClick={() => { setSection("payments"); setError(""); }}
+              >
+                <CreditCard size={16} />
+                Direct Payments
+                <span className="admin-section-badge">{paymentCounts.integrated}</span>
               </button>
               <button
                 type="button"
@@ -521,7 +645,7 @@ export default function AdminQrVerificationPage() {
               >
                 <Users size={16} />
                 Accounts &amp; Passes
-                <span className="admin-section-badge">{accountCounts.paidActive}</span>
+                <span className="admin-section-badge">{accountCounts.paidEver} paid</span>
                 {accountCounts.stacked > 0 && (
                   <span className="admin-section-badge is-alert" title="Users with stacked passes">
                     {accountCounts.stacked} stacked
@@ -705,6 +829,144 @@ export default function AdminQrVerificationPage() {
                   </section>
                 )}
               </>
+            ) : section === "payments" ? (
+              <>
+                <section className="admin-stats" aria-label="Direct payment gateway counts">
+                  <div className="admin-stat is-approved">
+                    <span>Integrated payments</span>
+                    <strong>{paymentCounts.integrated}</strong>
+                  </div>
+                  <div className="admin-stat">
+                    <span>Polar</span>
+                    <strong>{paymentCounts.polar}</strong>
+                  </div>
+                  <div className="admin-stat">
+                    <span>PayMongo</span>
+                    <strong>{paymentCounts.paymongo}</strong>
+                  </div>
+                  <div className="admin-stat">
+                    <span>PayPal · HitPay</span>
+                    <strong>{paymentCounts.paypal + paymentCounts.hitpay}</strong>
+                  </div>
+                </section>
+
+                <section className="admin-toolbar">
+                  <div className="admin-tabs" role="tablist">
+                    {([
+                      ["integrated", `All Direct Pay (${paymentCounts.integrated})`],
+                      ["polar", `Polar (${paymentCounts.polar})`],
+                      ["paymongo", `PayMongo (${paymentCounts.paymongo})`],
+                      ["paypal", `PayPal (${paymentCounts.paypal})`],
+                      ["hitpay", `HitPay (${paymentCounts.hitpay})`],
+                      ...(paymentCounts.admin > 0 ? ([["admin", `Admin (${paymentCounts.admin})`]] as const) : []),
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={paymentFilter === key}
+                        className={`admin-tab${paymentFilter === key ? " is-active" : ""}`}
+                        onClick={() => setPaymentFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="admin-search-row">
+                    <label className="admin-search">
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={paymentQuery}
+                        onChange={e => setPaymentQuery(e.target.value)}
+                        placeholder="Search buyer email, payment ref, amount, plan…"
+                      />
+                    </label>
+                    <button type="button" className="secondary-button admin-refresh-btn" onClick={() => loadAccounts()} disabled={accountsLoading}>
+                      <RefreshCw size={14} className={accountsLoading ? "is-spinning" : ""} />
+                      {accountsLoading ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+                </section>
+
+                {filteredPayments.length === 0 ? (
+                  <section className="admin-card admin-center">
+                    <CreditCard size={28} className="admin-muted" />
+                    <p className="admin-muted">
+                      {accountsLoading ? "Loading payments…" : "No direct gateway payments match this filter."}
+                    </p>
+                  </section>
+                ) : (
+                  <section className="admin-list" aria-label="Integrated gateway payments">
+                    {filteredPayments.map(p => (
+                      <article
+                        key={p.id}
+                        className={`admin-order-card ${p.accountActive ? "is-approved" : "is-rejected"}`}
+                      >
+                        <div className="admin-order-top">
+                          <div className="admin-order-amount">
+                            <strong>{p.amount || planLabel(String(p.plan))}</strong>
+                            <span className={`admin-pill ${providerPillClass(p.provider)}`}>{providerLabel(p.provider)}</span>
+                            <span className="admin-pill admin-pill-plan">{planLabel(String(p.plan))}</span>
+                            {p.accountStacked && (
+                              <span className="admin-pill admin-pill-stacked">
+                                <Layers size={11} style={{ verticalAlign: "-1px", marginRight: 3 }} />
+                                Stacked
+                              </span>
+                            )}
+                          </div>
+                          <span className={`admin-status-badge ${p.accountActive ? "is-approved" : "is-rejected"}`}>
+                            {p.accountActive ? "Pass Active" : "Pass Expired"}
+                          </span>
+                        </div>
+
+                        <div className="admin-order-grid">
+                          <div>
+                            <small>Buyer Account</small>
+                            <p>{p.email || p.uid}</p>
+                          </div>
+                          <div>
+                            <small>Paid Date &amp; Time</small>
+                            <p>{formatTime(p.createdAt)}</p>
+                          </div>
+                          <div>
+                            <small>Payment Reference</small>
+                            <div className="admin-ref-row">
+                              <code>{p.ref}</code>
+                              <button
+                                type="button"
+                                className="admin-copy-btn"
+                                onClick={() => copyRef(p.ref, p.id)}
+                              >
+                                {copiedId === p.id ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
+                              </button>
+                            </div>
+                          </div>
+                          <div>
+                            <small>Current Pass Status</small>
+                            <p>
+                              {p.accountActive
+                                ? `${p.accountSendsLeft}/${p.accountSendLimit} sends ready · expires ${p.accountTier === "lifetime" ? "Never" : formatDateOnly(p.accountPassUntil)}`
+                                : `Expired on ${formatDateOnly(p.accountPassUntil)}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="admin-order-actions">
+                          <button
+                            type="button"
+                            className="admin-btn-subtle"
+                            onClick={() => inspectAccountFromPayment(p.email || p.uid)}
+                          >
+                            <Users size={14} />
+                            Inspect / Edit Account
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
+                )}
+              </>
             ) : (
               <>
                 <section className="admin-stats" aria-label="Account summary counts">
@@ -712,26 +974,28 @@ export default function AdminQrVerificationPage() {
                     <span>Active paid passes</span>
                     <strong>{accountCounts.paidActive}</strong>
                   </div>
+                  <div className="admin-stat">
+                    <span>All paid ever</span>
+                    <strong>{accountCounts.paidEver}</strong>
+                  </div>
                   <div className="admin-stat is-stacked">
                     <span>Stacked passes (2+)</span>
                     <strong>{accountCounts.stacked}</strong>
                   </div>
                   <div className="admin-stat is-pending">
-                    <span>Quota exhausted (0 left)</span>
-                    <strong>{accountCounts.quotaExhausted}</strong>
-                  </div>
-                  <div className="admin-stat">
-                    <span>Total accounts</span>
-                    <strong>{accountCounts.total}</strong>
+                    <span>Expired paid</span>
+                    <strong>{accountCounts.paidExpired}</strong>
                   </div>
                 </section>
 
                 <section className="admin-toolbar">
                   <div className="admin-tabs" role="tablist">
                     {([
+                      ["paid_ever", `All Paid Ever (${accountCounts.paidEver})`],
                       ["paid", `Active Paid (${accountCounts.paidActive})`],
-                      ["stacked", `Stacked Passes (${accountCounts.stacked})`],
-                      ["exhausted", `0 Sends Left (${accountCounts.quotaExhausted})`],
+                      ["expired", `Expired Paid (${accountCounts.paidExpired})`],
+                      ["stacked", `Stacked (${accountCounts.stacked})`],
+                      ["exhausted", `0 Sends (${accountCounts.quotaExhausted})`],
                       ["all", `All Accounts (${accountCounts.total})`],
                     ] as const).map(([key, label]) => (
                       <button

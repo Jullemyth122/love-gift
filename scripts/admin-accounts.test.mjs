@@ -146,12 +146,19 @@ test('admin accounts lists stacked passes, refills sends, stacks new passes, and
     },
   });
 
-  // 1) GET lists accounts with stacked detection and counts
+  // 1) GET lists accounts with stacked detection, paidEver/expired counts, and Direct Payments ledger
   const listRes = await (await GET(req('GET'))).json();
   assert.equal(listRes.counts.total, 2);
   assert.equal(listRes.counts.paidActive, 1);
+  assert.equal(listRes.counts.paidEver, 1);
+  assert.equal(listRes.counts.paidExpired, 0);
   assert.equal(listRes.counts.stacked, 1);
   assert.equal(listRes.counts.quotaExhausted, 1);
+  assert.equal(listRes.paymentCounts.all, 2);
+  assert.equal(listRes.paymentCounts.integrated, 1);
+  assert.equal(listRes.paymentCounts.polar, 1);
+  assert.equal(listRes.paymentCounts.manualQr, 1);
+  assert.equal(listRes.payments.length, 2);
   assert.equal(listRes.accounts[0].uid, 'user-stacked');
   assert.equal(listRes.accounts[0].stacked, true);
   assert.equal(listRes.accounts[0].passCount, 2);
