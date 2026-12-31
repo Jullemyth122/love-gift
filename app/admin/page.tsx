@@ -1,16 +1,38 @@
 "use client";
 
-// Owner-only Admin Verification Console for Direct QR (GCash / GoTyme Bank / MariBank) text receipts.
+// Owner-only Admin Console:
+//  1) Direct QR (GCash / GoTyme Bank / MariBank) receipt verification
+//  2) User Accounts, Stacked Passes viewer, instant send-quota refill, and Pass Editor
 // Strictly locked both client-side and server-side (RS256 Firebase ID token verification) to mythicalxenon12@gmail.com.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CheckCircle2, Clock3, Copy, LogOut, RefreshCw, Search, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  Layers,
+  LogOut,
+  Pencil,
+  PlusCircle,
+  ReceiptText,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+  XCircle,
+} from "lucide-react";
 import { SignInButtons } from "@/components/account-button";
 import { signOut, startAccount, useAccount } from "@/lib/account-store";
 import { ADMIN_EMAIL, formatTransferDateTime, QR_CHANNEL_MAP, type ManualQrOrder, type ManualQrStatus } from "@/lib/manual-qr";
-import { PLANS } from "@/lib/plans";
+import { PLANS, planIds, type PlanId, type TierId } from "@/lib/plans";
 
+type AdminSection = "receipts" | "accounts";
 type FilterTab = "pending_verification" | "approved" | "rejected" | "all";
+type AccountFilterTab = "paid" | "stacked" | "exhausted" | "all";
 
 interface AdminCounts {
   pending: number;
@@ -19,11 +41,61 @@ interface AdminCounts {
   total: number;
 }
 
+interface AdminPassEntry {
+  plan: PlanId;
+  until: number;
+  grantedAt: number;
+  active: boolean;
+}
+
+interface AdminClaimEntry {
+  id: string;
+  plan: PlanId | string;
+  provider: string;
+  ref: string;
+  amount: string;
+  createdAt: number;
+}
+
+interface AdminAccountRow {
+  uid: string;
+  email: string;
+  createdAt: number;
+  passUntil: number;
+  lastPassGrantedAt: number;
+  active: boolean;
+  tier: TierId | null;
+  sendsLeft: number;
+  sendLimit: number;
+  perDays: number;
+  sendsResetAt: number;
+  canSend: boolean;
+  usageCount: number;
+  usageSince: number;
+  giftsSent: number;
+  passCount: number;
+  activePassCount: number;
+  stacked: boolean;
+  passes: AdminPassEntry[];
+  claims: AdminClaimEntry[];
+  adminEditedAt?: number;
+  adminEditedBy?: string;
+}
+
+interface AdminAccountCounts {
+  total: number;
+  paidActive: number;
+  stacked: number;
+  quotaExhausted: number;
+}
+
 function formatTime(ts: number): string {
+  if (!ts) return "—";
   try {
     return new Date(ts).toLocaleString("en-PH", {
       month: "short",
       day: "numeric",
+      year: "numeric",
       hour: "numeric",
       minute: "2-digit",
     });
@@ -32,12 +104,45 @@ function formatTime(ts: number): string {
   }
 }
 
+function formatDateOnly(ts: number): string {
+  if (!ts) return "—";
+  try {
+    return new Date(ts).toLocaleDateString("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return new Date(ts).toISOString().slice(0, 10);
+  }
+}
+
+function toDateInputValue(ts: number): string {
+  const base = ts > Date.now() ? ts : Date.now() + 30 * 24 * 60 * 60 * 1000;
+  const d = new Date(base);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function planLabel(tier: string | null | undefined): string {
+  if (!tier) return "No Pass";
+  if (tier === "trial") return "Free Trial";
+  if (tier in PLANS) return PLANS[tier as PlanId].label;
+  return tier;
+}
+
 export default function AdminQrVerificationPage() {
   const { user } = useAccount();
   const ready = user !== undefined;
   useEffect(() => {
     startAccount();
   }, []);
+
+  const [section, setSection] = useState<AdminSection>("receipts");
+
+  // Direct QR Receipts state
   const [orders, setOrders] = useState<ManualQrOrder[]>([]);
   const [counts, setCounts] = useState<AdminCounts>({ pending: 0, approved: 0, rejected: 0, total: 0 });
   const [filter, setFilter] = useState<FilterTab>("pending_verification");
@@ -49,6 +154,24 @@ export default function AdminQrVerificationPage() {
   const [rejectNote, setRejectNote] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+
+  // Accounts & Stacked Passes state
+  const [accounts, setAccounts] = useState<AdminAccountRow[]>([]);
+  const [accountCounts, setAccountCounts] = useState<AdminAccountCounts>({
+    total: 0,
+    paidActive: 0,
+    stacked: 0,
+    quotaExhausted: 0,
+  });
+  const [accountFilter, setAccountFilter] = useState<AccountFilterTab>("paid");
+  const [accountQuery, setAccountQuery] = useState("");
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountBusyUid, setAccountBusyUid] = useState<string | null>(null);
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editTier, setEditTier] = useState<PlanId | "none">("month");
+  const [editExpiryDate, setEditExpiryDate] = useState<string>("");
+  const [editRefill, setEditRefill] = useState<boolean>(true);
+  const [stackPlan, setStackPlan] = useState<PlanId>("month");
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
@@ -73,9 +196,37 @@ export default function AdminQrVerificationPage() {
     }
   }, [user, isAdmin]);
 
+  const loadAccounts = useCallback(async () => {
+    if (!user || !isAdmin) return;
+    setAccountsLoading(true);
+    setError("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/accounts", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        accounts?: AdminAccountRow[];
+        counts?: AdminAccountCounts;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || `Failed to load accounts (${res.status})`);
+      setAccounts(data.accounts || []);
+      if (data.counts) setAccountCounts(data.counts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load accounts.");
+    } finally {
+      setAccountsLoading(false);
+    }
+  }, [user, isAdmin]);
+
   useEffect(() => {
-    if (isAdmin) loadOrders();
-  }, [isAdmin, loadOrders]);
+    if (isAdmin) {
+      void loadOrders();
+      void loadAccounts();
+    }
+  }, [isAdmin, loadOrders, loadAccounts]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -96,6 +247,22 @@ export default function AdminQrVerificationPage() {
     });
   }, [orders, filter, query]);
 
+  const filteredAccounts = useMemo(() => {
+    const q = accountQuery.trim().toLowerCase();
+    return accounts.filter(acc => {
+      if (accountFilter === "paid" && !(acc.active && acc.tier && acc.tier !== "trial")) return false;
+      if (accountFilter === "stacked" && !acc.stacked) return false;
+      if (accountFilter === "exhausted" && !(acc.active && acc.tier && acc.tier !== "trial" && !acc.canSend)) return false;
+      if (!q) return true;
+      return (
+        acc.email.toLowerCase().includes(q) ||
+        acc.uid.toLowerCase().includes(q) ||
+        (acc.tier || "").toLowerCase().includes(q) ||
+        acc.claims.some(c => c.provider.toLowerCase().includes(q) || c.ref.toLowerCase().includes(q))
+      );
+    });
+  }, [accounts, accountFilter, accountQuery]);
+
   async function handleApprove(order: ManualQrOrder) {
     if (!user) return;
     setActionBusyId(order.orderId);
@@ -111,7 +278,7 @@ export default function AdminQrVerificationPage() {
       const data = (await res.json()) as { order?: ManualQrOrder; error?: string };
       if (!res.ok) throw new Error(data.error || "Could not approve receipt.");
       setToast(`Approved ${order.orderId} (${order.amountDisplay}) — ${PLANS[order.plan].label} pass activated for ${order.buyerEmail || order.senderName}!`);
-      await loadOrders();
+      await Promise.all([loadOrders(), loadAccounts()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed.");
     } finally {
@@ -144,6 +311,107 @@ export default function AdminQrVerificationPage() {
     }
   }
 
+  function openAccountEditor(acc: AdminAccountRow) {
+    if (editingUid === acc.uid) {
+      setEditingUid(null);
+      return;
+    }
+    setEditingUid(acc.uid);
+    const currentTier: PlanId | "none" = acc.tier && acc.tier !== "trial" ? acc.tier : "month";
+    setEditTier(currentTier);
+    setEditExpiryDate(toDateInputValue(acc.passUntil));
+    setEditRefill(true);
+    setStackPlan("month");
+  }
+
+  async function handleRefillSends(acc: AdminAccountRow) {
+    if (!user) return;
+    setAccountBusyUid(acc.uid);
+    setError("");
+    setToast("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "refill", uid: acc.uid }),
+      });
+      const data = (await res.json()) as { account?: AdminAccountRow; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not refill sends.");
+      setToast(`Refilled send quota for ${acc.email || acc.uid} (${data.account?.sendsLeft ?? acc.sendLimit}/${data.account?.sendLimit ?? acc.sendLimit} ready now).`);
+      await loadAccounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Refill failed.");
+    } finally {
+      setAccountBusyUid(null);
+    }
+  }
+
+  async function handleStackPass(acc: AdminAccountRow, plan: PlanId) {
+    if (!user) return;
+    setAccountBusyUid(acc.uid);
+    setError("");
+    setToast("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "stack_pass", uid: acc.uid, plan }),
+      });
+      const data = (await res.json()) as { account?: AdminAccountRow; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not stack pass.");
+      setToast(`Stacked ${PLANS[plan].label} pass onto ${acc.email || acc.uid} and refilled sends (${data.account?.sendsLeft}/${data.account?.sendLimit} ready).`);
+      await loadAccounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Stack pass failed.");
+    } finally {
+      setAccountBusyUid(null);
+    }
+  }
+
+  async function handleSavePassEdit(acc: AdminAccountRow) {
+    if (!user) return;
+    setAccountBusyUid(acc.uid);
+    setError("");
+    setToast("");
+    try {
+      const token = await user.getIdToken();
+      const parsedUntil =
+        editTier === "none"
+          ? 0
+          : editTier === "lifetime"
+            ? null
+            : editExpiryDate
+              ? new Date(`${editExpiryDate}T23:59:59`).getTime()
+              : null;
+      const res = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          action: "edit_pass",
+          uid: acc.uid,
+          tier: editTier,
+          passUntil: parsedUntil,
+          refillSends: editRefill,
+        }),
+      });
+      const data = (await res.json()) as { account?: AdminAccountRow; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not save pass changes.");
+      setEditingUid(null);
+      setToast(
+        editTier === "none"
+          ? `Removed pass from ${acc.email || acc.uid}.`
+          : `Updated ${acc.email || acc.uid} to ${PLANS[editTier].label} (${data.account?.sendsLeft}/${data.account?.sendLimit} sends ready).`,
+      );
+      await loadAccounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setAccountBusyUid(null);
+    }
+  }
+
   function copyRef(text: string, key: string) {
     navigator.clipboard?.writeText(text).then(() => {
       setCopiedId(key);
@@ -166,9 +434,11 @@ export default function AdminQrVerificationPage() {
               <ArrowLeft size={14} /> Back to Aphrodite
             </Link>
             <p className="eyebrow">APHRODITE OWNER ADMIN</p>
-            <h1>Direct QR Receipt Verification</h1>
+            <h1>{section === "receipts" ? "Direct QR Receipt Verification" : "Accounts & Stacked Passes"}</h1>
             <p className="admin-sub">
-              Match the unique centavo amount and reference number in your GCash, GoTyme Bank, or MariBank app, then approve in one tap to activate the pass immediately.
+              {section === "receipts"
+                ? "Match the unique centavo amount and reference number in your GCash, GoTyme Bank, or MariBank app, then approve in one tap to activate the pass immediately."
+                : "Inspect active passes, see who stacked multiple passes, refill exhausted send quotas in one click, or edit any account's tier and expiry date."}
             </p>
           </div>
           {user && (
@@ -190,7 +460,7 @@ export default function AdminQrVerificationPage() {
           <section className="admin-card admin-center">
             <ShieldCheck size={32} className="admin-icon-accent" />
             <h2>Owner sign-in required</h2>
-            <p className="admin-muted">Sign in with <strong>{ADMIN_EMAIL}</strong> to review and approve Direct QR receipts.</p>
+            <p className="admin-muted">Sign in with <strong>{ADMIN_EMAIL}</strong> to review receipts and manage accounts.</p>
             <div className="admin-signin-wrap">
               <SignInButtons />
             </div>
@@ -209,177 +479,504 @@ export default function AdminQrVerificationPage() {
           </section>
         ) : (
           <>
-            <section className="admin-stats" aria-label="Receipt counts">
-              <div className="admin-stat is-pending">
-                <span>Pending review</span>
-                <strong>{counts.pending}</strong>
-              </div>
-              <div className="admin-stat is-approved">
-                <span>Approved</span>
-                <strong>{counts.approved}</strong>
-              </div>
-              <div className="admin-stat is-rejected">
-                <span>Rejected</span>
-                <strong>{counts.rejected}</strong>
-              </div>
-              <div className="admin-stat">
-                <span>Total receipts</span>
-                <strong>{counts.total}</strong>
-              </div>
-            </section>
-
-            <section className="admin-toolbar">
-              <div className="admin-tabs" role="tablist">
-                {([
-                  ["pending_verification", `Pending (${counts.pending})`],
-                  ["approved", `Approved (${counts.approved})`],
-                  ["rejected", `Rejected (${counts.rejected})`],
-                  ["all", `All (${counts.total})`],
-                ] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === key}
-                    className={`admin-tab${filter === key ? " is-active" : ""}`}
-                    onClick={() => setFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="admin-search-row">
-                <label className="admin-search">
-                  <Search size={14} aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                    placeholder="Search ref no., sender, amount, email…"
-                  />
-                </label>
-                <button type="button" className="secondary-button admin-refresh-btn" onClick={() => loadOrders()} disabled={loading}>
-                  <RefreshCw size={14} className={loading ? "is-spinning" : ""} />
-                  {loading ? "Refreshing…" : "Refresh"}
-                </button>
-              </div>
-            </section>
+            <nav className="admin-section-nav" aria-label="Admin sections">
+              <button
+                type="button"
+                className={`admin-section-btn${section === "receipts" ? " is-active" : ""}`}
+                onClick={() => { setSection("receipts"); setError(""); }}
+              >
+                <ReceiptText size={16} />
+                Direct QR Receipts
+                {counts.pending > 0 && <span className="admin-section-badge is-alert">{counts.pending}</span>}
+              </button>
+              <button
+                type="button"
+                className={`admin-section-btn${section === "accounts" ? " is-active" : ""}`}
+                onClick={() => { setSection("accounts"); setError(""); }}
+              >
+                <Users size={16} />
+                Accounts &amp; Passes
+                <span className="admin-section-badge">{accountCounts.paidActive}</span>
+                {accountCounts.stacked > 0 && (
+                  <span className="admin-section-badge is-alert" title="Users with stacked passes">
+                    {accountCounts.stacked} stacked
+                  </span>
+                )}
+              </button>
+            </nav>
 
             {toast && <p className="admin-toast" role="status"><CheckCircle2 size={15} /> {toast}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
 
-            {filtered.length === 0 ? (
-              <section className="admin-card admin-center">
-                <Clock3 size={28} className="admin-muted" />
-                <p className="admin-muted">
-                  {loading ? "Loading receipts…" : filter === "pending_verification" ? "No pending Direct QR receipts right now. You’re all caught up!" : "No receipts match this filter."}
-                </p>
-              </section>
-            ) : (
-              <section className="admin-list" aria-label="Submitted receipts">
-                {filtered.map(order => {
-                  const ch = QR_CHANNEL_MAP[order.channel];
-                  const plan = PLANS[order.plan];
-                  const busy = actionBusyId === order.orderId;
-                  const meta = statusMeta[order.status];
-                  const sentDisplay = order.amountSentDisplay || order.amountDisplay;
-                  const hasSentField = typeof order.amountSentCentavos === "number";
-                  const amountExact = !hasSentField || order.amountSentCentavos === order.expectedCentavos;
-                  const prettyTransferTime = formatTransferDateTime(order.transferDateTime);
-                  return (
-                    <article key={order.orderId} className={`admin-order-card ${meta.cls}`}>
-                      <div className="admin-order-top">
-                        <div className="admin-order-amount">
-                          <strong>{sentDisplay}</strong>
-                          <span className="admin-pill admin-pill-channel">{ch?.label || order.channel}</span>
-                          <span className="admin-pill admin-pill-plan">{plan?.label || order.plan}</span>
-                          {hasSentField && (
-                            amountExact
-                              ? <span className="admin-pill admin-pill-match">Exact match</span>
-                              : <span className="admin-pill admin-pill-mismatch">Expected {order.amountDisplay}</span>
-                          )}
-                        </div>
-                        <span className={`admin-status-badge ${meta.cls}`}>{meta.label}</span>
-                      </div>
+            {section === "receipts" ? (
+              <>
+                <section className="admin-stats" aria-label="Receipt counts">
+                  <div className="admin-stat is-pending">
+                    <span>Pending review</span>
+                    <strong>{counts.pending}</strong>
+                  </div>
+                  <div className="admin-stat is-approved">
+                    <span>Approved</span>
+                    <strong>{counts.approved}</strong>
+                  </div>
+                  <div className="admin-stat is-rejected">
+                    <span>Rejected</span>
+                    <strong>{counts.rejected}</strong>
+                  </div>
+                  <div className="admin-stat">
+                    <span>Total receipts</span>
+                    <strong>{counts.total}</strong>
+                  </div>
+                </section>
 
-                      <div className="admin-order-grid">
-                        <div>
-                          <small>Reference Number</small>
-                          <div className="admin-ref-row">
-                            <code>{order.referenceNumber}</code>
-                            <button
-                              type="button"
-                              className="admin-copy-btn"
-                              onClick={() => copyRef(order.referenceNumber, order.orderId)}
-                            >
-                              {copiedId === order.orderId ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
-                            </button>
+                <section className="admin-toolbar">
+                  <div className="admin-tabs" role="tablist">
+                    {([
+                      ["pending_verification", `Pending (${counts.pending})`],
+                      ["approved", `Approved (${counts.approved})`],
+                      ["rejected", `Rejected (${counts.rejected})`],
+                      ["all", `All (${counts.total})`],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={filter === key}
+                        className={`admin-tab${filter === key ? " is-active" : ""}`}
+                        onClick={() => setFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="admin-search-row">
+                    <label className="admin-search">
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder="Search ref no., sender, amount, email…"
+                      />
+                    </label>
+                    <button type="button" className="secondary-button admin-refresh-btn" onClick={() => loadOrders()} disabled={loading}>
+                      <RefreshCw size={14} className={loading ? "is-spinning" : ""} />
+                      {loading ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+                </section>
+
+                {filtered.length === 0 ? (
+                  <section className="admin-card admin-center">
+                    <Clock3 size={28} className="admin-muted" />
+                    <p className="admin-muted">
+                      {loading ? "Loading receipts…" : filter === "pending_verification" ? "No pending Direct QR receipts right now. You’re all caught up!" : "No receipts match this filter."}
+                    </p>
+                  </section>
+                ) : (
+                  <section className="admin-list" aria-label="Submitted receipts">
+                    {filtered.map(order => {
+                      const ch = QR_CHANNEL_MAP[order.channel];
+                      const plan = PLANS[order.plan];
+                      const busy = actionBusyId === order.orderId;
+                      const meta = statusMeta[order.status];
+                      const sentDisplay = order.amountSentDisplay || order.amountDisplay;
+                      const hasSentField = typeof order.amountSentCentavos === "number";
+                      const amountExact = !hasSentField || order.amountSentCentavos === order.expectedCentavos;
+                      const prettyTransferTime = formatTransferDateTime(order.transferDateTime);
+                      return (
+                        <article key={order.orderId} className={`admin-order-card ${meta.cls}`}>
+                          <div className="admin-order-top">
+                            <div className="admin-order-amount">
+                              <strong>{sentDisplay}</strong>
+                              <span className="admin-pill admin-pill-channel">{ch?.label || order.channel}</span>
+                              <span className="admin-pill admin-pill-plan">{plan?.label || order.plan}</span>
+                              {hasSentField && (
+                                amountExact
+                                  ? <span className="admin-pill admin-pill-match">Exact match</span>
+                                  : <span className="admin-pill admin-pill-mismatch">Expected {order.amountDisplay}</span>
+                              )}
+                            </div>
+                            <span className={`admin-status-badge ${meta.cls}`}>{meta.label}</span>
                           </div>
-                        </div>
-                        <div>
-                          <small>Receipt Date &amp; Time</small>
-                          <p>{prettyTransferTime || formatTime(order.createdAt)}</p>
-                        </div>
-                        <div>
-                          <small>Sender Name</small>
-                          <p>{order.senderName}</p>
-                        </div>
-                        <div>
-                          <small>Buyer Account</small>
-                          <p>{order.buyerEmail || order.uid}</p>
-                        </div>
-                        <div>
-                          <small>Amount Sent · Expected</small>
-                          <p>{sentDisplay}{!amountExact ? ` (expected ${order.amountDisplay})` : ""}</p>
-                        </div>
-                        <div>
-                          <small>Order ID · Submitted</small>
-                          <p><code>{order.orderId}</code> · {formatTime(order.createdAt)}</p>
-                        </div>
-                      </div>
 
-                      {order.status === "pending_verification" ? (
-                        <div className="admin-order-actions">
-                          {rejectingId === order.orderId ? (
-                            <div className="admin-reject-box">
-                              <input
-                                type="text"
-                                value={rejectNote}
-                                onChange={e => setRejectNote(e.target.value)}
-                                placeholder="Optional reason (e.g. Ref number not found or amount mismatch)"
-                                maxLength={180}
-                              />
-                              <button type="button" className="admin-btn-danger" disabled={busy} onClick={() => handleReject(order)}>
-                                {busy ? "Rejecting…" : "Confirm reject"}
-                              </button>
-                              <button type="button" className="secondary-button" disabled={busy} onClick={() => { setRejectingId(null); setRejectNote(""); }}>
-                                Cancel
-                              </button>
+                          <div className="admin-order-grid">
+                            <div>
+                              <small>Reference Number</small>
+                              <div className="admin-ref-row">
+                                <code>{order.referenceNumber}</code>
+                                <button
+                                  type="button"
+                                  className="admin-copy-btn"
+                                  onClick={() => copyRef(order.referenceNumber, order.orderId)}
+                                >
+                                  {copiedId === order.orderId ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
+                                </button>
+                              </div>
+                            </div>
+                            <div>
+                              <small>Receipt Date &amp; Time</small>
+                              <p>{prettyTransferTime || formatTime(order.createdAt)}</p>
+                            </div>
+                            <div>
+                              <small>Sender Name</small>
+                              <p>{order.senderName}</p>
+                            </div>
+                            <div>
+                              <small>Buyer Account</small>
+                              <p>{order.buyerEmail || order.uid}</p>
+                            </div>
+                            <div>
+                              <small>Amount Sent · Expected</small>
+                              <p>{sentDisplay}{!amountExact ? ` (expected ${order.amountDisplay})` : ""}</p>
+                            </div>
+                            <div>
+                              <small>Order ID · Submitted</small>
+                              <p><code>{order.orderId}</code> · {formatTime(order.createdAt)}</p>
+                            </div>
+                          </div>
+
+                          {order.status === "pending_verification" ? (
+                            <div className="admin-order-actions">
+                              {rejectingId === order.orderId ? (
+                                <div className="admin-reject-box">
+                                  <input
+                                    type="text"
+                                    value={rejectNote}
+                                    onChange={e => setRejectNote(e.target.value)}
+                                    placeholder="Optional reason (e.g. Ref number not found or amount mismatch)"
+                                    maxLength={180}
+                                  />
+                                  <button type="button" className="admin-btn-danger" disabled={busy} onClick={() => handleReject(order)}>
+                                    {busy ? "Rejecting…" : "Confirm reject"}
+                                  </button>
+                                  <button type="button" className="secondary-button" disabled={busy} onClick={() => { setRejectingId(null); setRejectNote(""); }}>
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button type="button" className="admin-btn-approve" disabled={busy} onClick={() => handleApprove(order)}>
+                                    <CheckCircle2 size={15} />
+                                    {busy ? "Activating pass…" : `Approve & Activate ${plan?.label || "Pass"}`}
+                                  </button>
+                                  <button type="button" className="admin-btn-reject" disabled={busy} onClick={() => { setRejectingId(order.orderId); setRejectNote(""); }}>
+                                    <XCircle size={15} /> Reject
+                                  </button>
+                                </>
+                              )}
                             </div>
                           ) : (
-                            <>
-                              <button type="button" className="admin-btn-approve" disabled={busy} onClick={() => handleApprove(order)}>
-                                <CheckCircle2 size={15} />
-                                {busy ? "Activating pass…" : `Approve & Activate ${plan?.label || "Pass"}`}
-                              </button>
-                              <button type="button" className="admin-btn-reject" disabled={busy} onClick={() => { setRejectingId(order.orderId); setRejectNote(""); }}>
-                                <XCircle size={15} /> Reject
-                              </button>
-                            </>
+                            <p className="admin-review-meta">
+                              {order.status === "approved" ? "Approved" : "Rejected"}
+                              {order.reviewedAt ? ` on ${formatTime(order.reviewedAt)}` : ""}
+                              {order.reviewedBy ? ` by ${order.reviewedBy}` : ""}
+                              {order.reviewNote ? ` — ${order.reviewNote}` : ""}
+                            </p>
                           )}
-                        </div>
-                      ) : (
-                        <p className="admin-review-meta">
-                          {order.status === "approved" ? "Approved" : "Rejected"}
-                          {order.reviewedAt ? ` on ${formatTime(order.reviewedAt)}` : ""}
-                          {order.reviewedBy ? ` by ${order.reviewedBy}` : ""}
-                          {order.reviewNote ? ` — ${order.reviewNote}` : ""}
-                        </p>
-                      )}
-                    </article>
-                  );
-                })}
-              </section>
+                        </article>
+                      );
+                    })}
+                  </section>
+                )}
+              </>
+            ) : (
+              <>
+                <section className="admin-stats" aria-label="Account summary counts">
+                  <div className="admin-stat is-approved">
+                    <span>Active paid passes</span>
+                    <strong>{accountCounts.paidActive}</strong>
+                  </div>
+                  <div className="admin-stat is-stacked">
+                    <span>Stacked passes (2+)</span>
+                    <strong>{accountCounts.stacked}</strong>
+                  </div>
+                  <div className="admin-stat is-pending">
+                    <span>Quota exhausted (0 left)</span>
+                    <strong>{accountCounts.quotaExhausted}</strong>
+                  </div>
+                  <div className="admin-stat">
+                    <span>Total accounts</span>
+                    <strong>{accountCounts.total}</strong>
+                  </div>
+                </section>
+
+                <section className="admin-toolbar">
+                  <div className="admin-tabs" role="tablist">
+                    {([
+                      ["paid", `Active Paid (${accountCounts.paidActive})`],
+                      ["stacked", `Stacked Passes (${accountCounts.stacked})`],
+                      ["exhausted", `0 Sends Left (${accountCounts.quotaExhausted})`],
+                      ["all", `All Accounts (${accountCounts.total})`],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={accountFilter === key}
+                        className={`admin-tab${accountFilter === key ? " is-active" : ""}`}
+                        onClick={() => setAccountFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="admin-search-row">
+                    <label className="admin-search">
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={accountQuery}
+                        onChange={e => setAccountQuery(e.target.value)}
+                        placeholder="Search email, UID, tier, provider (polar, paypal, manual_qr)…"
+                      />
+                    </label>
+                    <button type="button" className="secondary-button admin-refresh-btn" onClick={() => loadAccounts()} disabled={accountsLoading}>
+                      <RefreshCw size={14} className={accountsLoading ? "is-spinning" : ""} />
+                      {accountsLoading ? "Refreshing…" : "Refresh"}
+                    </button>
+                  </div>
+                </section>
+
+                {filteredAccounts.length === 0 ? (
+                  <section className="admin-card admin-center">
+                    <Users size={28} className="admin-muted" />
+                    <p className="admin-muted">
+                      {accountsLoading ? "Loading accounts…" : "No accounts match this filter."}
+                    </p>
+                  </section>
+                ) : (
+                  <section className="admin-list" aria-label="User accounts">
+                    {filteredAccounts.map(acc => {
+                      const busy = accountBusyUid === acc.uid;
+                      const isEditing = editingUid === acc.uid;
+                      const cardCls = acc.stacked
+                        ? "is-stacked"
+                        : acc.active && !acc.canSend
+                          ? "is-exhausted"
+                          : acc.active
+                            ? "is-approved"
+                            : "";
+                      return (
+                        <article key={acc.uid} className={`admin-order-card admin-account-card ${cardCls}`}>
+                          <div className="admin-order-top">
+                            <div className="admin-account-title">
+                              <strong>{acc.email || "(no email recorded)"}</strong>
+                              <div className="admin-ref-row">
+                                <code>{acc.uid}</code>
+                                <button
+                                  type="button"
+                                  className="admin-copy-btn"
+                                  onClick={() => copyRef(acc.email || acc.uid, acc.uid)}
+                                >
+                                  {copiedId === acc.uid ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy email</>}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="admin-order-amount">
+                              <span className="admin-pill admin-pill-plan">{planLabel(acc.tier)}</span>
+                              {acc.stacked && (
+                                <span className="admin-pill admin-pill-stacked">
+                                  <Layers size={11} style={{ verticalAlign: "-1px", marginRight: 3 }} />
+                                  Stacked ×{Math.max(acc.passCount, acc.claims.length)}
+                                </span>
+                              )}
+                              {acc.active ? (
+                                acc.canSend ? (
+                                  <span className="admin-pill admin-pill-ok">
+                                    {acc.sendsLeft}/{acc.sendLimit} sends ready
+                                  </span>
+                                ) : (
+                                  <span className="admin-pill admin-pill-exhausted">
+                                    0/{acc.sendLimit} sends left
+                                  </span>
+                                )
+                              ) : (
+                                <span className="admin-status-badge is-rejected">Inactive</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="admin-order-grid">
+                            <div>
+                              <small>Pass Expires</small>
+                              <p>
+                                {acc.tier === "lifetime"
+                                  ? "Never (Lifetime)"
+                                  : acc.passUntil > 0
+                                    ? formatDateOnly(acc.passUntil)
+                                    : "None"}
+                              </p>
+                            </div>
+                            <div>
+                              <small>Sends Quota</small>
+                              <p>
+                                {acc.active
+                                  ? `${acc.sendsLeft} of ${acc.sendLimit} left (every ${acc.perDays} days)${acc.sendsResetAt ? ` · refills ${formatDateOnly(acc.sendsResetAt)}` : ""}`
+                                  : "Needs pass"}
+                              </p>
+                            </div>
+                            <div>
+                              <small>Gifts Sent · Joined</small>
+                              <p>{acc.giftsSent} gift{acc.giftsSent === 1 ? "" : "s"} · {formatDateOnly(acc.createdAt)}</p>
+                            </div>
+                            <div>
+                              <small>Last Pass Granted</small>
+                              <p>{acc.lastPassGrantedAt ? formatTime(acc.lastPassGrantedAt) : "—"}</p>
+                            </div>
+                          </div>
+
+                          {(acc.passes.length > 0 || acc.claims.length > 0) && (
+                            <div className="admin-order-grid">
+                              <div>
+                                <small>Stacked Passes ({acc.passes.length})</small>
+                                <div className="admin-stack-list">
+                                  {acc.passes.length === 0 ? (
+                                    <span className="admin-review-meta">Legacy pass (pre-tiers)</span>
+                                  ) : (
+                                    acc.passes.map((p, idx) => (
+                                      <span key={`${p.plan}-${p.until}-${idx}`} className={`admin-stack-chip${p.active ? "" : " is-ended"}`}>
+                                        <strong>#{idx + 1} {planLabel(p.plan)}</strong>
+                                        <span>→ {p.plan === "lifetime" ? "Lifetime" : formatDateOnly(p.until)}</span>
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                              <div>
+                                <small>Payment Claims ({acc.claims.length})</small>
+                                <div className="admin-stack-list">
+                                  {acc.claims.length === 0 ? (
+                                    <span className="admin-review-meta">No recorded claims</span>
+                                  ) : (
+                                    acc.claims.map(c => (
+                                      <span key={c.id} className="admin-stack-chip">
+                                        <strong>{c.provider}</strong>
+                                        <span>{c.amount || planLabel(c.plan)} · {formatDateOnly(c.createdAt)}</span>
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="admin-order-actions">
+                            {acc.active && (
+                              <button
+                                type="button"
+                                className="admin-btn-approve"
+                                disabled={busy}
+                                onClick={() => handleRefillSends(acc)}
+                              >
+                                <RotateCcw size={14} />
+                                {busy ? "Updating…" : "Refill Sends Now"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="admin-btn-subtle"
+                              disabled={busy}
+                              onClick={() => openAccountEditor(acc)}
+                            >
+                              <Pencil size={14} />
+                              {isEditing ? "Close Editor" : "Edit / Stack Pass"}
+                            </button>
+                          </div>
+
+                          {isEditing && (
+                            <div className="admin-edit-panel">
+                              <div className="admin-order-actions">
+                                <strong style={{ fontSize: 12.5, color: "var(--aegean)" }}>Quick Stack Pass:</strong>
+                                <select
+                                  value={stackPlan}
+                                  onChange={e => setStackPlan(e.target.value as PlanId)}
+                                  style={{ padding: "6px 10px", borderRadius: 10, border: "1px solid var(--line-strong)", fontSize: 12.5 }}
+                                >
+                                  {planIds.map(id => (
+                                    <option key={id} value={id}>{PLANS[id].label} (+{PLANS[id].days}d · {PLANS[id].sends} sends)</option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="admin-btn-approve"
+                                  disabled={busy}
+                                  onClick={() => handleStackPass(acc, stackPlan)}
+                                >
+                                  <PlusCircle size={14} />
+                                  {busy ? "Stacking…" : `Stack +${PLANS[stackPlan].label}`}
+                                </button>
+                              </div>
+
+                              <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "2px 0" }} />
+
+                              <div className="admin-edit-row">
+                                <div className="admin-edit-field">
+                                  <label htmlFor={`tier-${acc.uid}`}>Direct Edit Tier</label>
+                                  <select
+                                    id={`tier-${acc.uid}`}
+                                    value={editTier}
+                                    onChange={e => setEditTier(e.target.value as PlanId | "none")}
+                                  >
+                                    <option value="month">1 Month (3 / 14d)</option>
+                                    <option value="quarter">3 Months (6 / 30d)</option>
+                                    <option value="year">1 Year (12 / 60d)</option>
+                                    <option value="lifetime">Lifetime (20 / 90d)</option>
+                                    <option value="none">None (Revoke Pass)</option>
+                                  </select>
+                                </div>
+                                <div className="admin-edit-field">
+                                  <label htmlFor={`exp-${acc.uid}`}>Expiry Date</label>
+                                  <input
+                                    id={`exp-${acc.uid}`}
+                                    type="date"
+                                    disabled={editTier === "none" || editTier === "lifetime"}
+                                    value={editExpiryDate}
+                                    onChange={e => setEditExpiryDate(e.target.value)}
+                                  />
+                                </div>
+                                <div className="admin-edit-field" style={{ alignContent: "end" }}>
+                                  <label className="admin-edit-check" style={{ textTransform: "none", letterSpacing: 0 }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={editRefill}
+                                      disabled={editTier === "none"}
+                                      onChange={e => setEditRefill(e.target.checked)}
+                                    />
+                                    Reset send quota now
+                                  </label>
+                                </div>
+                              </div>
+
+                              <div className="admin-order-actions">
+                                <button
+                                  type="button"
+                                  className={editTier === "none" ? "admin-btn-danger" : "admin-btn-approve"}
+                                  disabled={busy}
+                                  onClick={() => handleSavePassEdit(acc)}
+                                >
+                                  <Check size={14} />
+                                  {busy ? "Saving…" : editTier === "none" ? "Revoke Pass" : "Save Pass Changes"}
+                                </button>
+                                <button type="button" className="secondary-button" disabled={busy} onClick={() => setEditingUid(null)}>
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {acc.adminEditedAt && (
+                            <p className="admin-review-meta">
+                              Last edited on {formatTime(acc.adminEditedAt)}
+                              {acc.adminEditedBy ? ` by ${acc.adminEditedBy}` : ""}
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </section>
+                )}
+              </>
             )}
           </>
         )}

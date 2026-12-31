@@ -181,7 +181,7 @@ async function extendOpenGifts(uid: string, giftDays: number) {
  * when their current time ends (free trial or earlier pass), so nothing they had is lost, and gifts they've already
  * sent stay open as long as the pass allows.
  */
-export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo" | "polar" | "hitpay" | "manual_qr"; ref: string; amount: string }) {
+export async function grantPass(p: { uid: string; plan: PlanId; provider: "paypal" | "paymongo" | "polar" | "hitpay" | "manual_qr" | "admin"; ref: string; amount: string }) {
   const claimPath = `passClaims/${encodeURIComponent(cleanGiftId(`${p.provider}_${p.ref}`))}`;
   const claim = { uid: p.uid, plan: p.plan, provider: p.provider, ref: p.ref, amount: p.amount, createdAt: Date.now() };
   if (!(await writeIf(claimPath, NO_RECORD, claim))) {
