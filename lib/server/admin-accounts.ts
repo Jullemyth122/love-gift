@@ -1,9 +1,12 @@
-// Server only. Owner-only account & stacked-pass inspector and pass editor for /admin.
+// Server only. Owner-only account & stacked-pass inspector, pass editor, and Gmail notification sender for /admin.
+import nodemailer from "nodemailer";
 import { getGoogleAccessToken } from "./google-auth.ts";
 import { grantPass, statusOf } from "./accounts.ts";
 import { cleanGiftId } from "./gift-store.ts";
 import { ValidationError } from "./manual-qr.ts";
+import { ADMIN_EMAIL } from "../manual-qr.ts";
 import { isPlanId, PLANS, planMs, type PlanId, type TierId } from "../plans.ts";
+import { SITE_NAME, SITE_URL } from "../site.ts";
 
 const NO_RECORD = "null_etag";
 const dbUrl = () =>
@@ -331,4 +334,83 @@ export async function adminEditAccountPass(params: {
     }
   }
   throw new Error("Could not update account pass. Please try again.");
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Sends a clean English pass-ready / quota-refilled email to a buyer via the owner's configured Gmail SMTP. */
+export async function adminEmailAccountUser(params: {
+  uid: string;
+  customNote?: string;
+}): Promise<{ sentTo: string; subject: string }> {
+  const row = await readSingleAccountRow(params.uid);
+  if (!row.email) throw new ValidationError("This account has no email address on file.");
+
+  const gmailUser = process.env.GMAIL_USER?.trim() || ADMIN_EMAIL;
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "") || "";
+  if (!gmailPass) {
+    throw new Error("GMAIL_APP_PASSWORD is not configured on this server.");
+  }
+
+  const tierName =
+    row.tier && row.tier !== "trial" && row.tier in PLANS ? PLANS[row.tier as PlanId].label : "Aphrodite";
+  const expiryText =
+    row.tier === "lifetime"
+      ? "Lifetime (never expires)"
+      : row.passUntil > 0
+        ? new Date(row.passUntil).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+        : "Active";
+
+  const extraNote = String(params.customNote || "").trim().slice(0, 600);
+  const subject = `💐 Your Aphrodite pass & ${row.sendsLeft} fresh gift${row.sendsLeft === 1 ? "" : "s"} are ready!`;
+
+  const defaultIntro =
+    "Thank you so much for reaching out, and we are really sorry for the trouble! We fixed the issue where your previous gift counter didn't reset automatically when your new pass was activated.";
+  const bodyParagraph = extraNote || defaultIntro;
+
+  const textLines = [
+    "Hi there,",
+    "",
+    bodyParagraph,
+    "",
+    `Your ${tierName} pass is active${row.passUntil > 0 && row.tier !== "lifetime" ? ` until ${expiryText}` : ""}, and all ${row.sendsLeft} of ${row.sendLimit} gifts are unlocked and ready to send right now — no extra payment needed.`,
+    "",
+    `Just refresh or open Aphrodite here to send your 3D flower gift: ${SITE_URL}`,
+    "",
+    "Thank you for your patience and for supporting Aphrodite!",
+    `— ${SITE_NAME}`,
+  ];
+
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f3f6fb;font-family:Arial,sans-serif;color:#0e1a2e">
+<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:28px;border:1px solid #dfe7f3">
+<p style="margin:0 0 6px;font-size:12px;color:#637189;text-transform:uppercase;letter-spacing:0.8px">${escapeHtml(SITE_NAME)}</p>
+<h1 style="margin:0 0 14px;font-size:22px;color:#132a52">Your pass &amp; ${row.sendsLeft} fresh gift${row.sendsLeft === 1 ? "" : "s"} are ready! 💐</h1>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.6">${escapeHtml(bodyParagraph)}</p>
+<table style="width:100%;border-collapse:collapse;font-size:14px;margin:16px 0 22px;background:#f8fafd;border-radius:10px">
+<tr><td style="padding:10px 14px;color:#637189">Active Pass</td><td style="padding:10px 14px;font-weight:bold;text-align:right;color:#132a52">${escapeHtml(tierName)}</td></tr>
+<tr><td style="padding:10px 14px;color:#637189">Gifts Ready Now</td><td style="padding:10px 14px;font-weight:bold;text-align:right;color:#177844">${row.sendsLeft} of ${row.sendLimit}</td></tr>
+<tr><td style="padding:10px 14px;color:#637189">Valid Until</td><td style="padding:10px 14px;font-weight:bold;text-align:right;color:#132a52">${escapeHtml(expiryText)}</td></tr>
+</table>
+<p style="margin:0 0 22px;font-size:14.5px;line-height:1.6">Just refresh or open Aphrodite below and you can wrap and send your 3D flower gift right away — no extra payment needed.</p>
+<p style="margin:0 0 20px"><a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background:#1d3a6e;color:#fff;text-decoration:none;padding:12px 24px;border-radius:999px;font-weight:bold">Open Aphrodite</a></p>
+<p style="margin:0;font-size:13px;color:#637189">Thank you for your patience and for supporting ${escapeHtml(SITE_NAME)}!</p>
+</div></body></html>`;
+
+  const transport = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user: gmailUser, pass: gmailPass },
+  });
+  try {
+    await transport.sendMail({
+      from: { name: SITE_NAME, address: gmailUser },
+      to: row.email,
+      subject,
+      text: textLines.join("\n"),
+      html,
+    });
+  } finally {
+    transport.close();
+  }
+
+  return { sentTo: row.email, subject };
 }

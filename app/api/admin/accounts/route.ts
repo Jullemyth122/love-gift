@@ -2,6 +2,7 @@ import { AuthError } from "../../../../lib/server/accounts.ts";
 import { ConflictError, ForbiddenError, ValidationError, verifyAdmin } from "../../../../lib/server/manual-qr.ts";
 import {
   adminEditAccountPass,
+  adminEmailAccountUser,
   adminRefillAccountSends,
   adminStackPass,
   listAdminAccounts,
@@ -51,9 +52,15 @@ export async function POST(request: Request) {
       tier?: string;
       passUntil?: number | null;
       refillSends?: boolean;
+      customNote?: string;
     };
 
     if (!body.uid) throw new ValidationError("Missing account UID.");
+
+    if (body.action === "send_email") {
+      const sent = await adminEmailAccountUser({ uid: body.uid, customNote: body.customNote });
+      return json({ sent });
+    }
 
     if (body.action === "refill") {
       const account = await adminRefillAccountSends(body.uid, admin.email);

@@ -14,6 +14,7 @@ import {
   Copy,
   Layers,
   LogOut,
+  Mail,
   Pencil,
   PlusCircle,
   ReceiptText,
@@ -172,6 +173,7 @@ export default function AdminQrVerificationPage() {
   const [editExpiryDate, setEditExpiryDate] = useState<string>("");
   const [editRefill, setEditRefill] = useState<boolean>(true);
   const [stackPlan, setStackPlan] = useState<PlanId>("month");
+  const [emailNote, setEmailNote] = useState<string>("");
 
   const isAdmin = Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 
@@ -407,6 +409,29 @@ export default function AdminQrVerificationPage() {
       await loadAccounts();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setAccountBusyUid(null);
+    }
+  }
+
+  async function handleSendUnlockEmail(acc: AdminAccountRow, customNote?: string) {
+    if (!user || !acc.email) return;
+    setAccountBusyUid(acc.uid);
+    setError("");
+    setToast("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "send_email", uid: acc.uid, customNote: customNote?.trim() || undefined }),
+      });
+      const data = (await res.json()) as { sent?: { sentTo: string; subject: string }; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not send email.");
+      setEmailNote("");
+      setToast(`Sent English pass-ready email to ${data.sent?.sentTo || acc.email}!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send email.");
     } finally {
       setAccountBusyUid(null);
     }
@@ -873,6 +898,17 @@ export default function AdminQrVerificationPage() {
                                 {busy ? "Updating…" : "Refill Sends Now"}
                               </button>
                             )}
+                            {acc.active && acc.email && (
+                              <button
+                                type="button"
+                                className="admin-btn-subtle"
+                                disabled={busy}
+                                onClick={() => handleSendUnlockEmail(acc, isEditing ? emailNote : undefined)}
+                              >
+                                <Mail size={14} />
+                                {busy ? "Sending…" : "Send Pass Ready Email"}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="admin-btn-subtle"
@@ -962,6 +998,30 @@ export default function AdminQrVerificationPage() {
                                   Cancel
                                 </button>
                               </div>
+
+                              {acc.email && (
+                                <>
+                                  <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "2px 0" }} />
+                                  <div className="admin-reject-box">
+                                    <input
+                                      type="text"
+                                      value={emailNote}
+                                      onChange={e => setEmailNote(e.target.value)}
+                                      placeholder="Optional custom English note (leave blank for default apology + pass-ready message)"
+                                      maxLength={400}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="admin-btn-subtle"
+                                      disabled={busy}
+                                      onClick={() => handleSendUnlockEmail(acc, emailNote)}
+                                    >
+                                      <Mail size={14} />
+                                      {busy ? "Sending…" : `Email ${acc.email}`}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           )}
 
