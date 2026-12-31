@@ -1119,7 +1119,7 @@ export function jirachiCast(cast: {
         pokePending = false;
         if (born < 0) born = t;
         triggerVoice(t, t - born);
-        cast.shootingStars?.triggerWishStar(t);
+        // Keep shooting-star sky animations completely independent when tapping Jirachi (never reset flying stars!).
       }
       update(t);
     },

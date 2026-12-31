@@ -202,7 +202,8 @@ export function decorateLuminousBloom(
     const petalSpots: { pos: THREE.Vector3; normal: THREE.Vector3 }[] = [];
     bloom.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !(mesh.material as THREE.Material).userData?.petal) return;
+      const firstMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (!mesh.isMesh || !(firstMat as THREE.Material | undefined)?.userData?.petal) return;
       const gPos = mesh.geometry.attributes.position, index = mesh.geometry.index;
       const tris = Math.floor((index ? index.count : gPos.count) / 3);
       if (tris <= 0) return;
@@ -480,6 +481,13 @@ export function luminousPortrait(spec: FlowerSpec, kit: Kit): Arrangement {
   const hasBiolum = spec.effects.includes("biolum");
   const first = pick(0);
   const isSpiderLily = first.form === "spiderlily";
+  const isWideBloom = !first.form && (first.kind === "peony" || first.kind === "lotus" || first.kind === "sunflower")
+    || first.form === "hydrangea" || first.form === "protea" || first.form === "solaris" || first.form === "nebulalotus";
+  // Generous horizontal & depth separation for wide multi-bloom portraits (peonies, lotuses, sunflowers) so
+  // lush outer petals NEVER clip or intersect through each other!
+  const sepX = isWideBloom && count >= 2 ? 1.48 : 1.0;
+  const sepY = isWideBloom && count >= 2 ? 1.24 : 1.0;
+  const sepZ = isWideBloom && count >= 2 ? 1.85 : 1.0;
 
   type StemSlot = { x: number; y: number; z: number; tiltX: number; tiltZ: number; yaw: number; scale: number; leanX: number };
   const layouts: Record<number, StemSlot[]> = {
@@ -498,13 +506,13 @@ export function luminousPortrait(spec: FlowerSpec, kit: Kit): Arrangement {
       },
     ],
     2: [
-      { x: -0.36, y: 0.20, z: 0.10, tiltX: 0.72, tiltZ: 0.14, yaw: 0.20, scale: 1.08, leanX: -0.14 },
-      { x: 0.38, y: -0.14, z: -0.04, tiltX: 0.74, tiltZ: -0.18, yaw: -0.22, scale: 1.00, leanX: 0.16 },
+      { x: -0.46 * sepX, y: 0.26 * sepY, z: 0.16 * sepZ, tiltX: 0.72, tiltZ: 0.15, yaw: 0.22, scale: isWideBloom ? 0.96 : 1.06, leanX: -0.18 },
+      { x: 0.48 * sepX, y: -0.20 * sepY, z: -0.16 * sepZ, tiltX: 0.74, tiltZ: -0.18, yaw: -0.24, scale: isWideBloom ? 0.90 : 0.98, leanX: 0.20 },
     ],
     3: [
-      { x: -0.06, y: 0.30, z: 0.06, tiltX: 0.68, tiltZ: 0.06, yaw: 0.08, scale: 1.06, leanX: -0.04 },
-      { x: 0.56, y: -0.08, z: 0.12, tiltX: 0.72, tiltZ: -0.20, yaw: -0.24, scale: 0.96, leanX: 0.22 },
-      { x: -0.56, y: -0.20, z: -0.06, tiltX: 0.70, tiltZ: 0.22, yaw: 0.26, scale: 0.92, leanX: -0.22 },
+      { x: -0.04, y: 0.36 * sepY, z: -0.18 * sepZ, tiltX: 0.68, tiltZ: 0.05, yaw: 0.06, scale: isWideBloom ? 0.92 : 1.04, leanX: -0.04 },
+      { x: 0.64 * sepX, y: -0.12 * sepY, z: 0.20 * sepZ, tiltX: 0.72, tiltZ: -0.20, yaw: -0.24, scale: isWideBloom ? 0.86 : 0.95, leanX: 0.24 },
+      { x: -0.64 * sepX, y: -0.22 * sepY, z: 0.14 * sepZ, tiltX: 0.70, tiltZ: 0.22, yaw: 0.26, scale: isWideBloom ? 0.84 : 0.91, leanX: -0.24 },
     ],
     4: [
       { x: -0.18, y: 0.28, z: 0.16, tiltX: 0.78, tiltZ: 0.12, yaw: 0.14, scale: 1.06, leanX: -0.08 },
@@ -573,7 +581,7 @@ export function luminousPortrait(spec: FlowerSpec, kit: Kit): Arrangement {
     head.position.set(slot.x, slot.y, slot.z);
     const rx = sunflower ? 1.12 : slot.tiltX;
     head.rotation.set(rx, slot.yaw, slot.tiltZ, "YXZ");
-    const headSc = slot.scale * headScale[kind] * (form ? (formScale[form] ?? 1) : 1) * (kind === "peony" && !form ? 1.24 : 1);
+    const headSc = slot.scale * headScale[kind] * (form ? (formScale[form] ?? 1) : 1) * (kind === "peony" && !form ? (count === 1 ? 1.18 : 1.0) : 1);
     head.scale.setScalar(headSc);
     holder.add(head);
     head.updateMatrix();
@@ -708,13 +716,13 @@ export function luminousPortrait(spec: FlowerSpec, kit: Kit): Arrangement {
 
   // Tight cinematic macro framing matching Reference Images 1, 2 & 3 with clean headroom & visible botanical stem/leaves!
   const isSingleHero = count === 1;
-  const spreadX = isSingleHero ? 0.78 : count === 2 ? 1.08 : count === 3 ? 1.26 : 1.48;
+  const spreadX = isSingleHero ? 0.84 : count === 2 ? (isWideBloom ? 1.42 : 1.18) : count === 3 ? (isWideBloom ? 1.62 : 1.34) : 1.56;
   const camDist = isSingleHero
     ? (hasPrism ? 4.55 : hasCrystal ? 5.25 : 4.55)
     : count === 2
-      ? 4.95
+      ? (isWideBloom ? 5.45 : 5.05)
       : count === 3
-        ? 5.25
+        ? (isWideBloom ? 5.85 : 5.35)
         : isSpiderLily
           ? 5.65
           : 5.55;

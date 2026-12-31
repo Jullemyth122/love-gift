@@ -882,6 +882,13 @@ export function createShootingStars(options: {
     update,
     triggerWishStar(time: number) {
       const now = time > 0 ? time : latestTime;
+      // Never interrupt or reset shooting stars that are already mid-flight!
+      const heroBusy = slots.slice(0, 3).some(s => s.active);
+      if (heroBusy) {
+        const freeAmbient = slots.slice(3).find(s => !s.active);
+        if (freeAmbient) spawnAmbientStar(now);
+        return;
+      }
       spawnScene7Trio(now);
       lastWishTrigger = now;
       nextHeroAt = Math.max(nextHeroAt, now + 7.2);

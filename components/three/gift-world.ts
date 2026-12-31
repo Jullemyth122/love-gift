@@ -968,9 +968,14 @@ export function createGiftWorld(host: HTMLElement, options: {
     const reach = Number.isFinite(view.top) ? Math.max(0, view.top - view.above) : 0;
     const tall = Math.min(designed * 1.6, (reach * 1.12) / Math.tan(halfHeight));
     const cinemaPull = cinemaLook === "film" ? 0.8 : cinemaLook ? 0.88 : 1;
-    const rawDist = Math.max(designed, (view.radius * 1.08) / Math.tan(halfWidth), tall) * zoom * cinemaPull;
+    // Never let maxDistance crop the subject horizontally on narrow portrait phones (aspect < 1)!
+    const fitWidthDist = (view.radius * (visibleAspect < 0.9 ? 1.22 : 1.08)) / Math.tan(halfWidth);
+    const rawDist = Math.max(designed, fitWidthDist, tall) * zoom * cinemaPull;
     const maxAllowedDist = current?.cameraLimits?.maxDistance;
-    const distance = maxAllowedDist ? Math.min(rawDist, maxAllowedDist) : rawDist;
+    const effectiveMaxDist = maxAllowedDist
+      ? Math.max(maxAllowedDist, fitWidthDist * Math.max(1.06, zoom))
+      : undefined;
+    const distance = effectiveMaxDist ? Math.min(rawDist, effectiveMaxDist) : rawDist;
     const targetY = floor + view.above;
     // The camera looks down at the target from a fixed height; dragging slides it (below), never tilts or orbits it.
     // The scene and its ground never tilt, so nothing can swing down through the floor.

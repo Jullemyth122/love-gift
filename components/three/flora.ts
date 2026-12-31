@@ -668,20 +668,65 @@ export function roseHeadGeometry(openness: number, seed: number, peony = false, 
 export function peonyHeadGeometry(openness: number, seed: number, open = false) {
   const rnd = random(seed), parts: THREE.BufferGeometry[] = [], o = openness;
   const jitter = (amount: number) => (rnd() - 0.5) * amount;
-  const radius = open ? 0.40 : 0.37, middle = open ? 0.08 : 0.23;
+  if (open) {
+    // True layered garden peony: every petal originates cleanly from the base receptacle (zero floating lower petals
+    // or empty gaps!), scaling strictly from small, tight cupped heart petals in the center outward to broad,
+    // gracefully sweeping outer guard petals!
+    // [count, width, length, tiltRad, radialBase, baseY, cup, curl, reflex, ripple, frill, shade]
+    const openRings: [number, number, number, number, number, number, number, number, number, number, number, number][] = [
+      [5,  0.22, 0.25, 0.16, 0.024, 0.065, 0.11, 0.34, 0.02, 0.085, 0.055, 0.84],
+      [7,  0.29, 0.31, 0.30, 0.040, 0.052, 0.14, 0.28, 0.04, 0.076, 0.052, 0.88],
+      [8,  0.37, 0.37, 0.46, 0.058, 0.038, 0.18, 0.22, 0.08, 0.068, 0.048, 0.91],
+      [9,  0.45, 0.43, 0.64, 0.078, 0.024, 0.22, 0.17, 0.12, 0.060, 0.042, 0.94],
+      [9,  0.53, 0.49, 0.82, 0.098, 0.012, 0.26, 0.13, 0.16, 0.052, 0.036, 0.97],
+      [8,  0.60, 0.54, 1.00, 0.116, 0.002, 0.30, 0.10, 0.20, 0.044, 0.028, 0.99],
+      [7,  0.66, 0.58, 1.16, 0.130, -0.008, 0.34, 0.08, 0.24, 0.038, 0.022, 1.00],
+    ];
+    openRings.forEach(([count, width, length, tilt, rad, baseY, cup, curl, reflex, ripple, frill, shade], r) => {
+      const ringT = r / (openRings.length - 1);
+      for (let k = 0; k < count; k++) {
+        const w = width * (0.93 + rnd() * 0.14);
+        const l = length * (0.93 + rnd() * 0.14);
+        const petal = petalGeometry({
+          width: w,
+          length: l,
+          cup,
+          curl,
+          reflex,
+          roll: 0.08 + 0.10 * (1 - ringT),
+          seed: rnd() * 14,
+          shade,
+          tip: 0,
+          baseWidth: 0.34 + 0.12 * (1 - ringT),
+          ripple,
+          twist: jitter(0.28 * (1 - ringT * 0.5)),
+          frill,
+        }, 16, 14);
+        const a = ((k + (r % 2) * 0.5) / count) * Math.PI * 2 + r * 0.46 + jitter(0.14);
+        petal.rotateX(tilt + jitter(0.06));
+        petal.translate(0, baseY + jitter(0.006), rad);
+        petal.rotateY(a);
+        parts.push(petal);
+      }
+    });
+    const ranges: { start: number; count: number }[] = [];
+    let cursor = 0;
+    for (const part of parts) {
+      const c = part.index ? part.index.count : part.attributes.position.count;
+      ranges.push({ start: cursor, count: c });
+      cursor += c;
+    }
+    const head = mergeGeometries(parts)!;
+    head.userData.petalRanges = ranges;
+    parts.forEach(part => part.dispose());
+    return head;
+  }
+
+  const radius = 0.37, middle = 0.23;
   const basis = new THREE.Matrix4(), up = new THREE.Vector3(), out = new THREE.Vector3(), side = new THREE.Vector3();
   // Rings from the bottom up: count, where their bases sit (radians from the crown), width, length, how far their tips
   // lift off the ball (radians), how crinkled they are (0–1).
-  const rings: [number, number, number, number, number, number][] = open ? [
-    // Wide open chalice silhouette matching Reference Image 1: broad, drooping/flaring outer guard petals cradling
-    // 5 lush ruffled cupped inner tiers that open cleanly at the top to reveal the luminous crystal-dew heart!
-    [6, 2.52, 0.72, 0.56, 0.96, 0.22],
-    [7, 2.22, 0.74, 0.58, 0.84, 0.32],
-    [8, 1.92, 0.64, 0.52, 0.66, 0.48],
-    [9, 1.60, 0.52, 0.46, 0.54, 0.64],
-    [10, 1.28, 0.42, 0.38, 0.44, 0.80],
-    [9, 0.98, 0.32, 0.30, 0.36, 0.94],
-  ] : [
+  const rings: [number, number, number, number, number, number][] = [
     [5, 2.8, 0.46, 0.34, 0.1, 0],
     [5, 2.5, 0.64, 0.52, 0.08 + 0.12 * o, 0],
     [6, 2.2, 0.58, 0.48, 0.1 + 0.12 * o, 0.15],
@@ -698,10 +743,10 @@ export function peonyHeadGeometry(openness: number, seed: number, open = false) 
     for (let k = 0; k < count; k++) {
       const l = length * (0.9 + rnd() * 0.2);
       const petal = petalGeometry({
-        width: width * (0.9 + rnd() * 0.2), length: l, cup: ball * (open ? (0.95 - 0.32 * crinkle) : (0.75 - 0.25 * crinkle)), curl: (open ? 0.30 : 0.5) * l / ball, reflex: open ? 0.26 * (1 - crinkle * 0.65) : 0, roll: 0.06 + 0.14 * crinkle,
-        seed: rnd() * 10, shade: open ? (0.96 - 0.10 * crinkle) : (0.98 - 0.12 * crinkle), tip: 0, baseWidth: 0.32 + 0.16 * crinkle, ripple: 0.042 + 0.095 * crinkle,
-        twist: jitter(0.68 * crinkle), frill: (open ? 0.088 : 0.03) * Math.max(open ? 0.45 : 0, crinkle),
-      }, open ? 18 : 16, open ? 14 : 12);
+        width: width * (0.9 + rnd() * 0.2), length: l, cup: ball * (0.75 - 0.25 * crinkle), curl: 0.5 * l / ball, reflex: 0, roll: 0.06 + 0.14 * crinkle,
+        seed: rnd() * 10, shade: 0.98 - 0.12 * crinkle, tip: 0, baseWidth: 0.32 + 0.16 * crinkle, ripple: 0.042 + 0.095 * crinkle,
+        twist: jitter(0.68 * crinkle), frill: 0.03 * Math.max(0, crinkle),
+      }, 16, 12);
       petal.rotateX(lift + jitter(0.12 + 0.18 * crinkle));
       // Stand it on the ball: its length up the meridian toward the crown, its back facing out.
       const polar = Math.max(0.12, from + jitter(0.1)), turn = ((k + (r % 2) * 0.5) / count) * Math.PI * 2 + r * 0.6 + jitter(0.25);
@@ -724,11 +769,11 @@ export function peonyHeadGeometry(openness: number, seed: number, open = false) 
   head.userData.petalRanges = ranges;
   parts.forEach(part => part.dispose());
   // A double peony sits a little wider than it is tall, its crown rounded rather than tall.
-  return open ? head : head.scale(1, 0.86, 1);
+  return head.scale(1, 0.86, 1);
 }
 
 /** How high in an open peony its stamens stand. */
-export const PEONY_HEART = 0.38;
+export const PEONY_HEART = 0.12;
 
 /** A single leaflet with a serrated edge, folded along its midrib. */
 export function leafletGeometry(length: number, width: number, fold = 0.35, arch = 0.18) {
