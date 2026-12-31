@@ -104,7 +104,11 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
         : ht.color ? `Giant ${ht.color} tree`
         : "Giant oak tree",
     );
-    tags.push("Flower planet");
+    if (ht.hangingPhotos) tags.push("Hanging photos");
+    if (ht.hangingLanterns) tags.push("Hanging lanterns");
+    if (ht.fairyLights) tags.push("Fairy lights");
+    if (ht.torches) tags.push("Torches");
+    if (!ht.hangingPhotos && !ht.hangingLanterns && !ht.fairyLights && !ht.torches) tags.push("Flower planet");
   }
   if (spec.heartStems) tags.push("Heart stems");
   if (spec.robotFestive?.hat && spec.robotFestive?.cape) tags.push("Santa hat & cape");

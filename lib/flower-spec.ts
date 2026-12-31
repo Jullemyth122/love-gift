@@ -40,6 +40,14 @@ export interface HeroTreeSpec {
   flowerPlanet?: boolean;
   /** True when user explicitly asked for sakura / cherry / flowering blossoms on the tree canopy. */
   blossoms?: boolean;
+  /** Hanging memory Polaroids dangling from real oak boughs ("hanging photos", "photo tree", "memories on the tree"). */
+  hangingPhotos?: boolean;
+  /** Warm glowing lanterns dangling on cords from real lower/mid boughs ("hanging lanterns", "tree lanterns"). */
+  hangingLanterns?: boolean;
+  /** Draped warm twinkling fairy/string lights across the oak boughs ("fairy lights", "string lights", "tree lights"). */
+  fairyLights?: boolean;
+  /** Carved wooden garden/tiki torches with flickering flames planted around the meadow clearing ("torches", "tiki torches"). */
+  torches?: boolean;
 }
 export type Mood = "tender" | "apology" | "longing" | "passion" | "joy" | "gratitude" | "serene";
 export type Shade = "deep" | "true" | "soft";
@@ -1296,6 +1304,22 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     if (isWinterTree && !/\b(?:no\s+snow|without\s+snow)\b/i.test(lowerAll)) {
       weather.add("snow");
     }
+    const askedHangingPhotos = /\b(?:hanging\s+(?:photos?|pictures?|polaroids?|memories)|(?:photos?|pictures?|polaroids?|memories)\s+(?:hanging\s+)?(?:on|from|in)\s+(?:the\s+)?(?:tree|oak|branches?|boughs?)|photo\s+tree|memory\s+tree)\b/i.test(lowerAll);
+    const askedHangingLanterns = /\b(?:hanging\s+lanterns?|tree\s+lanterns?|lanterns?\s+(?:hanging\s+)?(?:on|from|in)\s+(?:the\s+)?(?:tree|oak|branches?|boughs?)|paper\s+lanterns?)\b/i.test(lowerAll)
+      || (/\blanterns?\b/i.test(lowerAll) && !/\b(?:floating|sky|wish|photo|new\s+year|hillside)\s+(?:\w+\s+)?lanterns?\b/i.test(lowerAll));
+    const askedFairyLights = /\b(?:fairy\s+lights?|string\s+lights?|tree\s+lights?|twinkle\s+lights?|warm\s+lights?|hanging\s+lights?|glowing\s+lights?|lights?\s+(?:on|in|draped)\s+(?:the\s+)?(?:tree|oak|branches?))\b/i.test(lowerAll);
+    const askedTorches = /\b(?:tiki\s+torch(?:es)?|fire\s+torch(?:es)?|flaming\s+torch(?:es)?|garden\s+torch(?:es)?|torch\s+lights?|torch(?:es)?)\b/i.test(lowerAll);
+    if (askedHangingLanterns && !/\b(?:floating|sky|wish)\s+(?:\w+\s+)?lanterns?\b/i.test(lowerAll)) {
+      effects.delete("skylanterns");
+    }
+    if (askedHangingPhotos) {
+      photos = true;
+      if (!/\b(?:fairy[-\s]?light\s+string|string\s+lights?|heart\s+of\s+photos?|scrapbook|board|arch|halo|moon[-\s]?gate|wish\s+lanterns?|photo\s+lanterns?)\b/i.test(lowerAll)) {
+        layout = "tucked";
+      }
+    }
+    // Keep the towering oak centerpiece even when "lanterns" was mentioned alongside "field/meadow"
+    settings.delete("lanternhill");
     heroTree = {
       season,
       ...(treeColor ? { color: treeColor } : {}),
@@ -1303,6 +1327,10 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
       lone: askedBigTree || askedFlowerPlanet,
       ...(askedFlowerPlanet ? { flowerPlanet: true } : {}),
       ...(isSakuraTree ? { blossoms: true } : {}),
+      ...(askedHangingPhotos ? { hangingPhotos: true } : {}),
+      ...(askedHangingLanterns ? { hangingLanterns: true } : {}),
+      ...(askedFairyLights ? { fairyLights: true } : {}),
+      ...(askedTorches ? { torches: true } : {}),
     };
     if (!explicitContainer) {
       setting = "meadow";
@@ -2132,7 +2160,13 @@ export function describeSpec(spec: FlowerSpec) {
       ...(spec.bursts ?? []).map(b => burstWords[b].tag),
       ...(spec.style ? [styleTags[spec.style]] : []),
       ...(spec.setting === "vase" && spec.vaseStyle === "cotton" ? ["Cotton cloth vase"] : spec.setting === "vase" && spec.vaseStyle === "ceramic" ? ["Ceramic vase"] : []),
-      ...(spec.heroTree ? [spec.heroTree.season === "sakura" ? "Sakura tree" : spec.heroTree.season === "autumn" ? "Autumn oak" : spec.heroTree.season === "winter" ? "Winter oak" : spec.heroTree.season === "spring" ? "Spring oak" : "Lone oak tree"] : []),
+      ...(spec.heroTree ? [
+        spec.heroTree.season === "sakura" ? "Sakura tree" : spec.heroTree.season === "autumn" ? "Autumn oak" : spec.heroTree.season === "winter" ? "Winter oak" : spec.heroTree.season === "spring" ? "Spring oak" : "Lone oak tree",
+        ...(spec.heroTree.hangingPhotos ? ["Hanging photos"] : []),
+        ...(spec.heroTree.hangingLanterns ? ["Hanging lanterns"] : []),
+        ...(spec.heroTree.fairyLights ? ["Fairy lights"] : []),
+        ...(spec.heroTree.torches ? ["Torches"] : []),
+      ] : []),
       ...(spec.spectrum ? [spectrumTags[spec.spectrum]] : []),
       ...(spec.cinema ? [cinemaTags[spec.cinema]] : []),
       ...(spec.santaSleigh ? ["Papercraft Santa sleigh"] : []),

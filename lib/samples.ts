@@ -361,8 +361,10 @@ export const sampleGroups: SampleGroup[] = [
 export const guideGroups: SampleGroup[] = [
   {
     title: "Giant Oak & Flower Planet",
-    tip: "Say “one big tree”, “giant oak”, “sakura tree”, “autumn tree”, “winter tree”, or any color tree (“blue big tree”, “lavender blossom tree”) + any flowers, sky, weather, or character. The lone towering oak stands 5×–8× taller than the flower carpet below with zero distracting background trees.",
+    tip: "Say “one big tree”, “giant oak”, “sakura tree”, “autumn tree”, “winter tree”, or any color tree + “with hanging photos”, “with hanging lanterns”, “with fairy lights”, “with torches”, or any flowers, cats, blocky characters, or sky. Swipe or tap the oak crown to sway branches and shake loose leaves!",
     prompts: [
+      "One big oak tree with hanging photos and warm hanging lanterns in a field of red roses at sunset",
+      "One big sakura tree with fairy lights and torches in a field of white lilies by moonlight",
       "One big oak tree in a field full of golden sunflowers",
       "One big sakura tree in a field of pink peonies at sunset",
       "One big autumn oak tree in a field of orange marigolds at golden hour",
@@ -370,6 +372,7 @@ export const guideGroups: SampleGroup[] = [
       "One big lavender blossom tree in a field of white tulips under shooting stars",
       "One big spring oak tree in a flower planet of colorful wildflowers with butterflies",
       "One big tree in a field of red tulips with Wall-E and Eve at sunset",
+      "One big tree in a field of red roses with a blocky couple and a ginger cat",
       "One big sakura tree with Jirachi under shooting stars and fireflies",
     ],
   },

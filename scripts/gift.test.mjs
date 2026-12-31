@@ -115,7 +115,7 @@ test('every sample prompt grows a real scene with a named flower, named robots, 
   // (A Christmas gift or low-poly Christmas diorama is a scene of its own: flowers only if named.)
   const present=readConcepts(prompt).some(m=>m.concept.group==='present'||m.concept.group==='diorama');
   // (So is the sea or a botanical holiday Christmas tree: with no flower named, the scene is the gift.)
-  const sea=flowerSpec(prompt).setting==='underwater'||flowerSpec(prompt).setting==='holidaytree';
+  const sea=flowerSpec(prompt).setting==='underwater'||flowerSpec(prompt).setting==='holidaytree'||Boolean(flowerSpec(prompt).heroTree);
   assert.ok(flowers.length>0||robots.length>0||present||sea,`no flower, robot, Christmas gift/diorama, holiday tree or sea understood in: ${prompt}`);
  }
  assert.ok(allSamples.length>=80);
@@ -1848,4 +1848,24 @@ test('Hero Realistic 3D Oak Tree stands lone centerpiece across oak, sakura, aut
  const xmas=flowerSpec('Classic fir Christmas tree in a snowy village');
  assert.equal(xmas.setting,'holidaytree');
  assert.equal(xmas.heroTree,undefined);
+
+ // Hanging photos, hanging lanterns, fairy lights, torches, blocky Minecraft people & cats all combine cleanly with the Hero Oak!
+ const hung=flowerSpec('One big oak tree with hanging photos and warm hanging lanterns at sunset');
+ assert.equal(hung.setting,'meadow');
+ assert.equal(hung.heroTree?.hangingPhotos,true);
+ assert.equal(hung.heroTree?.hangingLanterns,true);
+ assert.equal(hung.collage?.layout,'tucked');
+ assert.ok(!hung.effects.includes('skylanterns'));
+
+ const lightsTorches=flowerSpec('One big sakura tree with fairy lights and torches by moonlight');
+ assert.equal(lightsTorches.heroTree?.season,'sakura');
+ assert.equal(lightsTorches.heroTree?.fairyLights,true);
+ assert.equal(lightsTorches.heroTree?.torches,true);
+ assert.equal(lightsTorches.sky,'night');
+
+ const blockyCats=flowerSpec('One big tree in a field of red roses with a blocky couple and a ginger cat');
+ assert.equal(blockyCats.setting,'meadow');
+ assert.ok(blockyCats.heroTree?.lone);
+ assert.ok(blockyCats.creatures.some(c=>c.kind==='blocky'));
+ assert.ok(blockyCats.creatures.some(c=>c.kind==='cat'));
 });

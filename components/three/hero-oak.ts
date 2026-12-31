@@ -6,8 +6,19 @@
 //  · Full season & color support: English Oak summer, spring, delicate 5-petal sakura, multi-hue autumn, snowy winter & any custom color!
 import * as THREE from "three";
 import { mix, toneFor, type ColorName, type HeroTreeSeason } from "@/lib/flower-spec";
-import { random } from "./flora";
+import { random, softDisc } from "./flora";
 import { OakSway } from "./oak-sway";
+
+export interface TreePhotoAnchor {
+  /** Branch attachment point in tree-group space (relative to heroOak.group origin). */
+  x: number;
+  y: number;
+  z: number;
+  /** Twine cord drop length from branch down to top of the hanging Polaroid. */
+  drop: number;
+  /** Natural yaw so the hanging Polaroid faces warmly toward the viewer. */
+  yaw: number;
+}
 
 export interface HeroOakOptions {
   season: HeroTreeSeason;
@@ -22,6 +33,12 @@ export interface HeroOakOptions {
   seed?: number;
   wind?: { value: number };
   blossoms?: boolean;
+  /** Warm glowing lanterns hanging on cords from real lower/mid oak boughs. */
+  hangingLanterns?: boolean;
+  /** Draped catenary fairy/string lights twinkling gently across the oak boughs. */
+  fairyLights?: boolean;
+  /** Carved dark-wood & wrought-iron flaming meadow torches encircling the clearing. */
+  torches?: boolean;
 }
 
 export interface HeroOakHandle {
@@ -29,6 +46,8 @@ export interface HeroOakHandle {
   update: (timeSec: number, dtSec?: number) => void;
   /** Interactive canopy brush/tap: ray & push direction in WORLD space; physically bends branches & shakes loose leaves! */
   brushWorld: (worldOrigin: THREE.Vector3, worldDir: THREE.Vector3, worldPush: THREE.Vector3, force: number, wide?: number) => boolean;
+  /** Returns well-spaced lower-bough hang points (in heroOak.group space) for dangling Polaroids cleanly under the canopy. */
+  getPhotoAnchors: (count: number) => TreePhotoAnchor[];
   dispose: () => void;
   ready: Promise<void>;
 }
@@ -811,6 +830,7 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
   const ownedGeometries: THREE.BufferGeometry[] = [];
   const borrowedInstGeos: THREE.InstancedBufferGeometry[] = [];
   const ownedTextures: THREE.Texture[] = [];
+  const accessoryUpdaters: ((timeSec: number) => void)[] = [];
   let sway: OakSway | null = null;
   let treeRoot: THREE.Group | null = null;
   let lastTime = -1;
@@ -942,6 +962,7 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.userData.noAO = true;
+      mesh.userData.noFrame = true; // CPU vertex coords are unit quads before GPU sway displacement!
       root.add(mesh);
     }
 
@@ -988,12 +1009,378 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
     looseMesh.instanceMatrix.needsUpdate = true;
     group.add(looseMesh);
 
+    // 4. Optional Batched Tree Accessories (real branch anchors from OakSway, ~2-4 draw calls each, 0 shadow passes!)
+    const boughPts: THREE.Vector3[] = [];
+    for (let i = 0; i < oakSway.n; i++) {
+      const rx = oakSway.root[i * 3], ry = oakSway.root[i * 3 + 1], rz = oakSway.root[i * 3 + 2];
+      const tx = oakSway.tip[i * 3], ty = oakSway.tip[i * 3 + 1], tz = oakSway.tip[i * 3 + 2];
+      for (const f of [0.42, 0.72]) {
+        const px = (rx + (tx - rx) * f) * scaleFactor;
+        const py = (ry + (ty - ry) * f + 0.032) * scaleFactor;
+        const pz = (rz + (tz - rz) * f) * scaleFactor;
+        const rad = Math.hypot(px, pz);
+        if (py >= targetHeight * 0.34 && py <= targetHeight * 0.66 && rad >= 0.95 && rad <= 2.95) {
+          boughPts.push(new THREE.Vector3(px, py, pz));
+        }
+      }
+    }
+    const pickSpacedBoughs = (want: number, minDist: number, frontBias: boolean): THREE.Vector3[] => {
+      const cands = boughPts
+        .filter((p) => !frontBias || p.z > -0.85)
+        .sort((a, b) => (frontBias ? (b.z - a.z) * 0.6 + (a.y - b.y) * 0.4 : a.y - b.y));
+      const picked: THREE.Vector3[] = [];
+      for (let pass = 0; pass < 2 && picked.length < want; pass++) {
+        const md = pass === 0 ? minDist : minDist * 0.58;
+        // Spread around azimuth buckets so lanterns/lights balance left, center, and right of the crown!
+        for (let k = 0; k < want * 3 && picked.length < want; k++) {
+          const idx = (k * 17 + Math.floor(rnd() * 7)) % Math.max(1, cands.length);
+          const p = cands[idx];
+          if (!p) break;
+          if (picked.every((q) => q.distanceTo(p) >= md)) picked.push(p.clone());
+        }
+      }
+      // Safe deterministic fallback on lower skirt if needed
+      while (picked.length < want) {
+        const a = (picked.length / Math.max(1, want)) * Math.PI * (frontBias ? 1.35 : 2) - (frontBias ? Math.PI * 0.675 : 0);
+        const rad = 1.45 + (picked.length % 3) * 0.48;
+        picked.push(new THREE.Vector3(Math.sin(a) * rad, targetHeight * (0.40 + (picked.length % 3) * 0.06), Math.cos(a) * rad));
+      }
+      return picked;
+    };
+
+    if (options.hangingLanterns) {
+      const count = options.lite ? 9 : 14;
+      const anchors = pickSpacedBoughs(count, 0.85, false);
+      const cordGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 1, 4);
+      const capGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.045, 8);
+      const bodyGeo = new THREE.SphereGeometry(0.115, 12, 10);
+      bodyGeo.scale(0.88, 1.32, 0.88);
+      ownedGeometries.push(cordGeo, capGeo, bodyGeo);
+
+      const cordMat = new THREE.MeshStandardMaterial({ color: "#2b2119", roughness: 0.92 });
+      const capMat = new THREE.MeshStandardMaterial({ color: "#3d2b1f", roughness: 0.48, metalness: 0.55 });
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: "#ffe7bd",
+        emissive: new THREE.Color("#ff9b30"),
+        emissiveIntensity: options.night ? 2.15 : options.sunset ? 1.55 : 1.15,
+        roughness: 0.58,
+      });
+      ownedMaterials.push(cordMat, capMat, bodyMat);
+
+      const cordMesh = new THREE.InstancedMesh(cordGeo, cordMat, count);
+      const capMesh = new THREE.InstancedMesh(capGeo, capMat, count * 2);
+      const bodyMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
+      for (const m of [cordMesh, capMesh, bodyMesh]) {
+        m.frustumCulled = false;
+        m.userData.noAO = true;
+        m.userData.noFrame = true;
+      }
+
+      const haloPositions = new Float32Array(count * 3);
+      const haloGeo = new THREE.BufferGeometry();
+      haloGeo.setAttribute("position", new THREE.BufferAttribute(haloPositions, 3));
+      const haloTex = softDisc("rgba(255,214,132,0.92)", "rgba(255,148,48,0)");
+      ownedGeometries.push(haloGeo);
+      ownedTextures.push(haloTex);
+      const haloMat = new THREE.PointsMaterial({
+        map: haloTex,
+        size: options.night ? 1.35 : options.sunset ? 1.0 : 0.72,
+        transparent: true,
+        opacity: options.night ? 0.78 : options.sunset ? 0.55 : 0.34,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      ownedMaterials.push(haloMat);
+      const haloPts = new THREE.Points(haloGeo, haloMat);
+      haloPts.frustumCulled = false;
+      haloPts.userData.noAO = true;
+      haloPts.userData.noFrame = true;
+
+      const warmTint = new THREE.Color();
+      const lItems = anchors.map((anc, i) => {
+        const drop = 0.42 + ((i * 37) % 10) * 0.068;
+        warmTint.set(i % 3 === 0 ? "#fff1cc" : i % 3 === 1 ? "#ffd591" : "#ffbe73");
+        bodyMesh.setColorAt(i, warmTint);
+        return { anc, drop, phase: rnd() * Math.PI * 2, sc: 0.88 + rnd() * 0.28 };
+      });
+      if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+
+      const canopyGlow = new THREE.PointLight("#ffad4e", options.night ? 4.2 : options.sunset ? 2.4 : 1.1, 10, 1.8);
+      canopyGlow.position.set(0, targetHeight * 0.36, 0.65);
+      canopyGlow.castShadow = false;
+      group.add(cordMesh, capMesh, bodyMesh, haloPts, canopyGlow);
+
+      accessoryUpdaters.push((t) => {
+        for (let i = 0; i < lItems.length; i++) {
+          const it = lItems[i];
+          const swX = Math.sin(t * 1.15 + it.phase) * 0.065;
+          const swZ = Math.cos(t * 0.92 + it.phase * 1.3) * 0.048;
+          const bx = it.anc.x + Math.sin(swX) * it.drop;
+          const by = it.anc.y - Math.cos(swX) * it.drop;
+          const bz = it.anc.z + Math.sin(swZ) * it.drop;
+
+          lp.set((it.anc.x + bx) * 0.5, (it.anc.y + by) * 0.5, (it.anc.z + bz) * 0.5);
+          lq.setFromEuler(le.set(swZ, 0, -swX));
+          ls.set(1, it.drop, 1);
+          cordMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+
+          lp.set(bx, by - 0.14 * it.sc, bz);
+          lq.setFromEuler(le.set(swZ * 0.8, t * 0.18 + it.phase, -swX * 0.8));
+          ls.setScalar(it.sc);
+          bodyMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+
+          // Top & bottom bronze caps
+          lp.set(bx, by - 0.005 * it.sc, bz);
+          ls.setScalar(it.sc);
+          capMesh.setMatrixAt(i * 2, lm.compose(lp, lq, ls));
+          lp.set(bx, by - 0.28 * it.sc, bz);
+          ls.set(it.sc * 0.82, it.sc * 0.82, it.sc * 0.82);
+          capMesh.setMatrixAt(i * 2 + 1, lm.compose(lp, lq, ls));
+
+          haloPositions[i * 3] = bx;
+          haloPositions[i * 3 + 1] = by - 0.14 * it.sc;
+          haloPositions[i * 3 + 2] = bz;
+        }
+        cordMesh.instanceMatrix.needsUpdate = true;
+        capMesh.instanceMatrix.needsUpdate = true;
+        bodyMesh.instanceMatrix.needsUpdate = true;
+        haloGeo.attributes.position.needsUpdate = true;
+        canopyGlow.intensity = (options.night ? 4.0 : options.sunset ? 2.2 : 1.0) * (0.94 + 0.06 * Math.sin(t * 2.3));
+      });
+    }
+
+    if (options.fairyLights) {
+      const nodes = pickSpacedBoughs(14, 0.82, true)
+        .sort((a, b) => Math.atan2(a.x, a.z) - Math.atan2(b.x, b.z));
+      const wirePts: number[] = [];
+      const bulbPos: THREE.Vector3[] = [];
+      const perSpan = options.lite ? 6 : 9;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        const b = nodes[(i + 1) % nodes.length];
+        if (a.distanceTo(b) > 3.6) continue;
+        const sag = 0.26 + (i % 3) * 0.12;
+        let prev = a.clone();
+        for (let s = 1; s <= perSpan; s++) {
+          const u = s / perSpan;
+          const p = new THREE.Vector3().lerpVectors(a, b, u);
+          p.y -= Math.sin(u * Math.PI) * sag;
+          wirePts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+          if (s < perSpan) bulbPos.push(p.clone());
+          prev = p;
+        }
+      }
+      if (bulbPos.length) {
+        const wireGeo = new THREE.BufferGeometry();
+        wireGeo.setAttribute("position", new THREE.Float32BufferAttribute(wirePts, 3));
+        const wireMat = new THREE.LineBasicMaterial({ color: "#2d241c", transparent: true, opacity: 0.72 });
+        ownedGeometries.push(wireGeo);
+        ownedMaterials.push(wireMat);
+        const wireLines = new THREE.LineSegments(wireGeo, wireMat);
+        wireLines.userData.noAO = true;
+        wireLines.userData.noFrame = true;
+
+        const bulbGeo = new THREE.IcosahedronGeometry(0.028, 0);
+        const bulbMat = new THREE.MeshBasicMaterial({ color: "#fff2c6" });
+        ownedGeometries.push(bulbGeo);
+        ownedMaterials.push(bulbMat);
+        const bulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbPos.length);
+        bulbMesh.frustumCulled = false;
+        bulbMesh.userData.noAO = true;
+        bulbMesh.userData.noFrame = true;
+
+        const glowArr = new Float32Array(bulbPos.length * 3);
+        const glowCol = new Float32Array(bulbPos.length * 3);
+        const glowGeo = new THREE.BufferGeometry();
+        glowGeo.setAttribute("position", new THREE.BufferAttribute(glowArr, 3));
+        glowGeo.setAttribute("color", new THREE.BufferAttribute(glowCol, 3));
+        const glowTex = softDisc("rgba(255,236,176,0.95)", "rgba(255,176,72,0)");
+        ownedGeometries.push(glowGeo);
+        ownedTextures.push(glowTex);
+        const glowMat = new THREE.PointsMaterial({
+          map: glowTex,
+          size: options.night ? 0.72 : options.sunset ? 0.56 : 0.42,
+          transparent: true,
+          opacity: options.night ? 0.96 : options.sunset ? 0.82 : 0.62,
+          vertexColors: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        ownedMaterials.push(glowMat);
+        const glowPts = new THREE.Points(glowGeo, glowMat);
+        glowPts.frustumCulled = false;
+        glowPts.userData.noAO = true;
+        glowPts.userData.noFrame = true;
+
+        const phases = bulbPos.map(() => rnd() * Math.PI * 2);
+        for (let i = 0; i < bulbPos.length; i++) {
+          const p = bulbPos[i];
+          lp.copy(p);
+          lq.identity();
+          ls.setScalar(1);
+          bulbMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+          glowArr[i * 3] = p.x;
+          glowArr[i * 3 + 1] = p.y;
+          glowArr[i * 3 + 2] = p.z;
+        }
+        bulbMesh.instanceMatrix.needsUpdate = true;
+
+        const fairyFill = !options.hangingLanterns
+          ? new THREE.PointLight("#ffd082", options.night ? 3.0 : options.sunset ? 1.6 : 0.7, 9, 2)
+          : null;
+        if (fairyFill) {
+          fairyFill.position.set(0, targetHeight * 0.40, 0.85);
+          fairyFill.castShadow = false;
+          group.add(fairyFill);
+        }
+        group.add(wireLines, bulbMesh, glowPts);
+
+        accessoryUpdaters.push((t) => {
+          for (let i = 0; i < bulbPos.length; i++) {
+            const tw = 0.68 + 0.32 * Math.sin(t * 2.6 + phases[i]);
+            glowCol[i * 3] = tw;
+            glowCol[i * 3 + 1] = tw * 0.86;
+            glowCol[i * 3 + 2] = tw * 0.55;
+          }
+          glowGeo.attributes.color.needsUpdate = true;
+        });
+      }
+    }
+
+    if (options.torches) {
+      const tCount = options.lite ? 4 : 6;
+      const tSpots = Array.from({ length: tCount }, (_, i) => {
+        const u = tCount === 1 ? 0 : (i / (tCount - 1)) * 2 - 1; // -1..1 arc facing the front & sides of the meadow
+        const ang = u * 1.38;
+        const rad = 2.65 + (i % 2) * 0.55;
+        return { x: Math.sin(ang) * rad, z: Math.cos(ang) * rad + 0.25, h: 1.28 + (i % 2) * 0.14, phase: rnd() * Math.PI * 2 };
+      });
+      const poleGeo = new THREE.CylinderGeometry(0.032, 0.044, 1, 7);
+      const cupGeo = new THREE.CylinderGeometry(0.095, 0.052, 0.16, 8);
+      const outerFlameGeo = new THREE.ConeGeometry(0.092, 0.32, 8);
+      outerFlameGeo.translate(0, 0.15, 0);
+      const innerFlameGeo = new THREE.ConeGeometry(0.048, 0.19, 7);
+      innerFlameGeo.translate(0, 0.09, 0);
+      ownedGeometries.push(poleGeo, cupGeo, outerFlameGeo, innerFlameGeo);
+
+      const poleMat = new THREE.MeshStandardMaterial({ color: "#3b2719", roughness: 0.9 });
+      const cupMat = new THREE.MeshStandardMaterial({ color: "#272320", roughness: 0.52, metalness: 0.72 });
+      const outerFlameMat = new THREE.MeshBasicMaterial({ color: "#ff741a", transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+      const innerFlameMat = new THREE.MeshBasicMaterial({ color: "#fff2a8", transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
+      ownedMaterials.push(poleMat, cupMat, outerFlameMat, innerFlameMat);
+
+      const poleMesh = new THREE.InstancedMesh(poleGeo, poleMat, tCount);
+      const cupMesh = new THREE.InstancedMesh(cupGeo, cupMat, tCount);
+      const outerFlameMesh = new THREE.InstancedMesh(outerFlameGeo, outerFlameMat, tCount);
+      const innerFlameMesh = new THREE.InstancedMesh(innerFlameGeo, innerFlameMat, tCount);
+      for (const m of [poleMesh, cupMesh, outerFlameMesh, innerFlameMesh]) {
+        m.frustumCulled = false;
+        m.userData.noAO = true;
+        m.userData.noFrame = true;
+      }
+      for (let i = 0; i < tCount; i++) {
+        const s = tSpots[i];
+        lp.set(s.x, s.h * 0.5, s.z);
+        lq.identity();
+        ls.set(1, s.h, 1);
+        poleMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+        lp.set(s.x, s.h + 0.05, s.z);
+        ls.setScalar(1);
+        cupMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+      }
+      poleMesh.instanceMatrix.needsUpdate = true;
+      cupMesh.instanceMatrix.needsUpdate = true;
+
+      // Rising warm flame embers + soft flame glow sprites (1 batched Points draw call!)
+      const sparkCount = tCount * 6;
+      const sparkPos = new Float32Array(sparkCount * 3);
+      const sparkGeo = new THREE.BufferGeometry();
+      sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+      const sparkTex = softDisc("rgba(255,208,110,0.95)", "rgba(255,96,24,0)");
+      ownedGeometries.push(sparkGeo);
+      ownedTextures.push(sparkTex);
+      const sparkMat = new THREE.PointsMaterial({
+        map: sparkTex,
+        size: options.night ? 0.52 : 0.36,
+        transparent: true,
+        opacity: options.night ? 0.85 : 0.62,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      ownedMaterials.push(sparkMat);
+      const sparkPts = new THREE.Points(sparkGeo, sparkMat);
+      sparkPts.frustumCulled = false;
+      sparkPts.userData.noAO = true;
+      sparkPts.userData.noFrame = true;
+
+      const torchLight = new THREE.PointLight("#ff8b30", options.night ? 4.4 : options.sunset ? 2.2 : 1.0, 11, 1.8);
+      torchLight.position.set(0, 1.75, 2.2);
+      torchLight.castShadow = false;
+      group.add(poleMesh, cupMesh, outerFlameMesh, innerFlameMesh, sparkPts, torchLight);
+
+      accessoryUpdaters.push((t) => {
+        for (let i = 0; i < tCount; i++) {
+          const s = tSpots[i];
+          const flick = 0.86 + 0.22 * Math.sin(t * 11.5 + s.phase) + 0.12 * Math.cos(t * 17.3 + s.phase * 2.1);
+          const leanX = Math.sin(t * 6.5 + s.phase) * 0.14;
+          const leanZ = Math.cos(t * 5.2 + s.phase) * 0.12;
+          lp.set(s.x, s.h + 0.10, s.z);
+          lq.setFromEuler(le.set(leanZ, t * 2.0 + s.phase, leanX));
+          ls.set(0.92 + 0.12 * flick, flick, 0.92 + 0.12 * flick);
+          outerFlameMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+          ls.set(0.88 + 0.1 * flick, flick * 0.95, 0.88 + 0.1 * flick);
+          innerFlameMesh.setMatrixAt(i, lm.compose(lp, lq, ls));
+
+          for (let j = 0; j < 6; j++) {
+            const idx = i * 6 + j;
+            if (j === 0) {
+              // Anchor soft flame halo right on the fire tip
+              sparkPos[idx * 3] = s.x;
+              sparkPos[idx * 3 + 1] = s.h + 0.24;
+              sparkPos[idx * 3 + 2] = s.z;
+            } else {
+              const life = (t * (0.45 + j * 0.08) + s.phase + j * 0.31) % 1;
+              sparkPos[idx * 3] = s.x + Math.sin(t * 3.1 + idx) * 0.14 * life;
+              sparkPos[idx * 3 + 1] = s.h + 0.22 + life * 0.85;
+              sparkPos[idx * 3 + 2] = s.z + Math.cos(t * 2.7 + idx) * 0.14 * life;
+            }
+          }
+        }
+        outerFlameMesh.instanceMatrix.needsUpdate = true;
+        innerFlameMesh.instanceMatrix.needsUpdate = true;
+        sparkGeo.attributes.position.needsUpdate = true;
+        torchLight.intensity = (options.night ? 4.2 : options.sunset ? 2.1 : 0.9) * (0.90 + 0.10 * Math.sin(t * 9.2));
+      });
+    }
+
     group.add(root);
   });
 
   return {
     group,
     ready,
+    getPhotoAnchors(count: number): TreePhotoAnchor[] {
+      // Deterministic, well-spaced front-hemisphere lower bough hang points beneath the oak skirt
+      // so Polaroids dangle naturally on twine cords at clear eye-level (y ≈ 1.45..2.35), never clipping the trunk!
+      const n = Math.max(1, Math.min(24, count));
+      const anchors: TreePhotoAnchor[] = [];
+      const rowCap = n <= 6 ? n : Math.ceil(n / 2);
+      for (let i = 0; i < n; i++) {
+        const row = i < rowCap ? 0 : 1;
+        const idxInRow = row === 0 ? i : i - rowCap;
+        const inRow = row === 0 ? rowCap : n - rowCap;
+        const u = inRow === 1 ? 0 : (idxInRow / (inRow - 1)) * 2 - 1; // -1..1 left-to-right arc
+        // Keep central trunk corridor gently framed by pushing the inner curve forward onto the front boughs!
+        const ang = u * (row === 0 ? 1.12 : 0.96);
+        const rad = row === 0 ? 2.15 + Math.abs(u) * 0.48 : 1.55 + Math.abs(u) * 0.35;
+        const x = Math.sin(ang) * rad;
+        const z = Math.cos(ang) * rad * 0.82;
+        const y = targetHeight * (row === 0 ? 0.405 + (1 - Math.abs(u)) * 0.035 : 0.485 + (1 - Math.abs(u)) * 0.03);
+        const drop = row === 0 ? 0.56 + ((i * 19) % 5) * 0.095 : 0.42 + ((i * 13) % 4) * 0.075;
+        anchors.push({ x, y, z, drop, yaw: -ang * 0.42 });
+      }
+      return anchors;
+    },
     brushWorld(worldOrigin, worldDir, worldPush, force, wide = 0.22) {
       if (!sway || !treeRoot) return false;
       treeRoot.updateMatrixWorld(true);
@@ -1013,6 +1400,7 @@ export function buildHeroOakTree(options: HeroOakOptions): HeroOakHandle {
       const dt = dtSec ?? (lastTime >= 0 ? Math.min(0.05, Math.max(0.004, timeSec - lastTime)) : 0.016);
       lastTime = timeSec;
       sway?.step(dt);
+      for (const fn of accessoryUpdaters) fn(timeSec);
 
       if (looseMesh && looseState.length) {
         const topH = targetHeight * 0.86;

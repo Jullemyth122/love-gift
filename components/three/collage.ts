@@ -453,6 +453,9 @@ function makeRibbonBow(
   return bow;
 }
 
+/** One bough hang point for dangling Polaroid photos right from a towering 3D oak/sakura tree. */
+export type TreeHangAnchor = { x: number; y: number; z: number; drop: number; yaw: number };
+
 /**
  * `ground`: what stands in the scene and where its ground is (see surface.ts), so each tucked photo's stake is planted
  * in the ground clear of everything. Without it, stakes go straight down to the floor.
@@ -460,7 +463,7 @@ function makeRibbonBow(
 export function createCollage(
   photos: ShownPhoto[],
   layout: CollageLayout,
-  o: { seed?: number; narrow?: boolean; around?: FlowerOutline; slots?: PhotoSlot[]; ground?: GroundProbe; theme?: CollageTheme } = {},
+  o: { seed?: number; narrow?: boolean; around?: FlowerOutline; slots?: PhotoSlot[]; treeAnchors?: TreeHangAnchor[]; ground?: GroundProbe; theme?: CollageTheme } = {},
 ): CollageScene {
   // Gifts made with the retired carousel show the halo in its place.
   if ((layout as string) === "carousel") layout = "halo";
@@ -711,6 +714,83 @@ export function createCollage(
       c.group.rotation.set(c.rot.x, c.rot.y, c.rot.z + Math.sin(time * 0.7 + i * 1.1) * 0.012 * arrived, "YXZ");
       const v = arrived <= 0 ? 0.0001 : c.scale * (0.85 + 0.15 * e) * (1 + lift * 0.07);
       c.group.scale.set(v, v, 1);
+    };
+  } else if (o.treeAnchors && o.treeAnchors.length) {
+    // Hanging memory Polaroids tied with dark twine & wooden clothespins right onto the Hero Oak's real lower boughs!
+    // Batched cords & clothespins (2 draw calls total!) + smooth wind pendulum sway + tap-to-open photo lightbox.
+    const anchors = o.treeAnchors;
+    let hovered: number | null = null;
+    hover = (index: number | null) => { hovered = index; };
+    const sc = n <= 4 ? 0.94 : n <= 8 ? 0.82 : 0.70;
+
+    const cordGeo = keep(new THREE.CylinderGeometry(0.005, 0.005, 1, 5));
+    const cordMat = keep(new THREE.MeshStandardMaterial({ color: "#3d2e20", roughness: 0.92 }));
+    const cordMesh = new THREE.InstancedMesh(cordGeo, cordMat, n);
+    cordMesh.frustumCulled = false;
+    cordMesh.userData.noAO = true;
+    object.add(cordMesh);
+
+    const pegGeo = keep(new THREE.BoxGeometry(0.032, 0.095, 0.032));
+    const pegMesh = new THREE.InstancedMesh(pegGeo, walnut, n);
+    pegMesh.frustumCulled = false;
+    pegMesh.userData.noAO = true;
+    object.add(pegMesh);
+
+    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), p4 = new THREE.Vector3(), s4 = new THREE.Vector3();
+    let minX = Infinity, maxX = -Infinity, top = 0, front = -Infinity;
+    const phases: number[] = [];
+
+    for (let i = 0; i < n; i++) {
+      const anc = anchors[Math.min(i, anchors.length - 1)];
+      const c = card(photos[i], i, "top");
+      c.pos.set(anc.x, anc.y - anc.drop, anc.z);
+      c.rot.set(0, anc.yaw, (rnd() - 0.5) * 0.06, "YXZ");
+      c.scale = sc;
+      c.delay = 0.16 + i * 0.075;
+      phases.push(rnd() * Math.PI * 2);
+      const halfW = (CARD_W * sc) / 2;
+      minX = Math.min(minX, anc.x - halfW);
+      maxX = Math.max(maxX, anc.x + halfW);
+      top = Math.max(top, anc.y + 0.15);
+      front = Math.max(front, anc.z + 0.3);
+      cards.push(c);
+    }
+    width = maxX - minX;
+    height = top;
+    if (Number.isFinite(minX)) frame = { top, minX, maxX, front };
+
+    move = (c, i, arrived, time) => {
+      const e = smoother(arrived);
+      const anc = anchors[Math.min(i, anchors.length - 1)];
+      c.hoverAmt += ((hovered === i ? 1 : 0) - c.hoverAmt) * 0.18;
+      const lift = c.hoverAmt;
+      const ph = phases[i];
+      const swZ = Math.sin(time * 1.15 + ph) * 0.055 * arrived;
+      const swX = Math.cos(time * 0.88 + ph * 1.2) * 0.032 * arrived;
+      const curDrop = anc.drop * (0.35 + 0.65 * e);
+      const bx = anc.x + Math.sin(swZ) * curDrop;
+      const by = anc.y - Math.cos(swZ) * curDrop;
+      const bz = anc.z + Math.sin(swX) * curDrop;
+
+      p4.set((anc.x + bx) * 0.5, (anc.y + by) * 0.5, (anc.z + bz) * 0.5);
+      q4.setFromEuler(e4.set(swX, 0, -swZ));
+      s4.set(1, Math.max(0.001, curDrop * (arrived > 0 ? 1 : 0.001)), 1);
+      cordMesh.setMatrixAt(i, m4.compose(p4, q4, s4));
+
+      p4.set(bx, by + 0.015, bz + lift * 0.14);
+      q4.setFromEuler(e4.set(swX, anc.yaw, c.rot.z + swZ, "YXZ"));
+      s4.setScalar(arrived <= 0 ? 0.0001 : sc * (0.4 + 0.6 * easeOutBack(arrived)));
+      pegMesh.setMatrixAt(i, m4.compose(p4, q4, s4));
+
+      c.group.position.set(bx, by, bz + lift * 0.16);
+      c.group.rotation.set(swX * 0.7, anc.yaw, c.rot.z + swZ * 1.15, "YXZ");
+      const v = arrived <= 0 ? 0.0001 : c.scale * (0.35 + 0.65 * easeOutBack(arrived)) * (1 + lift * 0.12);
+      c.group.scale.set(v, v, 1);
+
+      if (i === n - 1) {
+        cordMesh.instanceMatrix.needsUpdate = true;
+        pegMesh.instanceMatrix.needsUpdate = true;
+      }
     };
   } else if (layout === "lanterns") {
     // Phase 3: New Year Memories Photo Lanterns — warm glowing 3D gilded rice-paper wish lanterns cradling each

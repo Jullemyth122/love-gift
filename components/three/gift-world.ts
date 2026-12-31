@@ -1207,10 +1207,12 @@ export function createGiftWorld(host: HTMLElement, options: {
       taken.push({ x: local.x, z: local.z, r: Math.min(0.7, Math.max(dims.x, dims.z) / 2) });
     });
     // (On a garden bench, along its seat.)
+    // Under a giant oak, stage gift props cleanly in front of the exposed flared roots on the sunny flower clearing!
+    const giftZOff = spec.heroTree ? 1.15 : 0;
     const slots = arrangement.surface === "bench" ? [[-1.55, 0.2], [1.55, 0.2], [-1.05, 0.45], [1.05, 0.45], [-1.9, -0.1], [1.9, -0.1]].map(([x, z]) => ({ x, z }))
       : [[-0.62, 0.62], [0.62, 0.62], [-0.3, 0.92], [0.32, 0.9], [-0.92, 0.3], [0.92, 0.3], [0, 1.0], [-1.08, -0.05], [1.08, -0.05], [-0.62, 1.08], [0.62, 1.08]]
-        .map(([x, z]) => ({ x: x * R, z: z * R }));
-    const behind = [{ x: -0.92 * R, z: -0.32 * R }, { x: 0.92 * R, z: -0.32 * R }];
+        .map(([x, z]) => ({ x: x * R, z: z * R + giftZOff }));
+    const behind = [{ x: -0.92 * R, z: -0.32 * R + giftZOff }, { x: 0.92 * R, z: -0.32 * R + giftZOff }];
     const top = measuredTop > 0.2 ? measuredTop : arrangement.view.above * 2;
     let reach = 0;
     list.forEach((g, k) => {
@@ -1480,7 +1482,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     // How tall the flowers stand, at full size and by their own height (a bouquet from its stems to its top, a vase with
     // its flowers): a "big" character is made that tall, so it matches the bouquet beside it.
     const flowerBox = new THREE.Box3().setFromObject(arrangement.group);
-    const flowersTall = flowerBox.isEmpty() ? 2 : Math.max(0.8, flowerBox.max.y - Math.max(flowerBox.min.y, floor));
+    const rawFlowersTall = flowerBox.isEmpty() ? 2 : Math.max(0.8, flowerBox.max.y - Math.max(flowerBox.min.y, floor));
+    // Under a towering 6.6m giant oak, clamp character sizing reference to realistic human/meadow scale (~2.1m)
+    // so cats and blocky Minecraft people ALWAYS stay naturally 5x-8x smaller than the giant tree!
+    const flowersTall = spec.heroTree ? Math.min(rawFlowersTall, 2.1) : rawFlowersTall;
     // Each scene has its own scale, and a character's usual (medium) size goes with it. Where the flowers grow from the
     // ground (a meadow, a pond, a waterfall's pool) they stand about as tall as the flowers grow: up with tall
     // sunflowers, as usual among daisies. Beside a bouquet, a vase or a box (a gift) they come to about three fifths of
@@ -1813,7 +1818,7 @@ export function createGiftWorld(host: HTMLElement, options: {
             keepOff: clingTo ? (low, high) => standingDiscs(arrangement.group, low, high) : undefined,
           }, () => { doneCat(); if (!motion) render(); }, motion);
           const spot = new THREE.Group();
-          spot.position.set(x * wide, 0, z);
+          spot.position.set(x * wide, 0, z + (spec.heroTree ? 1.15 : 0));
           // On the characters' bare stage (no flowers, a close camera) a cat is cat-sized beside them, in their row.
           // (WALL-E and EVE take more room across than the snowman alone.)
           if (spec.bare) { spot.position.set(x * (robots.some(r => r !== "Snowman") ? 1.2 : 0.7), 0, 0.95 + (z - 0.5) * 0.4); spot.scale.setScalar(0.55); }
@@ -1870,7 +1875,7 @@ export function createGiftWorld(host: HTMLElement, options: {
         const side = blockies.length > 1 ? (k ? 1 : -1) : catSlot === 1 ? 1 : -1;
         const out = Math.max((catSlot ? 1.6 : 1.18) * (robots.length ? 1.3 : 1), lowReach ? lowReach + 0.45 * sized(size, BLOCKY_HEIGHT) : 0);
         const spot = new THREE.Group();
-        spot.position.set(side * out, 0, catSlot ? 0.1 : 0.4);
+        spot.position.set(side * out, 0, (catSlot ? 0.1 : 0.4) + (spec.heroTree ? 1.15 : 0));
         // On the characters' bare stage (no flowers, a close camera) they're sized beside WALL-E, EVE or the snowman, in their row.
         if (spec.bare) { spot.position.set(side * (robots.some(r => r !== "Snowman") ? 1.35 : 0.85), 0, 0.85); spot.scale.setScalar(0.62); }
         else if (robots.length) spot.scale.setScalar(0.8);
@@ -2739,6 +2744,8 @@ export function createGiftWorld(host: HTMLElement, options: {
       current?.blooms.forEach(b => { if (typeof b.userData.scale === "number") b.scale.setScalar(b.userData.scale); });
       pivot.updateMatrixWorld(true);
       const isHolidayTree = latest.setting === "holidaytree";
+      const isHeroTree = Boolean(latest.heroTree);
+      const heroOakHandle = current?.group?.userData?.heroOak as { getPhotoAnchors?: (count: number) => { x: number; y: number; z: number; drop: number; yaw: number }[]; group?: THREE.Group } | undefined;
       const isBenchHalo = current?.surface === "bench" && layout === "halo" && placeGroundDrop > 0;
       const isBenchTucked = current?.surface === "bench" && layout === "tucked";
       try {
@@ -2747,10 +2754,22 @@ export function createGiftWorld(host: HTMLElement, options: {
             seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
             slots: heartBackSlots(collageInput.photos.length),
           });
+        } else if (isHeroTree && (layout === "tucked" || latest.heroTree?.hangingPhotos) && heroOakHandle?.getPhotoAnchors) {
+          // Hang Polaroids directly on twine cords from the Hero Oak's real lower boughs!
+          const treeZ = heroOakHandle.group?.position.z ?? -0.45;
+          const anchors = heroOakHandle.getPhotoAnchors(collageInput.photos.length).map(a => ({ ...a, z: a.z + treeZ }));
+          collage = createCollage(collageInput.photos, "tucked", {
+            seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
+            treeAnchors: anchors,
+          });
         } else {
           collage = createCollage(collageInput.photos, layout, {
             seed: collageInput.photos.length * 7 + collageInput.layout.length, narrow, theme,
-            around: isHolidayTree
+            around: isHeroTree
+              ? layout === "lanterns"
+                ? { top: 5.6, left: -4.1, right: 4.1, front: 2.4, wide: false }
+                : { top: 3.15, left: -2.05, right: 2.05, front: 1.55, wide: false }
+              : isHolidayTree
               ? {
                   top: measuredTop > 0.2 ? measuredTop : 3.2,
                   left: -1.35,
@@ -2806,7 +2825,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       collage.object.position.set(
         0,
         floor - holderY - collageFloorDrop,
-        isBenchHalo ? -0.45 : isBenchTucked ? -0.22 : latest.heartStems && layout !== "tucked" ? -0.34 : 0,
+        isBenchHalo ? -0.45 : isBenchTucked ? -0.22 : (isHeroTree && layout === "lanterns") ? 1.45 : (isHeroTree && layout === "halo") ? 1.15 : latest.heartStems && layout !== "tucked" ? -0.34 : 0,
       );
       holder.add(collage.object);
       collageAround = true;
@@ -2982,6 +3001,34 @@ export function createGiftWorld(host: HTMLElement, options: {
         radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.05 : 1.02)),
         top: Math.max(measuredTop, h),
         above: Math.max(current.view.above, h * 0.48),
+      });
+      return;
+    }
+    // Giant Oak / Sakura Tree scenes with side photo layouts (Heart of photos, Fairy-light string, Scrapbook board):
+    // Stand the photo display cleanly on the flower meadow beside the oak trunk, sized so every photo is crisp & clear!
+    if (latest.heroTree) {
+      const photoCount = collageInput?.photos.length ?? 4;
+      const tall = narrow
+        ? Math.min(3.0, 2.55 + (photoCount >= 8 ? 0.35 : 0))
+        : Math.min(3.6, 3.05 + (photoCount >= 8 ? 0.45 : 0));
+      const maxW = narrow ? 2.6 : 3.6;
+      const size = Math.min(tall / collage.height, maxW / collage.width);
+      const turn = narrow ? 0.16 : 0.24;
+      collageGroup.scale.setScalar(size);
+      const h = collage.height * size;
+      const halfW = (collage.width * size) / 2;
+      const x = -2.35 - halfW;
+      const z = narrow ? 0.95 : 0.72;
+      Object.assign(collageAt, { x, z, turn });
+      placeCollage();
+      const minX = x - halfW - 0.25;
+      const maxX = Math.max(flowerRight, 4.1);
+      Object.assign(viewTarget, {
+        shift: (maxX + minX) * 0.42,
+        minX, maxX,
+        front: Math.max(flowerFront, z + collageDepth * size + 0.5),
+        radius: Math.max(current.view.radius, ((maxX - minX) / 2) * (narrow ? 1.02 : 0.98)),
+        top: Math.max(measuredTop, h),
       });
       return;
     }
