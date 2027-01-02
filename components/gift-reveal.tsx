@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Camera, Check, ChevronDown, ChevronUp, Eye, EyeOff, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Orbit, Play, Rotate3D, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { BookOpen, Camera, Check, ChevronDown, ChevronUp, Download, Eye, EyeOff, FileText, Flower2, Gift, Heart, Images, Maximize2, Minimize2, Orbit, Play, Rotate3D, RotateCcw, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { downloadGiftKeepsakeHtml, downloadGiftKeepsakePng } from "@/lib/keepsake";
 import { ambienceForSpec, playCountdownChime, SceneAmbience } from "@/lib/ambient-audio";
 import GiftScene from "@/components/gift-scene";
 import { enterImmersive, leaveImmersive, onImmersiveExit } from "@/lib/immersive";
@@ -34,6 +35,8 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   const [noteMinimized, setNoteMinimized] = useState(false);
   const [cleanView, setCleanView] = useState(false);
   const [snapDone, setSnapDone] = useState(false);
+  const [savingKeepsake, setSavingKeepsake] = useState<"png" | "html" | null>(null);
+  const [keepsakeSaved, setKeepsakeSaved] = useState<"png" | "html" | null>(null);
   const [cinemaMode, setCinemaMode] = useState(false);
   const [ambienceOn, setAmbienceOn] = useState(false);
   const ambienceRef = useRef<SceneAmbience | null>(null);
@@ -108,6 +111,17 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   const music = useGiftMusic(song, data.from);
   const viewPhoto = useCallback((index: number) => setViewing(index), []);
   const closePhoto = useCallback(() => setViewing(null), []);
+  const handleDownloadKeepsake = useCallback(async (kind: "png" | "html") => {
+    if (savingKeepsake) return;
+    setSavingKeepsake(kind);
+    try {
+      if (kind === "png") await downloadGiftKeepsakePng(data, scene.title);
+      else await downloadGiftKeepsakeHtml(data, scene.title);
+      setKeepsakeSaved(kind);
+      window.setTimeout(() => setKeepsakeSaved(cur => (cur === kind ? null : cur)), 2200);
+    } catch { /* ignore download errors */ }
+    finally { setSavingKeepsake(null); }
+  }, [data, scene.title, savingKeepsake]);
   // In full screen, the note docks on the right over the 3D view: the gift is framed in the space beside it.
   const letter = useRef<HTMLDivElement>(null);
   const [insetRight, setInsetRight] = useState(0);
@@ -269,6 +283,16 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 </button>
                 <button
                   type="button"
+                  className="reveal-eye-btn"
+                  disabled={savingKeepsake !== null}
+                  onClick={() => handleDownloadKeepsake("png")}
+                  aria-label={t("Download gift keepsake card (PNG)")}
+                  title={t("Download keepsake card (PNG)")}
+                >
+                  {keepsakeSaved === "png" ? <Check size={15} strokeWidth={2} /> : <Download size={15} strokeWidth={1.8} />}
+                </button>
+                <button
+                  type="button"
                   className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
                   onClick={() => setCleanView(v => !v)}
                   aria-pressed={cleanView}
@@ -370,6 +394,26 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                     </div></ScrollHint>
                   </div>
                 )}
+                <div className="keepsake-actions" aria-label={t("Save this gift forever")}>
+                  <button
+                    type="button"
+                    className="keepsake-btn is-primary"
+                    disabled={savingKeepsake !== null}
+                    onClick={() => handleDownloadKeepsake("png")}
+                  >
+                    {keepsakeSaved === "png" ? <Check size={14} /> : <Download size={14} />}
+                    <span>{savingKeepsake === "png" ? t("Saving card…") : keepsakeSaved === "png" ? t("Keepsake saved!") : t("Download keepsake (PNG)")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="keepsake-btn"
+                    disabled={savingKeepsake !== null}
+                    onClick={() => handleDownloadKeepsake("html")}
+                  >
+                    {keepsakeSaved === "html" ? <Check size={14} /> : <FileText size={14} />}
+                    <span>{savingKeepsake === "html" ? t("Saving file…") : keepsakeSaved === "html" ? t("Offline copy saved!") : t("Save offline (.html)")}</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="text-button reveal-replay-btn"

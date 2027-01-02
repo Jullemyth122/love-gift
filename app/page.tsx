@@ -7,7 +7,8 @@ import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } fr
 import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, planSalePct, PLANS, sendBlockedMessage, sendCostLine, timedPlanIds, TRIAL, type PlanId } from "@/lib/plans";
 import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Orbit, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, Volume2, VolumeX, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, Download, ExternalLink, Eye, EyeOff, Feather, FileText, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Orbit, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, Volume2, VolumeX, X } from "lucide-react";
+import { downloadGiftKeepsakeHtml, downloadGiftKeepsakePng } from "@/lib/keepsake";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import GiftScene from "@/components/gift-scene";
@@ -664,6 +665,8 @@ export default function Home() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [autoCopiedNotice, setAutoCopiedNotice] = useState(false);
+  const [savingShareKeepsake, setSavingShareKeepsake] = useState<"png" | "html" | null>(null);
+  const [shareKeepsakeDone, setShareKeepsakeDone] = useState<"png" | "html" | null>(null);
   const [recipient, setRecipient] = useState<GiftData | null>(null);
   const [linkError, setLinkError] = useState("");
   const [ready, setReady] = useState(false);
@@ -1504,6 +1507,19 @@ export default function Home() {
     catch { setError(t("Select the gift link below and copy it manually.")); }
   }
 
+  async function downloadWrappedKeepsake(kind: "png" | "html") {
+    if (savingShareKeepsake) return;
+    setSavingShareKeepsake(kind);
+    try {
+      const targetGift = encodedPayload ? decodeGift(encodedPayload) : data;
+      if (kind === "png") await downloadGiftKeepsakePng(targetGift, scene.title);
+      else await downloadGiftKeepsakeHtml(targetGift, scene.title);
+      setShareKeepsakeDone(kind);
+      window.setTimeout(() => setShareKeepsakeDone(cur => (cur === kind ? null : cur)), 2200);
+    } catch { /* ignore */ }
+    finally { setSavingShareKeepsake(null); }
+  }
+
   const isRecipientView = recipientLoading || (ready && Boolean(recipient || linkError));
   const header = (
     <header className="site-header">
@@ -1524,7 +1540,7 @@ export default function Home() {
                   onClick={disableDevBypass}
                   title={t("Creator Bypass is ON (free sending). Click to turn off and test sign-in and passes.")}
                 >
-                  <Unlock size={12} /> {t("Dev Free Mode · ON")}
+                  <Unlock size={12} /> <span className="dev-badge-full">{t("Dev Free Mode · ON")}</span><span className="dev-badge-short">{t("Dev ON")}</span>
                 </button>
               )}
               <button type="button" className="nav-mobile-example" onClick={() => setPreview("example")} aria-label={t("See an example gift")}>
@@ -1592,7 +1608,7 @@ export default function Home() {
                       )}
                       {stageMode === "fullscreen" && (
                         <button type="button" className="stage-continue-btn" onClick={jumpToNoteEditor}>
-                          {t("Write your love note")}{" "}<ArrowRight size={15} />
+                          <span className="stage-continue-full">{t("Write your love note")}</span><span className="stage-continue-short">{t("Note")}</span>{" "}<ArrowRight size={14} />
                         </button>
                       )}
                       <button
@@ -2338,7 +2354,18 @@ export default function Home() {
                   </a>
                 )}
               </div>
-              <p className="share-note">{t("When")}{" "}{to.trim() || t("your recipient")} {t("opens this link, your 3D flowers & love note are revealed.")}{realtimeRecord?.expiresAt ? <> {t("The link stays open until")}{" "}<strong>{new Date(realtimeRecord.expiresAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>{t(", then the gift is deleted.")}</> : null}</p>
+              <div className="share-divider"><span>{t("keep a forever copy")}</span></div>
+              <div className="keepsake-actions is-share">
+                <button type="button" className="keepsake-btn is-primary" disabled={savingShareKeepsake !== null} onClick={() => downloadWrappedKeepsake("png")}>
+                  {shareKeepsakeDone === "png" ? <Check size={14} /> : <Download size={14} />}
+                  <span>{savingShareKeepsake === "png" ? t("Saving card…") : shareKeepsakeDone === "png" ? t("Saved!") : t("Download keepsake (PNG)")}</span>
+                </button>
+                <button type="button" className="keepsake-btn" disabled={savingShareKeepsake !== null} onClick={() => downloadWrappedKeepsake("html")}>
+                  {shareKeepsakeDone === "html" ? <Check size={14} /> : <FileText size={14} />}
+                  <span>{savingShareKeepsake === "html" ? t("Saving file…") : shareKeepsakeDone === "html" ? t("Saved!") : t("Save offline (.html)")}</span>
+                </button>
+              </div>
+              <p className="share-note">{t("When")}{" "}{to.trim() || t("your recipient")} {t("opens this link, your 3D flowers & love note are revealed.")}{realtimeRecord?.expiresAt ? <> {t("The link stays open until")}{" "}<strong>{new Date(realtimeRecord.expiresAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>{t(", then the gift is deleted (downloaded keepsakes stay yours forever).")} </> : null}</p>
               {!devModeActive && account?.tier === "trial" && realtimeRecord?.expiresAt && (
                 <div className="keep-open-card">
                   <Clock3 size={16} aria-hidden="true" />

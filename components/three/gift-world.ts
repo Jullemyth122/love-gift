@@ -866,6 +866,17 @@ export function createGiftWorld(host: HTMLElement, options: {
     } catch { /* ignore tainted canvas or blocked downloads */ }
   };
   window.addEventListener("aphrodite:snapshot", onSnapshot);
+  const onCapture = (ev: Event) => {
+    if (!hero && !reveal) return;
+    if (!visible || width < 32 || height < 32) return;
+    const detail = (ev as CustomEvent<{ resolve?: (url: string) => void }>).detail;
+    if (!detail?.resolve) return;
+    try {
+      render();
+      detail.resolve(canvas.toDataURL("image/png"));
+    } catch { /* ignore tainted canvas */ }
+  };
+  window.addEventListener("aphrodite:capture", onCapture);
   let cinemaOrbit = false;
   const onCinema = (ev: Event) => {
     if (!hero && !reveal) return;
@@ -4562,6 +4573,7 @@ export function createGiftWorld(host: HTMLElement, options: {
       canvas.removeEventListener("keydown", onKey);
       window.removeEventListener("keydown", onSpectrumKey);
       window.removeEventListener("aphrodite:snapshot", onSnapshot);
+      window.removeEventListener("aphrodite:capture", onCapture);
       window.removeEventListener("aphrodite:cinema", onCinema);
       clearSurroundings();
       if (current) disposeArrangement(current.group, kit);

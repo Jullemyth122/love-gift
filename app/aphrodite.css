@@ -1813,19 +1813,23 @@ textarea { display: block; resize: vertical; min-height: 100px; max-height: 220p
   .reveal.is-stage-expanded .reveal-top-right { gap: 6px; }
   .reveal.is-stage-expanded .reveal-note-toggle-btn { padding: 8px 11px; font-size: 11.5px; }
   .reveal.is-stage-expanded .reveal-expand-btn kbd { display: none; }
-  /* No room beside the flowers on a phone: the note sits in the lower half and the scene rises to stay above it. */
+  /* Keep the 3D scene filling 100% of the phone viewport edge-to-edge (zero pale background gaps!),
+     and hug the bottom-docked note snugly to its natural content height up to 44dvh. */
   .reveal.is-stage-expanded:not(.is-note-minimized) .reveal-scene {
     width: 100%;
-    height: 120dvh;
-    transform: translateY(-20dvh);
+    height: 100dvh;
+    transform: none;
   }
-  .reveal.is-stage-expanded .reveal-letter.is-docked-side {
-    top: 56dvh;
+  .reveal.is-stage-expanded .reveal-letter.is-docked-side:not(.is-minimized) {
+    top: auto;
     left: 10px;
     right: 10px;
-    bottom: 12px;
+    bottom: 10px;
     width: auto;
-    padding: 14px 14px 10px;
+    height: auto;
+    max-height: 44dvh;
+    padding: 16px 16px 14px;
+    border-radius: 22px;
   }
   .share-dialog { padding: 26px 18px !important; }
   .share-dialog input { font-size: 16px; }
@@ -4312,4 +4316,317 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-expand-btn span { display: none; }
   .studio-layout.is-hero-studio .composer { padding: 18px 16px 18px; }
   .studio-layout.is-hero-studio .form-step h3 { font-size: 26px; }
+}
+
+/* ---------- Gift Keepsake Download Actions ---------- */
+.keepsake-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.keepsake-actions.is-share {
+  margin-top: 4px;
+}
+.keepsake-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, .86);
+  color: var(--aegean);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, transform .14s ease;
+}
+.keepsake-btn:hover:not(:disabled) {
+  background: var(--foam);
+  border-color: var(--azure);
+  transform: translateY(-1px);
+}
+.keepsake-btn.is-primary {
+  background: var(--aegean);
+  border-color: var(--aegean);
+  color: #fff;
+}
+.keepsake-btn.is-primary:hover:not(:disabled) {
+  background: var(--aegean-deep);
+  border-color: var(--aegean-deep);
+}
+.keepsake-btn:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+.reveal.mood-night .keepsake-btn:not(.is-primary),
+.reveal.mood-longing .keepsake-btn:not(.is-primary) {
+  background: rgba(255, 255, 255, .12);
+  border-color: rgba(255, 255, 255, .24);
+  color: #f3f6ff;
+}
+.reveal.mood-night .keepsake-btn.is-primary,
+.reveal.mood-longing .keepsake-btn.is-primary {
+  background: #ffd98a;
+  border-color: #ffd98a;
+  color: #13223b;
+}
+
+/* ---------- Responsive Badge & Fullscreen Label Toggles ---------- */
+.dev-badge-short,
+.stage-continue-short {
+  display: none;
+}
+
+/* ---------- iPad & Tablet (Portrait 768-959px & Landscape 960-1180px) ---------- */
+@media (min-width: 768px) and (max-width: 1180px) {
+  .recipient-page {
+    width: min(1040px, calc(100% - 40px));
+    margin-block: 18px 36px;
+  }
+  .reveal-scene {
+    height: clamp(420px, 54dvh, 580px);
+    min-height: 400px;
+  }
+  /* iPad in fullscreen reveal: always keep side-by-side glass note panel on the right for wide immersive framing */
+  .reveal.is-stage-expanded {
+    --note-panel: clamp(290px, 36vw, 400px);
+  }
+  .reveal.is-stage-expanded .reveal-letter.is-docked-side:not(.is-minimized) {
+    top: 76px;
+    right: 18px;
+    bottom: 18px;
+    left: auto;
+    width: var(--note-panel);
+    max-height: none;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1200px) {
+  .revealed-gift {
+    grid-template-columns: 1.12fr .88fr;
+    gap: 20px;
+  }
+}
+
+/* ---------- Landscape Mobile (e.g. 667x375, 844x390, 915x412) ---------- */
+@media (orientation: landscape) and (max-height: 560px) {
+  .site-header { padding-top: 6px; }
+  .nav-shell { min-height: 48px; padding: 4px 8px 4px 12px; }
+  .hero-studio-section { padding: 10px 0 24px; }
+  .hero-stage-slot.is-studio-stage { min-height: 280px; height: calc(100dvh - 150px); }
+  .reveal.is-stage-expanded .reveal-top-bar { top: 8px; left: 10px; right: 10px; gap: 5px; }
+  .reveal.is-stage-expanded .reveal-scene { height: 100dvh; transform: none; }
+  /* Side-by-side docked note in phone landscape so the 3D scene stays tall and centered left */
+  .reveal.is-stage-expanded .reveal-letter.is-docked-side:not(.is-minimized) {
+    top: 56px;
+    right: 10px;
+    bottom: 10px;
+    left: auto;
+    width: min(310px, 44vw);
+    max-height: none;
+    padding: 12px 14px 10px;
+  }
+  .hero-stage.is-fullscreen .stage-label { display: none; }
+  .hero-stage.is-fullscreen .stage-dock { bottom: 6px; padding: 6px 8px; }
+  .hero-stage.is-fullscreen .stage-dock .palette-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+}
+
+/* ---------- Mobile Navbar & Dev Badge Fix (<= 760px) ---------- */
+@media (max-width: 760px) {
+  .nav-shell {
+    gap: 6px;
+    padding: 6px 8px 6px 12px;
+    min-height: 52px;
+  }
+  .nav-actions {
+    gap: 5px;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .dev-badge-full { display: none; }
+  .dev-badge-short { display: inline; }
+  .dev-badge-pill {
+    padding: 6px 9px;
+    font-size: 10.5px;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .nav-sent-btn {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+  .account-avatar-btn {
+    height: 36px;
+    padding: 2px 6px 2px 2px;
+  }
+  .account-avatar-btn .account-avatar {
+    width: 28px;
+    height: 28px;
+  }
+  .nav-lang {
+    height: 36px;
+    padding: 0 9px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .nav-signin {
+    padding: 8px 11px;
+    font-size: 11.5px;
+  }
+
+  /* Hero Fullscreen on Mobile: full-width top bar so "Write your love note" NEVER clips off the left edge! */
+  .hero-stage.is-fullscreen .stage-top-actions {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .hero-stage.is-fullscreen .stage-continue-btn {
+    margin-right: auto;
+    padding: 7px 11px;
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .hero-stage.is-fullscreen .stage-eye-btn,
+  .hero-stage.is-fullscreen .stage-expand-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 9px;
+    flex-shrink: 0;
+  }
+  .hero-stage.is-fullscreen .stage-eye-btn {
+    width: 34px;
+    padding: 0;
+  }
+  .hero-stage.is-fullscreen .stage-expand-btn span {
+    display: none;
+  }
+  .hero-stage.is-fullscreen .stage-label {
+    top: 52px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    width: auto;
+    padding: 8px 12px;
+  }
+  .hero-stage.is-fullscreen .stage-label strong { font-size: 16px; }
+  .hero-stage.is-fullscreen .stage-label em { font-size: 11.5px; }
+  .hero-stage.is-fullscreen .stage-dock {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    transform: none;
+    bottom: 8px;
+    padding: 8px 10px;
+    border-radius: 20px;
+  }
+  .hero-stage.is-fullscreen .stage-dock .palette-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .hero-stage.is-fullscreen .stage-dock .palette-chips::-webkit-scrollbar { display: none; }
+  .hero-stage.is-fullscreen .stage-dock .palette-chips button { flex-shrink: 0; }
+}
+
+/* ---------- Ultra-Narrow Mobile (280px - 440px, e.g. Galaxy Fold / 282px test) ---------- */
+@media (max-width: 440px) {
+  .page-width { width: calc(100% - 16px); }
+  .wordmark { font-size: 20px; gap: 6px; }
+  .brand-mark { width: 26px; height: 26px; }
+  .brand-dot { margin-left: -5px; }
+  .nav-sent-label { display: none; }
+  .nav-sent-btn { padding: 0 8px; height: 32px; }
+  .account-avatar-btn { height: 32px; }
+  .account-avatar-btn .account-avatar { width: 25px; height: 25px; }
+  .nav-lang { height: 32px; padding: 0 7px; font-size: 10.5px; }
+  .dev-badge-pill { padding: 4px 7px; font-size: 10px; }
+
+  /* Fullscreen top bars fit 100% inside 282px without clipping! */
+  .stage-continue-full { display: none; }
+  .stage-continue-short { display: inline; }
+  .hero-stage.is-fullscreen .stage-top-actions {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 4px;
+  }
+  .hero-stage.is-fullscreen .stage-continue-btn {
+    padding: 6px 9px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+  .hero-stage.is-fullscreen .stage-eye-btn,
+  .hero-stage.is-fullscreen .stage-expand-btn {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0;
+  }
+  .hero-stage.is-fullscreen .stage-dock-prompt {
+    padding: 4px 4px 4px 10px;
+    gap: 6px;
+  }
+  .hero-stage.is-fullscreen .stage-dock-prompt input { font-size: 14px; }
+  .hero-stage.is-fullscreen .stage-dock-prompt .primary-button {
+    padding: 6px 10px;
+    min-height: 34px;
+    font-size: 11px;
+    gap: 5px;
+  }
+
+  /* Reveal top bar (both normal card & fullscreen) on ultra-narrow screens */
+  .reveal-top-bar,
+  .reveal.is-stage-expanded .reveal-top-bar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 4px;
+  }
+  .reveal-top-right,
+  .reveal.is-stage-expanded .reveal-top-right { gap: 4px; }
+  .reveal-eye-btn,
+  .reveal.is-stage-expanded .reveal-eye-btn {
+    width: 30px;
+    height: 30px;
+  }
+  .reveal-expand-btn,
+  .reveal.is-stage-expanded .reveal-expand-btn {
+    padding: 6px 9px;
+    min-width: 30px;
+    height: 30px;
+  }
+  .reveal-expand-btn span,
+  .reveal.is-stage-expanded .reveal-expand-btn span { display: none; }
+  .reveal.is-stage-expanded .reveal-note-toggle-btn {
+    padding: 6px 8px;
+    font-size: 10.5px;
+    height: 30px;
+  }
+  .keepsake-btn {
+    width: 100%;
+    font-size: 12px;
+    padding: 9px 12px;
+  }
+}
+
+@media (max-width: 340px) {
+  .wordmark { font-size: 17px; gap: 4px; }
+  .brand-mark { width: 22px; height: 22px; }
+  .nav-shell { padding: 4px 6px 4px 8px; gap: 4px; }
+  .nav-actions { gap: 3px; }
+  .reveal.is-stage-expanded .reveal-note-toggle-btn span { display: none; }
 }
