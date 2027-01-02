@@ -4318,14 +4318,43 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .studio-layout.is-hero-studio .form-step h3 { font-size: 26px; }
 }
 
-/* ---------- Gift Keepsake Download Actions ---------- */
+/* ---------- Gift Keepsake Download Actions (Subtle & Unobtrusive) ---------- */
+.reveal-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  margin-top: 18px;
+}
+.reveal-footer-actions .text-button {
+  margin-top: 0;
+  padding: 2px 3px;
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 4px;
+  opacity: .72;
+  transition: opacity .15s ease;
+}
+.reveal-footer-actions .text-button:hover:not(:disabled) {
+  opacity: 1;
+}
+.reveal-footer-actions .text-button:disabled {
+  opacity: .45;
+  cursor: wait;
+}
+.reveal-footer-sep {
+  font-size: 11px;
+  opacity: .35;
+  user-select: none;
+}
 .keepsake-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-top: 16px;
+  gap: 6px;
+  margin-top: 10px;
 }
 .keepsake-actions.is-share {
   margin-top: 4px;
@@ -4334,46 +4363,39 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 9px 15px;
+  gap: 5px;
+  padding: 6px 11px;
   border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, .86);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .75);
   color: var(--aegean);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background .16s ease, border-color .16s ease, transform .14s ease;
+  transition: background .16s ease, border-color .16s ease, opacity .15s ease;
 }
 .keepsake-btn:hover:not(:disabled) {
   background: var(--foam);
   border-color: var(--azure);
-  transform: translateY(-1px);
 }
 .keepsake-btn.is-primary {
-  background: var(--aegean);
-  border-color: var(--aegean);
-  color: #fff;
+  background: rgba(27, 63, 122, .08);
+  border-color: rgba(27, 63, 122, .22);
+  color: var(--aegean);
 }
 .keepsake-btn.is-primary:hover:not(:disabled) {
-  background: var(--aegean-deep);
-  border-color: var(--aegean-deep);
+  background: rgba(27, 63, 122, .14);
+  border-color: rgba(27, 63, 122, .34);
 }
 .keepsake-btn:disabled {
-  opacity: .6;
+  opacity: .55;
   cursor: wait;
 }
-.reveal.mood-night .keepsake-btn:not(.is-primary),
-.reveal.mood-longing .keepsake-btn:not(.is-primary) {
-  background: rgba(255, 255, 255, .12);
-  border-color: rgba(255, 255, 255, .24);
+.reveal.mood-night .keepsake-btn,
+.reveal.mood-longing .keepsake-btn {
+  background: rgba(255, 255, 255, .1);
+  border-color: rgba(255, 255, 255, .2);
   color: #f3f6ff;
-}
-.reveal.mood-night .keepsake-btn.is-primary,
-.reveal.mood-longing .keepsake-btn.is-primary {
-  background: #ffd98a;
-  border-color: #ffd98a;
-  color: #13223b;
 }
 
 /* ---------- Responsive Badge & Fullscreen Label Toggles ---------- */
@@ -4616,10 +4638,16 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
     font-size: 10.5px;
     height: 30px;
   }
+  .reveal-footer-actions {
+    gap: 5px 8px;
+    margin-top: 12px;
+  }
+  .reveal-footer-actions .text-button {
+    font-size: 11px;
+  }
   .keepsake-btn {
-    width: 100%;
-    font-size: 12px;
-    padding: 9px 12px;
+    font-size: 11px;
+    padding: 6px 10px;
   }
 }
 

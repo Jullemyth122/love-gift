@@ -394,33 +394,37 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                     </div></ScrollHint>
                   </div>
                 )}
-                <div className="keepsake-actions" aria-label={t("Save this gift forever")}>
+                <div className="reveal-footer-actions">
                   <button
                     type="button"
-                    className="keepsake-btn is-primary"
+                    className="text-button reveal-replay-btn"
+                    onClick={() => { setExpanded(false); setNoteMinimized(false); setCleanView(false); setReading(false); setCountdownStep(null); setAmbienceOn(false); setCinemaMode(false); window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: false } })); setOpened(false); music.stop(); }}
+                  >
+                    <RotateCcw size={12} /> {t("Experience the reveal again")}
+                  </button>
+                  <span className="reveal-footer-sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="text-button reveal-keepsake-link"
                     disabled={savingKeepsake !== null}
                     onClick={() => handleDownloadKeepsake("png")}
+                    title={t("Download keepsake card (PNG)")}
                   >
-                    {keepsakeSaved === "png" ? <Check size={14} /> : <Download size={14} />}
-                    <span>{savingKeepsake === "png" ? t("Saving card…") : keepsakeSaved === "png" ? t("Keepsake saved!") : t("Download keepsake (PNG)")}</span>
+                    {keepsakeSaved === "png" ? <Check size={12} /> : <Download size={12} />}
+                    <span>{savingKeepsake === "png" ? t("Saving…") : keepsakeSaved === "png" ? t("Saved!") : t("Save PNG")}</span>
                   </button>
+                  <span className="reveal-footer-sep" aria-hidden="true">·</span>
                   <button
                     type="button"
-                    className="keepsake-btn"
+                    className="text-button reveal-keepsake-link"
                     disabled={savingKeepsake !== null}
                     onClick={() => handleDownloadKeepsake("html")}
+                    title={t("Save permanent offline HTML copy")}
                   >
-                    {keepsakeSaved === "html" ? <Check size={14} /> : <FileText size={14} />}
-                    <span>{savingKeepsake === "html" ? t("Saving file…") : keepsakeSaved === "html" ? t("Offline copy saved!") : t("Save offline (.html)")}</span>
+                    {keepsakeSaved === "html" ? <Check size={12} /> : <FileText size={12} />}
+                    <span>{savingKeepsake === "html" ? t("Saving…") : keepsakeSaved === "html" ? t("Saved!") : t("Offline copy")}</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className="text-button reveal-replay-btn"
-                  onClick={() => { setExpanded(false); setNoteMinimized(false); setCleanView(false); setReading(false); setCountdownStep(null); setAmbienceOn(false); setCinemaMode(false); window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: false } })); setOpened(false); music.stop(); }}
-                >
-                  <RotateCcw size={14} /> {t("Experience the reveal again")}
-                </button>
               </>
             )}
             {music.card}
