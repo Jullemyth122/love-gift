@@ -1625,7 +1625,7 @@ export default function Home() {
                     } as CSSProperties) : undefined}
                   >
                     <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
-                    <div className="hero-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="hero" active={preview === null && (isFullscreen || heroInView)} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
+                    <div className="hero-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="hero" active={preview === null && (isFullscreen || heroInView)} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} onMeadowMixChange={mixId => { if (spec.setting === "meadowtext" && spec.meadowText) growNow(buildMeadowPrompt(spec.meadowText.usesRecipient ? "" : spec.meadowText.text, mixId, spec.petalFinish)); }} /></div>
                     <div className="stage-label glass" aria-live="polite">
                       <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
                       <strong>{scene.title}</strong>
@@ -1764,7 +1764,6 @@ export default function Home() {
                         <X size={14} strokeWidth={2} aria-hidden="true" />
                       </button>
                     )}
-                    <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull the ribbon bow · Click a flower to hold it") : t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
                   </div>
                 </div>
                 <div className="preview-caption">

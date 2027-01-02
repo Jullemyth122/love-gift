@@ -5,8 +5,11 @@ import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
 import type { MeadowHudState } from "@/components/three/flower-text-world";
+import type { MeadowMixId } from "@/components/three/flower-text-ground";
 import type { BouquetPhysicsState } from "@/components/three/bouquet-physics";
 import { getQualityPreset, QUALITY_CHANGE_EVENT, setQualityPreset, type QualityPreset } from "@/components/three/device-profile";
+
+const MEADOW_MIX_IDS: MeadowMixId[] = ["wild", "clover", "blueFescue", "foxtail", "autumnSedge"];
 
 export default function GiftScene({
   gift,
@@ -26,6 +29,7 @@ export default function GiftScene({
   carvedLabel,
   active = true,
   onFailed,
+  onMeadowMixChange,
 }: {
   gift: GiftData["gift"];
   motion?: boolean;
@@ -55,6 +59,8 @@ export default function GiftScene({
   active?: boolean;
   /** Called if WebGL permanently falls back so a boxed reveal still lets the recipient read their love note. */
   onFailed?: () => void;
+  /** Syncs the meadow grass mix back to the prompt so shared links & downloaded keepsakes preserve the user's pick. */
+  onMeadowMixChange?: (mixId: MeadowMixId) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<(GiftWorld & { setMeadowMix?: (i: number) => void; toggleMeadowTurn?: () => void }) | null>(null);
@@ -338,7 +344,7 @@ export default function GiftScene({
               <em>{meadowHud.hoveredFlower.latin}</em>
             </div>
           )}
-          <div className="meadow-hud" style={insetRight ? { right: insetRight + 14 } : undefined}>
+          <div className="meadow-hud">
             <div className="meadow-mix-bar" role="group" aria-label="Meadow grass style">
               {meadowHud.mixNames.map((name, idx) => (
                 <button
@@ -346,19 +352,16 @@ export default function GiftScene({
                   type="button"
                   className={`meadow-mix-btn${meadowHud.mixIndex === idx ? " is-active" : ""}`}
                   aria-pressed={meadowHud.mixIndex === idx}
-                  onClick={() => world.current?.setMeadowMix?.(idx)}
+                  onClick={() => {
+                    world.current?.setMeadowMix?.(idx);
+                    const id = MEADOW_MIX_IDS[idx];
+                    if (id) onMeadowMixChange?.(id);
+                  }}
                 >
                   {name}
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="meadow-turn-btn"
-              onClick={() => world.current?.toggleMeadowTurn?.()}
-            >
-              {meadowHud.turning ? "Pause flowers" : "Rotate flowers"}
-            </button>
           </div>
         </>
       )}

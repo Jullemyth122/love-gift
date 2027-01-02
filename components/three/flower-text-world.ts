@@ -130,12 +130,12 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
   const calm = !options.motion || (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const R = rng(options.spec.seed || 2027);
 
-  // Resilient WebGL2 renderer matching GiftWorld's safe fallback chain
+  // Resilient WebGL2 renderer matching GiftWorld's safe fallback chain (preserveDrawingBuffer ensures PNG & 3D HTML keepsake captures are always crisp)
   const createResilientRenderer = (): THREE.WebGLRenderer => {
     const attempts: THREE.WebGLRendererParameters[] = [
-      { antialias: false, alpha: false, powerPreference: options.stage === "studio" ? "default" : "high-performance" },
-      { antialias: false, alpha: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: false },
-      { antialias: false, alpha: false, failIfMajorPerformanceCaveat: false },
+      { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: options.stage === "studio" ? "default" : "high-performance" },
+      { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: "low-power", failIfMajorPerformanceCaveat: false },
+      { antialias: false, alpha: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: false },
     ];
     let lastErr: unknown;
     for (const opts of attempts) {
