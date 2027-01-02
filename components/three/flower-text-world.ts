@@ -555,8 +555,9 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
         const dx = f.x - pointer.x, dz = f.z - pointer.z, d2 = dx * dx + dz * dz, d = Math.sqrt(d2) + 1e-4;
         const near = Math.exp(-d2 / 1.1) * pa, wide = Math.exp(-d2 / 7) * pa;
         const w = windAt(f.x, f.z, t), g = readField(f.x, f.z), fl = Math.sin(t * (2 + f.rnd * 2) + f.rnd * 40) * 0.012;
-        const gx = w[0] * 0.34 + g[0] * 0.22 + (dx / d) * near * 0.16 + fl;
-        const gz = w[1] * 0.34 + g[1] * 0.22 + (dz / d) * near * 0.16 - fl;
+        const swayScale = this.wild ? 1 : clamp(f.r / 0.28, 0.36, 1);
+        const gx = (w[0] * 0.34 + g[0] * 0.22 + (dx / d) * near * 0.16 + fl) * swayScale;
+        const gz = (w[1] * 0.34 + g[1] * 0.22 + (dz / d) * near * 0.16 - fl) * swayScale;
         f.vx = (f.vx + (gx - f.ox) * 60 * dt) * damp;
         f.vz = (f.vz + (gz - f.oz) * 60 * dt) * damp;
         f.ox += f.vx * dt; f.oz += f.vz * dt;

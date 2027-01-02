@@ -450,6 +450,7 @@ export interface GlyphGroup {
   halfW: number;
   halfH: number;
   flowerScale: number;
+  strokeWidth: number;
   points: GlyphPoint[];
 }
 
@@ -461,10 +462,30 @@ export interface TextMeadowLayout {
   isWide: boolean;
 }
 
-const spline = (pts: [number, number][], n = 90, closed = false): [number, number][] =>
+const spline = (pts: [number, number][], n = 64, closed = false): [number, number][] =>
   new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], 0)), closed, "centripetal")
     .getSpacedPoints(n)
     .map(p => [p.x, p.y]);
+
+const seg = (x0: number, y0: number, x1: number, y1: number, n = 28): [number, number][] => {
+  const out: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    out.push([mix(x0, x1, t), mix(y0, y1, t)]);
+  }
+  return out;
+};
+
+const arc = (cx: number, cy: number, rx: number, ry: number, a0Deg: number, a1Deg: number, n = 44): [number, number][] => {
+  const out: [number, number][] = [];
+  const a0 = (a0Deg * Math.PI) / 180;
+  const a1 = (a1Deg * Math.PI) / 180;
+  for (let i = 0; i <= n; i++) {
+    const a = mix(a0, a1, i / n);
+    out.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]);
+  }
+  return out;
+};
 
 const ICONIC_DIGITS: Record<string, () => [number, number][][]> = {
   "2": () => [
@@ -482,6 +503,344 @@ const ICONIC_DIGITS: Record<string, () => [number, number][][]> = {
     spline([[0.84, 0.86], [0.56, 0.36], [0.2, -0.14], [-0.06, -0.56], [-0.22, -0.98]], 76),
   ],
 };
+
+interface VectorGlyphDef {
+  /** Relative horizontal width factor (1.0 ≈ standard letter width). */
+  adv: number;
+  /** Centerline strokes in normalized coords: y ∈ [-1, +1] (bottom..top), x ∈ [-adv*0.86, +adv*0.86]. */
+  strokes: () => [number, number][][];
+}
+
+/**
+ * Hand-crafted single-stroke botanical vector alphabet (A–Z, 0–9, punctuation & heart).
+ * Sculpted with wide, generous dark-emerald internal counters just like the iconic "2027" digits so
+ * EVERY letter stays razor-crisp and unmistakable at any size (4-letter names, long sentences, mobile portrait).
+ */
+const VECTOR_GLYPHS: Record<string, VectorGlyphDef> = {
+  A: {
+    adv: 1.04,
+    strokes: () => [
+      seg(-0.88, -0.98, 0.0, 0.98, 36),
+      seg(0.0, 0.98, 0.88, -0.98, 36),
+      seg(-0.48, -0.24, 0.48, -0.24, 20),
+    ],
+  },
+  B: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.76, 0.98, -0.76, -0.98, 36),
+      spline([[-0.76, 0.98], [0.16, 0.98], [0.68, 0.78], [0.72, 0.46], [0.52, 0.16], [0.06, 0.06], [-0.76, 0.06]], 48),
+      spline([[-0.76, 0.04], [0.22, 0.04], [0.78, -0.16], [0.84, -0.52], [0.64, -0.84], [0.18, -0.98], [-0.76, -0.98]], 52),
+    ],
+  },
+  C: {
+    adv: 1.0,
+    strokes: () => [
+      arc(0.08, 0.0, 0.86, 0.98, 46, 314, 68),
+    ],
+  },
+  D: {
+    adv: 1.02,
+    strokes: () => [
+      seg(-0.78, 0.98, -0.78, -0.98, 36),
+      spline([[-0.78, 0.98], [0.06, 0.98], [0.68, 0.66], [0.86, 0.0], [0.68, -0.66], [0.06, -0.98], [-0.78, -0.98]], 64),
+    ],
+  },
+  E: {
+    adv: 0.94,
+    strokes: () => [
+      seg(-0.74, 0.98, -0.74, -0.98, 36),
+      seg(-0.74, 0.98, 0.78, 0.98, 28),
+      seg(-0.74, 0.02, 0.52, 0.02, 22),
+      seg(-0.74, -0.98, 0.80, -0.98, 28),
+    ],
+  },
+  F: {
+    adv: 0.90,
+    strokes: () => [
+      seg(-0.72, 0.98, -0.72, -0.98, 36),
+      seg(-0.72, 0.98, 0.78, 0.98, 28),
+      seg(-0.72, 0.04, 0.50, 0.04, 22),
+    ],
+  },
+  G: {
+    adv: 1.04,
+    strokes: () => [
+      arc(0.04, 0.0, 0.88, 0.98, 46, 344, 72),
+      seg(0.86, -0.16, 0.14, -0.16, 18),
+      seg(0.86, -0.16, 0.86, -0.66, 16),
+    ],
+  },
+  H: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.78, 0.98, -0.78, -0.98, 36),
+      seg(0.78, 0.98, 0.78, -0.98, 36),
+      seg(-0.78, 0.04, 0.78, 0.04, 28),
+    ],
+  },
+  I: {
+    adv: 0.56,
+    strokes: () => [
+      seg(-0.46, 0.98, 0.46, 0.98, 18),
+      seg(0.0, 0.98, 0.0, -0.98, 36),
+      seg(-0.46, -0.98, 0.46, -0.98, 18),
+    ],
+  },
+  J: {
+    adv: 0.88,
+    strokes: () => [
+      seg(-0.32, 0.98, 0.66, 0.98, 20),
+      spline([[0.36, 0.98], [0.36, -0.32], [0.22, -0.80], [-0.20, -0.98], [-0.62, -0.78], [-0.74, -0.44]], 56),
+    ],
+  },
+  K: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.76, 0.98, -0.76, -0.98, 36),
+      seg(0.78, 0.98, -0.72, -0.06, 32),
+      seg(-0.18, 0.28, 0.80, -0.98, 30),
+    ],
+  },
+  L: {
+    adv: 0.88,
+    strokes: () => [
+      seg(-0.72, 0.98, -0.72, -0.98, 36),
+      seg(-0.72, -0.98, 0.76, -0.98, 28),
+    ],
+  },
+  M: {
+    adv: 1.28,
+    strokes: () => [
+      seg(-1.06, -0.98, -1.06, 0.98, 36),
+      seg(-1.06, 0.96, 0.0, -0.32, 32),
+      seg(0.0, -0.32, 1.06, 0.96, 32),
+      seg(1.06, 0.98, 1.06, -0.98, 36),
+    ],
+  },
+  N: {
+    adv: 1.08,
+    strokes: () => [
+      seg(-0.86, -0.98, -0.86, 0.98, 36),
+      seg(-0.84, 0.94, 0.84, -0.94, 42),
+      seg(0.86, -0.98, 0.86, 0.98, 36),
+    ],
+  },
+  "Ñ": {
+    adv: 1.08,
+    strokes: () => [
+      seg(-0.86, -0.98, -0.86, 0.74, 32),
+      seg(-0.84, 0.70, 0.84, -0.94, 38),
+      seg(0.86, -0.98, 0.86, 0.74, 32),
+      spline([[-0.56, 1.04], [-0.22, 1.20], [0.22, 1.00], [0.56, 1.16]], 24),
+    ],
+  },
+  O: {
+    adv: 1.04,
+    strokes: () => ICONIC_DIGITS["0"](),
+  },
+  P: {
+    adv: 0.96,
+    strokes: () => [
+      seg(-0.74, 0.98, -0.74, -0.98, 36),
+      spline([[-0.74, 0.98], [0.20, 0.98], [0.76, 0.74], [0.78, 0.36], [0.56, 0.04], [0.10, -0.06], [-0.74, -0.06]], 50),
+    ],
+  },
+  Q: {
+    adv: 1.06,
+    strokes: () => [
+      ...ICONIC_DIGITS["0"](),
+      seg(0.24, -0.44, 0.96, -1.04, 18),
+    ],
+  },
+  R: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.76, 0.98, -0.76, -0.98, 36),
+      spline([[-0.76, 0.98], [0.18, 0.98], [0.74, 0.74], [0.76, 0.36], [0.54, 0.04], [0.08, -0.06], [-0.76, -0.06]], 50),
+      seg(0.10, -0.06, 0.80, -0.98, 28),
+    ],
+  },
+  S: {
+    adv: 0.98,
+    strokes: () => [
+      spline([
+        [0.70, 0.66], [0.34, 0.96], [-0.26, 0.96], [-0.70, 0.68], [-0.68, 0.30],
+        [-0.18, 0.06], [0.32, -0.08], [0.76, -0.34], [0.74, -0.74], [0.30, -0.98],
+        [-0.32, -0.98], [-0.76, -0.66],
+      ], 84),
+    ],
+  },
+  T: {
+    adv: 0.98,
+    strokes: () => [
+      seg(-0.86, 0.98, 0.86, 0.98, 30),
+      seg(0.0, 0.98, 0.0, -0.98, 36),
+    ],
+  },
+  U: {
+    adv: 1.02,
+    strokes: () => [
+      spline([[-0.80, 0.98], [-0.80, -0.22], [-0.64, -0.76], [0.0, -0.98], [0.64, -0.76], [0.80, -0.22], [0.80, 0.98]], 72),
+    ],
+  },
+  V: {
+    adv: 1.04,
+    strokes: () => [
+      seg(-0.88, 0.98, 0.0, -0.98, 36),
+      seg(0.0, -0.98, 0.88, 0.98, 36),
+    ],
+  },
+  W: {
+    adv: 1.34,
+    strokes: () => [
+      seg(-1.12, 0.98, -0.58, -0.98, 34),
+      seg(-0.58, -0.98, 0.0, 0.28, 28),
+      seg(0.0, 0.28, 0.58, -0.98, 28),
+      seg(0.58, -0.98, 1.12, 0.98, 34),
+    ],
+  },
+  X: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.82, 0.98, 0.82, -0.98, 38),
+      seg(0.82, 0.98, -0.82, -0.98, 38),
+    ],
+  },
+  Y: {
+    adv: 1.0,
+    strokes: () => [
+      seg(-0.84, 0.98, 0.0, 0.04, 26),
+      seg(0.84, 0.98, 0.0, 0.04, 26),
+      seg(0.0, 0.04, 0.0, -0.98, 24),
+    ],
+  },
+  Z: {
+    adv: 0.96,
+    strokes: () => [
+      seg(-0.78, 0.98, 0.78, 0.98, 28),
+      seg(0.78, 0.96, -0.78, -0.96, 40),
+      seg(-0.78, -0.98, 0.78, -0.98, 28),
+    ],
+  },
+  "0": { adv: 1.02, strokes: () => ICONIC_DIGITS["0"]() },
+  "1": {
+    adv: 0.72,
+    strokes: () => [
+      seg(-0.46, 0.54, 0.06, 0.98, 18),
+      seg(0.06, 0.98, 0.06, -0.98, 36),
+      seg(-0.46, -0.98, 0.56, -0.98, 20),
+    ],
+  },
+  "2": { adv: 1.02, strokes: () => ICONIC_DIGITS["2"]() },
+  "3": {
+    adv: 0.96,
+    strokes: () => [
+      spline([[-0.66, 0.68], [-0.22, 0.98], [0.40, 0.94], [0.74, 0.62], [0.64, 0.24], [0.16, 0.06], [-0.14, 0.04]], 46),
+      spline([[-0.14, 0.04], [0.30, 0.0], [0.78, -0.26], [0.78, -0.68], [0.38, -0.98], [-0.28, -0.98], [-0.72, -0.66]], 50),
+    ],
+  },
+  "4": {
+    adv: 1.02,
+    strokes: () => [
+      seg(0.36, 0.98, -0.82, -0.24, 30),
+      seg(-0.82, -0.24, 0.84, -0.24, 28),
+      seg(0.36, 0.98, 0.36, -0.98, 36),
+    ],
+  },
+  "5": {
+    adv: 0.96,
+    strokes: () => [
+      seg(0.70, 0.98, -0.66, 0.98, 24),
+      seg(-0.66, 0.98, -0.72, 0.14, 20),
+      spline([[-0.72, 0.14], [-0.16, 0.28], [0.44, 0.18], [0.78, -0.18], [0.76, -0.64], [0.34, -0.98], [-0.30, -0.98], [-0.74, -0.68]], 58),
+    ],
+  },
+  "6": {
+    adv: 1.0,
+    strokes: () => [
+      spline([[0.64, 0.72], [0.22, 0.98], [-0.42, 0.82], [-0.78, 0.24], [-0.82, -0.40], [-0.52, -0.88], [0.06, -0.98], [0.64, -0.78], [0.78, -0.32], [0.54, 0.08], [-0.04, 0.18], [-0.62, -0.02]], 82),
+    ],
+  },
+  "7": { adv: 1.0, strokes: () => ICONIC_DIGITS["7"]() },
+  "8": {
+    adv: 1.0,
+    strokes: () => [
+      arc(0.0, 0.50, 0.64, 0.48, 0, 360, 48),
+      arc(0.0, -0.48, 0.74, 0.50, 0, 360, 52),
+    ],
+  },
+  "9": {
+    adv: 1.0,
+    strokes: () => [
+      spline([[-0.64, -0.72], [-0.22, -0.98], [0.42, -0.82], [0.78, -0.24], [0.82, 0.40], [0.52, 0.88], [-0.06, 0.98], [-0.64, 0.78], [-0.78, 0.32], [-0.54, -0.08], [0.04, -0.18], [0.62, 0.02]], 82),
+    ],
+  },
+  "&": {
+    adv: 1.08,
+    strokes: () => [
+      spline([
+        [0.84, -0.96], [-0.36, 0.22], [-0.56, 0.68], [-0.26, 0.98], [0.22, 0.96],
+        [0.44, 0.66], [0.22, 0.30], [-0.54, -0.18], [-0.82, -0.58], [-0.52, -0.96],
+        [0.14, -0.94], [0.78, -0.34],
+      ], 86),
+    ],
+  },
+  "♥": {
+    adv: 1.12,
+    strokes: () => [
+      spline([
+        [0.0, -0.96], [-0.66, -0.34], [-0.96, 0.26], [-0.76, 0.82], [-0.28, 0.96],
+        [0.0, 0.58], [0.28, 0.96], [0.76, 0.82], [0.96, 0.26], [0.66, -0.34], [0.0, -0.96],
+      ], 88),
+    ],
+  },
+  "♡": { adv: 1.12, strokes: () => VECTOR_GLYPHS["♥"].strokes() },
+  "!": {
+    adv: 0.44,
+    strokes: () => [
+      seg(0.0, 0.98, 0.0, -0.34, 24),
+      arc(0.0, -0.84, 0.14, 0.14, 0, 360, 14),
+    ],
+  },
+  "?": {
+    adv: 0.92,
+    strokes: () => [
+      spline([[-0.66, 0.58], [-0.34, 0.96], [0.28, 0.96], [0.68, 0.68], [0.64, 0.28], [0.20, -0.02], [0.0, -0.26], [0.0, -0.44]], 52),
+      arc(0.0, -0.86, 0.14, 0.14, 0, 360, 14),
+    ],
+  },
+  "-": { adv: 0.66, strokes: () => [seg(-0.52, 0.0, 0.52, 0.0, 16)] },
+  "—": { adv: 0.82, strokes: () => [seg(-0.68, 0.0, 0.68, 0.0, 20)] },
+  "+": {
+    adv: 0.84,
+    strokes: () => [
+      seg(-0.64, 0.0, 0.64, 0.0, 20),
+      seg(0.0, 0.64, 0.0, -0.64, 20),
+    ],
+  },
+  "/": { adv: 0.72, strokes: () => [seg(-0.48, -0.98, 0.48, 0.98, 30)] },
+  ".": { adv: 0.40, strokes: () => [arc(0.0, -0.84, 0.16, 0.16, 0, 360, 14)] },
+  ",": { adv: 0.42, strokes: () => [spline([[0.06, -0.76], [0.02, -0.96], [-0.16, -1.16]], 12)] },
+  "'": { adv: 0.36, strokes: () => [seg(0.0, 0.98, -0.06, 0.48, 12)] },
+  "’": { adv: 0.36, strokes: () => [seg(0.0, 0.98, -0.06, 0.48, 12)] },
+  ":": {
+    adv: 0.42,
+    strokes: () => [
+      arc(0.0, 0.42, 0.14, 0.14, 0, 360, 14),
+      arc(0.0, -0.52, 0.14, 0.14, 0, 360, 14),
+    ],
+  },
+};
+
+function normalizeVectorChar(ch: string): string {
+  const up = ch.toUpperCase();
+  if (VECTOR_GLYPHS[up]) return up;
+  if (up === "❤" || up === "💕" || up === "💖" || up === "💗") return "♥";
+  const stripped = up.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (VECTOR_GLYPHS[stripped]) return stripped;
+  return up;
+}
 
 function iconicDigitPoints(ch: string, cx: number, cz: number, seed: number): GlyphPoint[] {
   const R = rng(seed);
@@ -506,7 +865,12 @@ function iconicDigitPoints(ch: string, cx: number, cz: number, seed: number): Gl
 
 /** Wraps any name, phrase, or sentence cleanly into 1–3 balanced visual lines based on length and aspect ratio. */
 function wrapTextLines(raw: string, wide: boolean): string[] {
-  const clean = raw.replace(/\s+/g, " ").trim().slice(0, 60).toUpperCase() || "2027";
+  const clean = raw
+    .replace(/<3/g, "♥")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60)
+    .toUpperCase() || "2027";
   const words = clean.split(" ");
   if (clean.length <= (wide ? 9 : 6) || words.length === 1) {
     if (!wide && clean.length === 4 && /^\d{4}$/.test(clean)) {
@@ -515,7 +879,6 @@ function wrapTextLines(raw: string, wide: boolean): string[] {
     return [clean];
   }
   const maxLines = clean.length > (wide ? 26 : 14) ? 3 : 2;
-  // For 2-line layouts, choose the exact balanced word split that minimizes the widest line!
   if (maxLines === 2 && words.length >= 2) {
     let bestLeft = words[0];
     let bestRight = words.slice(1).join(" ");
@@ -550,18 +913,154 @@ function wrapTextLines(raw: string, wide: boolean): string[] {
 }
 
 /**
- * Rasterizes any character/word/heart in crisp ALL-CAPS geometric sans-serif with generous letter & word spacing
- * so EVERY letter has clear dark-emerald grass negative space around & inside it — 100% razor-readable!
+ * Builds razor-crisp single-stroke botanical vector glyphs for ANY Latin name, date, or sentence.
+ * Every letter uses sculpted centerline splines with generous dark-emerald grass channels inside & between letters!
+ */
+function buildVectorTextLayout(lines: string[], wide: boolean): TextMeadowLayout {
+  const lineCount = lines.length;
+  const totalChars = lines.reduce((s, l) => s + l.replace(/\s+/g, "").length, 0);
+
+  const worldW = wide ? 26.8 : 12.8;
+  const worldH = wide ? (lineCount >= 2 ? 13.0 : 11.2) : 17.6;
+  const padX = wide ? 1.85 : 1.05;
+  const padZ = wide ? 1.45 : 1.85;
+  const usableW = worldW - padX * 2;
+  const usableH = worldH - padZ * 2;
+
+  const charNormW = (ch: string) => {
+    const def = VECTOR_GLYPHS[normalizeVectorChar(ch)];
+    return 1.72 * (def ? def.adv : 0.96);
+  };
+  const charGapNorm = 0.80;
+  const wordGapNorm = 2.05;
+  const lineGapNorm = 0.96;
+
+  const measureLineNorm = (line: string) => {
+    const chars = [...line];
+    let w = 0;
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] === " ") {
+        w += wordGapNorm;
+      } else {
+        w += charNormW(chars[i]);
+        if (i + 1 < chars.length && chars[i + 1] !== " ") w += charGapNorm;
+      }
+    }
+    return w;
+  };
+
+  const maxLineNormW = Math.max(...lines.map(measureLineNorm), 3.6);
+  const totalNormH = lineCount * 2.0 + (lineCount - 1) * lineGapNorm;
+
+  const aspect = 1.48; // Matches iconic 2027 height/width proportion (3.05 / 1.98 = 1.54)
+  const maxHalfH_v = usableH / totalNormH;
+  const maxHalfH_h = (usableW / maxLineNormW) * aspect;
+  const glyphHalfH = clamp(Math.min(maxHalfH_v, maxHalfH_h), 0.86, 2.95);
+  const unitHalfW = glyphHalfH / aspect;
+
+  // Balanced botanical stroke ribbon: lush like 2027 while keeping huge open dark-green counters inside E, N, B, O, A, M, S!
+  const strokeWidth = clamp(glyphHalfH * 0.305, 0.28, 0.94);
+  const flowerScale = clamp(strokeWidth / 0.86, 0.30, 1.0);
+
+  const hasSpaces = lines.some(l => l.includes(" "));
+  const perWord = hasSpaces || totalChars > 7;
+
+  const totalWorldH = (lineCount * 2.0 + (lineCount - 1) * lineGapNorm) * glyphHalfH;
+  const topZ = -totalWorldH * 0.5 + glyphHalfH;
+  const rowStepZ = (2.0 + lineGapNorm) * glyphHalfH;
+
+  const glyphs: GlyphGroup[] = [];
+  let glyphId = 0;
+
+  for (let li = 0; li < lineCount; li++) {
+    const line = lines[li];
+    const lineWorldW = measureLineNorm(line) * unitHalfW;
+    let cursorX = -lineWorldW * 0.5;
+    const centerZ = topZ + li * rowStepZ;
+    const units = perWord ? line.split(" ") : [...line];
+
+    for (let ui = 0; ui < units.length; ui++) {
+      const unit = units[ui];
+      if (!unit.trim()) {
+        cursorX += wordGapNorm * unitHalfW;
+        continue;
+      }
+
+      const unitChars = [...unit];
+      const pts: GlyphPoint[] = [];
+      let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+      let charCursor = cursorX;
+
+      for (let ci = 0; ci < unitChars.length; ci++) {
+        const key = normalizeVectorChar(unitChars[ci]);
+        const def = VECTOR_GLYPHS[key] || VECTOR_GLYPHS["O"];
+        const cw = 1.72 * def.adv * unitHalfW;
+        const chCenterX = charCursor + cw * 0.5;
+        const strokes = def.strokes();
+        const R = rng(31 + glyphId * 17 + ci * 13);
+        const jx = R() * 9;
+        let k = 0;
+
+        for (const stroke of strokes) {
+          for (const [nx, ny] of stroke) {
+            const wx = chCenterX + nx * unitHalfW + Math.sin(ny * 3.1 + jx) * (strokeWidth * 0.025);
+            const wz = centerZ - ny * glyphHalfH;
+            minX = Math.min(minX, wx);
+            maxX = Math.max(maxX, wx);
+            minZ = Math.min(minZ, wz);
+            maxZ = Math.max(maxZ, wz);
+            pts.push({
+              x: wx,
+              z: wz,
+              o: 0,
+              w: strokeWidth * (0.96 + 0.08 * Math.sin(k++ * 0.14 + jx)),
+            });
+          }
+        }
+        charCursor += cw + (ci + 1 < unitChars.length ? charGapNorm * unitHalfW : 0);
+      }
+
+      if (pts.length) {
+        const spanX = Math.max(0.01, maxX - minX);
+        for (const p of pts) p.o = clamp((p.x - minX) / spanX);
+        glyphs.push({
+          id: glyphId++,
+          label: unit,
+          cx: (minX + maxX) * 0.5,
+          cz: (minZ + maxZ) * 0.5,
+          halfW: (maxX - minX) * 0.5 + strokeWidth * 0.85,
+          halfH: (maxZ - minZ) * 0.5 + strokeWidth * 0.85,
+          flowerScale,
+          strokeWidth,
+          points: pts,
+        });
+      }
+
+      cursorX = charCursor + (perWord ? wordGapNorm * unitHalfW : charGapNorm * unitHalfW);
+    }
+  }
+
+  const core = wide
+    ? { x0: -(worldW * 0.5 + 1.8), x1: worldW * 0.5 + 1.8, z0: -(worldH * 0.5 + 1.8), z1: worldH * 0.5 + 1.8 }
+    : { x0: -(worldW * 0.5 + 1.4), x1: worldW * 0.5 + 1.4, z0: -(worldH * 0.5 + 1.8), z1: worldH * 0.5 + 1.8 };
+  const area = wide
+    ? { x0: core.x0 - 6.0, x1: core.x1 + 6.0, z0: core.z0 - 6.5, z1: core.z1 + 4.5 }
+    : { x0: core.x0 - 4.5, x1: core.x1 + 4.5, z0: core.z0 - 5.5, z1: core.z1 + 4.0 };
+  const span: [number, number] = wide ? [worldW + 1.2, worldH + 1.0] : [worldW + 0.8, worldH + 1.2];
+
+  return { glyphs, core, area, span, isWide: wide };
+}
+
+/**
+ * Fallback thin-stroke canvas rasterizer ONLY for non-Latin scripts (Japanese, Korean, Chinese, Cyrillic, Arabic).
  */
 function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
   const lineCount = lines.length;
   const totalChars = lines.reduce((s, l) => s + l.replace(/\s+/g, "").length, 0);
-  const isLong = totalChars > 5;
 
-  // Wider meadow stage for names & multi-word phrases so letters stay generously spaced & readable!
-  const worldW = wide ? (isLong ? 27.6 : 24.4) : 13.0;
-  const worldH = wide ? (lineCount >= 2 ? 12.2 : 10.6) : 16.4;
-  const padX = wide ? 2.1 : 1.1;
+  const worldW = wide ? 26.8 : 12.8;
+  const worldH = wide ? (lineCount >= 2 ? 13.0 : 11.2) : 17.6;
+  const padX = wide ? 1.85 : 1.05;
   const padZ = wide ? 1.45 : 1.85;
   const usableW = worldW - padX * 2;
   const usableH = worldH - padZ * 2;
@@ -573,18 +1072,16 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
   canvas.height = ch;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-  // Clean open geometric sans-serif in ALL CAPS (zero tiny plugged lowercase counters or serif clutter!)
   const fontFamily = '"Segoe UI", "Inter", system-ui, -apple-system, Arial, sans-serif';
   const maxLineChars = Math.max(...lines.map(l => l.length), 1);
-  // Explicit generous tracking between every single character so adjacent letters NEVER merge into blobs!
-  const letterGapRatio = 0.28;
-  const wordGapRatio = 0.72;
+  const letterGapRatio = 0.30;
+  const wordGapRatio = 0.78;
 
   let fontSize = Math.min(
-    Math.floor((ch * 0.78) / Math.max(1, lineCount * 1.45)),
-    Math.floor((cw * 0.90) / Math.max(3.4, maxLineChars * (0.68 + letterGapRatio))),
+    Math.floor((ch * 0.76) / Math.max(1, lineCount * 1.48)),
+    Math.floor((cw * 0.88) / Math.max(3.4, maxLineChars * (0.72 + letterGapRatio))),
   );
-  fontSize = clamp(fontSize, 34, Math.floor(ch * (lineCount === 1 ? 0.54 : lineCount === 2 ? 0.34 : 0.24)));
+  fontSize = clamp(fontSize, 32, Math.floor(ch * (lineCount === 1 ? 0.52 : lineCount === 2 ? 0.32 : 0.22)));
 
   const measureSpacedLine = (c2d: CanvasRenderingContext2D, line: string, fs: number) => {
     const gap = fs * letterGapRatio;
@@ -592,11 +1089,9 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
     let total = 0;
     const chars = [...line];
     for (let i = 0; i < chars.length; i++) {
-      const chStr = chars[i];
-      if (chStr === " ") {
-        total += spaceW;
-      } else {
-        total += c2d.measureText(chStr).width;
+      if (chars[i] === " ") total += spaceW;
+      else {
+        total += c2d.measureText(chars[i]).width;
         if (i + 1 < chars.length && chars[i + 1] !== " ") total += gap;
       }
     }
@@ -605,11 +1100,12 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
 
   const glyphs: GlyphGroup[] = [];
   if (ctx) {
-    ctx.font = `800 ${fontSize}px ${fontFamily}`;
+    // Use lighter 500 weight so non-Latin characters keep wide internal counters!
+    ctx.font = `500 ${fontSize}px ${fontFamily}`;
     const widest = Math.max(...lines.map(l => measureSpacedLine(ctx, l, fontSize)), 1);
-    if (widest > cw * 0.92) {
-      fontSize = Math.max(30, Math.floor((fontSize * (cw * 0.92)) / widest));
-      ctx.font = `800 ${fontSize}px ${fontFamily}`;
+    if (widest > cw * 0.90) {
+      fontSize = Math.max(28, Math.floor((fontSize * (cw * 0.90)) / widest));
+      ctx.font = `500 ${fontSize}px ${fontFamily}`;
     }
 
     const letterGap = fontSize * letterGapRatio;
@@ -618,12 +1114,9 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
     const totalTextH = lineGap * (lineCount - 1) + fontSize;
     const startY = (ch - totalTextH) * 0.5 + fontSize * 0.80;
 
-    // Keep flowers strictly proportional to letter stroke width so holes inside O, R, A, E, B stay wide open!
-    const strokeWorld = ((fontSize * 0.145) / cw) * usableW;
-    const flowerScale = clamp(strokeWorld / 0.44, 0.26, 0.84);
+    const strokeWidth = clamp(((fontSize * 0.11) / cw) * usableW, 0.24, 0.72);
+    const flowerScale = clamp(strokeWidth / 0.86, 0.24, 0.84);
 
-    // Group per-word for multi-word phrases (so each word reads as one clear color block!),
-    // or per-letter for single short names <= 7 chars (so each letter blooms its own vibrant botanical species!).
     const hasSpaces = lines.some(l => l.includes(" "));
     const perWord = hasSpaces || totalChars > 7;
     let glyphId = 0;
@@ -637,23 +1130,18 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
 
       for (let ui = 0; ui < units.length; ui++) {
         const unit = units[ui];
-        if (!unit.trim()) {
-          cursorX += wordGap;
-          continue;
-        }
+        if (!unit.trim()) { cursorX += wordGap; continue; }
         const unitChars = [...unit];
         const unitW = measureSpacedLine(ctx, unit, fontSize);
 
         ctx.clearRect(0, 0, cw, ch);
-        ctx.font = `800 ${fontSize}px ${fontFamily}`;
+        ctx.font = `500 ${fontSize}px ${fontFamily}`;
         ctx.fillStyle = "#ffffff";
         ctx.textBaseline = "alphabetic";
-
         let cxDraw = cursorX;
         for (let ci = 0; ci < unitChars.length; ci++) {
-          const chStr = unitChars[ci];
-          ctx.fillText(chStr, cxDraw, baselineY);
-          cxDraw += ctx.measureText(chStr).width + (ci + 1 < unitChars.length ? letterGap : 0);
+          ctx.fillText(unitChars[ci], cxDraw, baselineY);
+          cxDraw += ctx.measureText(unitChars[ci]).width + (ci + 1 < unitChars.length ? letterGap : 0);
         }
 
         const padBox = 6;
@@ -670,23 +1158,19 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
         let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
         for (let py = 0; py < bh; py += step) {
           for (let px = 0; px < bw; px += step) {
-            if (img[(py * bw + px) * 4 + 3] < 165) continue;
-            const gx = bx0 + px;
-            const gy = by0 + py;
-            const wx = (gx / cw - 0.5) * usableW;
-            const wz = (gy / ch - 0.5) * usableH;
+            if (img[(py * bw + px) * 4 + 3] < 185) continue;
+            const wx = ((bx0 + px) / cw - 0.5) * usableW;
+            const wz = ((by0 + py) / ch - 0.5) * usableH;
             minX = Math.min(minX, wx);
             maxX = Math.max(maxX, wx);
             minZ = Math.min(minZ, wz);
             maxZ = Math.max(maxZ, wz);
-            pts.push({ x: wx, z: wz, o: 0, w: Math.max(0.24, strokeWorld * 0.85) });
+            pts.push({ x: wx, z: wz, o: 0, w: strokeWidth });
           }
         }
         if (pts.length) {
           const spanX = Math.max(0.01, maxX - minX);
-          for (const p of pts) {
-            p.o = clamp((p.x - minX) / spanX);
-          }
+          for (const p of pts) p.o = clamp((p.x - minX) / spanX);
           glyphs.push({
             id: glyphId++,
             label: unit,
@@ -695,6 +1179,7 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
             halfW: (maxX - minX) * 0.5 + 0.65,
             halfH: (maxZ - minZ) * 0.5 + 0.65,
             flowerScale,
+            strokeWidth,
             points: pts,
           });
         }
@@ -714,7 +1199,7 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
   return { glyphs, core, area, span, isWide: wide };
 }
 
-/** Builds the complete meadow glyph layout for ANY text (iconic splines for "2027", crisp canvas typography for names/sentences). */
+/** Builds the complete meadow glyph layout for ANY text (iconic splines for "2027", crisp botanical vector splines for Latin names/sentences, thin canvas fallback for non-Latin scripts). */
 export function buildTextMeadowLayout(text: string, wide: boolean): TextMeadowLayout {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean === "2027") {
@@ -729,6 +1214,7 @@ export function buildTextMeadowLayout(text: string, wide: boolean): TextMeadowLa
       halfW: 3.1,
       halfH: 4.1,
       flowerScale: 1,
+      strokeWidth: 1.08,
       points: iconicDigitPoints(ch, at[i][0], at[i][1], 11 + i * 5),
     }));
     return {
@@ -740,15 +1226,29 @@ export function buildTextMeadowLayout(text: string, wide: boolean): TextMeadowLa
     };
   }
   const lines = wrapTextLines(clean || "2027", wide);
-  return sampleCanvasGlyphs(lines, wide);
+  const allVectorSupported = lines.every(line =>
+    [...line].every(ch => ch === " " || Boolean(VECTOR_GLYPHS[normalizeVectorChar(ch)])),
+  );
+  return allVectorSupported ? buildVectorTextLayout(lines, wide) : sampleCanvasGlyphs(lines, wide);
 }
 
-/** Poisson-disc packs real 3D flowers cleanly along any glyph (big heads first, tiny buds filling gaps, plus a few organic strays). */
+/**
+ * Poisson-disc packs real 3D flowers cleanly along any glyph centerline.
+ * For custom text:
+ *  1) Species bloom radii are clamped to the glyph's exact stroke ribbon so large daisies/calendulas NEVER bleed across letter gaps!
+ *  2) An ordered spine pass walks every stroke first to guarantee unbroken, razor-sharp corners and stems.
+ *  3) Secondary ribbon-fill passes tuck smaller blooms cleanly inside the stroke boundary with zero spillover.
+ */
 export function scatterGlyphFlowers(glyph: GlyphGroup, s: MeadowSpecies, seed: number, iconic = false): FlowerSpot[] {
   const R = rng(seed);
   const out: FlowerSpot[] = [];
-  const scale = glyph.flowerScale;
-  const cell = Math.max(0.24, 0.5 * scale);
+  const sw = glyph.strokeWidth || 0.72;
+  const maxBloomR = sw * 0.50;
+  // Preserve natural species size contrast (tiny forget-me-nots vs full daisies) while strictly capping inside the stroke ribbon!
+  const speciesRatio = clamp(s.R / 0.44, 0.56, 1.0);
+  const baseR = iconic ? s.R * glyph.flowerScale : maxBloomR * speciesRatio;
+
+  const cell = Math.max(0.14, baseR * 1.45);
   const grid = new Map<number, FlowerSpot[]>();
   const key = (x: number, z: number) => (Math.floor(x / cell) + 1024) * 4096 + Math.floor(z / cell) + 1024;
   const fits = (x: number, z: number, r: number) => {
@@ -777,41 +1277,63 @@ export function scatterGlyphFlowers(glyph: GlyphGroup, s: MeadowSpecies, seed: n
   const pts = glyph.points;
   if (!pts.length) return out;
 
-  const baseR = s.R * scale;
-  const jitterRadius = iconic ? 1.0 : 0.04;
+  if (!iconic) {
+    // Pass 0 (Guaranteed Ordered Skeleton Spine): walk every stroke spline in order so EVERY bar, curve & corner is 100% continuous!
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const r = baseR * mix(0.84, 1.0, R());
+      const halfRib = Math.max(0.01, p.w * 0.5 - r * 0.88);
+      const a = R() * TAU;
+      const q = R() * halfRib * 0.55;
+      const x = p.x + Math.cos(a) * q;
+      const z = p.z + Math.sin(a) * q;
+      if (fits(x, z, r)) add(x, z, r, p.o + (R() - 0.5) * 0.04);
+    }
+
+    // Passes 1–3: Lush organic ribbon fill tucked cleanly inside p.w (adds charming companion buds without crossing letter counters!)
+    const budgetBoost = clamp(pts.length / 95, 1.0, 5.5);
+    const ribbonPasses: [number, number, number][] = [
+      [0.74, 0.94, Math.round(560 * budgetBoost)],
+      [0.54, 0.72, Math.round(880 * budgetBoost)],
+      [0.40, 0.54, Math.round(620 * budgetBoost)],
+    ];
+    for (const [lo, hi, tries] of ribbonPasses) {
+      for (let t = 0; t < tries; t++) {
+        const p = pts[(R() * pts.length) | 0];
+        const a = R() * TAU;
+        const r = baseR * mix(lo, hi, R());
+        const halfRib = Math.max(0.015, p.w * 0.5 - r * 0.72);
+        const q = Math.sqrt(R()) * halfRib;
+        const x = p.x + Math.cos(a) * q;
+        const z = p.z + Math.sin(a) * q;
+        if (fits(x, z, r)) add(x, z, r, p.o + (R() - 0.5) * 0.04);
+      }
+    }
+    return out;
+  }
+
+  // Iconic "2027" original botanical packing + organic stray blossoms
   const budgetBoost = clamp(Math.sqrt(pts.length / 95), 0.85, 2.8);
-  // Tighter packing & smaller maximum radius on letters so every stroke stays crisp and inner holes NEVER plug!
-  const passes: [number, number, number][] = iconic
-    ? [
-        [1.02, 1.18, Math.round(380 * budgetBoost)],
-        [0.82, 0.99, Math.round(780 * budgetBoost)],
-        [0.62, 0.78, Math.round(760 * budgetBoost)],
-        [0.46, 0.58, Math.round((s.R > 0.3 ? 420 : 220) * budgetBoost)],
-      ]
-    : [
-        [0.82, 0.96, Math.round(520 * budgetBoost)],
-        [0.64, 0.80, Math.round(920 * budgetBoost)],
-        [0.48, 0.62, Math.round(880 * budgetBoost)],
-        [0.36, 0.48, Math.round(460 * budgetBoost)],
-      ];
+  const passes: [number, number, number][] = [
+    [1.02, 1.18, Math.round(380 * budgetBoost)],
+    [0.82, 0.99, Math.round(780 * budgetBoost)],
+    [0.62, 0.78, Math.round(760 * budgetBoost)],
+    [0.46, 0.58, Math.round((s.R > 0.3 ? 420 : 220) * budgetBoost)],
+  ];
 
   for (const [lo, hi, tries] of passes) {
     for (let t = 0; t < tries; t++) {
       const p = pts[(R() * pts.length) | 0];
       const a = R() * TAU;
       const r = baseR * mix(lo, hi, R());
-      const q = iconic
-        ? Math.sqrt(R()) * Math.max(0.05, p.w * 0.5 - r * 0.42)
-        : Math.sqrt(R()) * r * jitterRadius;
+      const q = Math.sqrt(R()) * Math.max(0.05, p.w * 0.5 - r * 0.42);
       const x = p.x + Math.cos(a) * q;
       const z = p.z + Math.sin(a) * q;
       if (fits(x, z, r)) add(x, z, r, p.o + (R() - 0.5) * 0.05);
     }
   }
 
-  // Only scatter stray blooms on the iconic oversized 2027 digits — keep custom names/sentences razor-clean!
-  const maxStrays = iconic ? 6 : 0;
-  for (let t = 0, n = 0; t < 48 && n < maxStrays; t++) {
+  for (let t = 0, n = 0; t < 48 && n < 6; t++) {
     const p = pts[(R() * pts.length) | 0];
     const a = R() * TAU;
     const r = baseR * mix(0.46, 0.68, R());
