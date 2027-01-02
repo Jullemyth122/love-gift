@@ -506,22 +506,39 @@ function iconicDigitPoints(ch: string, cx: number, cz: number, seed: number): Gl
 
 /** Wraps any name, phrase, or sentence cleanly into 1–3 balanced visual lines based on length and aspect ratio. */
 function wrapTextLines(raw: string, wide: boolean): string[] {
-  const clean = raw.replace(/\s+/g, " ").trim().slice(0, 64) || "2027";
+  const clean = raw.replace(/\s+/g, " ").trim().slice(0, 60).toUpperCase() || "2027";
   const words = clean.split(" ");
-  if (clean.length <= (wide ? 10 : 7) || words.length === 1) {
+  if (clean.length <= (wide ? 9 : 6) || words.length === 1) {
     if (!wide && clean.length === 4 && /^\d{4}$/.test(clean)) {
       return [clean.slice(0, 2), clean.slice(2)];
     }
     return [clean];
   }
-  const maxLines = clean.length > (wide ? 28 : 18) ? 3 : 2;
+  const maxLines = clean.length > (wide ? 26 : 14) ? 3 : 2;
+  // For 2-line layouts, choose the exact balanced word split that minimizes the widest line!
+  if (maxLines === 2 && words.length >= 2) {
+    let bestLeft = words[0];
+    let bestRight = words.slice(1).join(" ");
+    let bestScore = Math.max(bestLeft.length, bestRight.length) * 100 + Math.abs(bestLeft.length - bestRight.length);
+    for (let i = 1; i < words.length; i++) {
+      const left = words.slice(0, i).join(" ");
+      const right = words.slice(i).join(" ");
+      const score = Math.max(left.length, right.length) * 100 + Math.abs(left.length - right.length);
+      if (score < bestScore) {
+        bestScore = score;
+        bestLeft = left;
+        bestRight = right;
+      }
+    }
+    return [bestLeft, bestRight];
+  }
   const targetLen = Math.ceil(clean.length / maxLines);
   const lines: string[] = [];
   let cur = "";
   for (const word of words) {
     if (!cur) {
       cur = word;
-    } else if (cur.length + 1 + word.length <= targetLen + 3 || lines.length >= maxLines - 1) {
+    } else if (cur.length + 1 + word.length <= targetLen + 2 || lines.length >= maxLines - 1) {
       cur += " " + word;
     } else {
       lines.push(cur);
@@ -533,106 +550,127 @@ function wrapTextLines(raw: string, wide: boolean): string[] {
 }
 
 /**
- * Rasterizes any character/word/heart on an offscreen 2D canvas and extracts crisp world-space glyph points
- * so ANY name, date, or short sentence blooms in authentic 3D meadow flowers while staying elegantly proportioned.
+ * Rasterizes any character/word/heart in crisp ALL-CAPS geometric sans-serif with generous letter & word spacing
+ * so EVERY letter has clear dark-emerald grass negative space around & inside it — 100% razor-readable!
  */
 function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
-  const maxChars = Math.max(...lines.map(l => l.length), 1);
   const lineCount = lines.length;
   const totalChars = lines.reduce((s, l) => s + l.replace(/\s+/g, "").length, 0);
+  const isLong = totalChars > 5;
 
-  // Keep text compact & tasteful inside the lush meadow (never awkwardly oversized, with roomy moss borders for photos!).
-  const worldW = wide ? 22.4 : 11.4;
-  const worldH = wide ? 9.6 : 14.4;
-  const padX = wide ? 2.6 : 1.35;
-  const padZ = wide ? 1.55 : 2.1;
+  // Wider meadow stage for names & multi-word phrases so letters stay generously spaced & readable!
+  const worldW = wide ? (isLong ? 27.6 : 24.4) : 13.0;
+  const worldH = wide ? (lineCount >= 2 ? 12.2 : 10.6) : 16.4;
+  const padX = wide ? 2.1 : 1.1;
+  const padZ = wide ? 1.45 : 1.85;
   const usableW = worldW - padX * 2;
   const usableH = worldH - padZ * 2;
 
   const canvas = document.createElement("canvas");
-  const cw = 960;
+  const cw = 1200;
   const ch = Math.round((cw * usableH) / usableW);
   canvas.width = cw;
   canvas.height = ch;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-  // Choose an airy, well-proportioned font size that fits all lines with generous botanical breathing room.
-  const isNumericOnly = lines.every(l => /^[\d\s./-]+$/.test(l));
-  const fontFamily = isNumericOnly
-    ? '"Segoe UI", system-ui, -apple-system, sans-serif'
-    : 'Georgia, "Times New Roman", serif';
+  // Clean open geometric sans-serif in ALL CAPS (zero tiny plugged lowercase counters or serif clutter!)
+  const fontFamily = '"Segoe UI", "Inter", system-ui, -apple-system, Arial, sans-serif';
+  const maxLineChars = Math.max(...lines.map(l => l.length), 1);
+  // Explicit generous tracking between every single character so adjacent letters NEVER merge into blobs!
+  const letterGapRatio = 0.28;
+  const wordGapRatio = 0.72;
+
   let fontSize = Math.min(
-    Math.floor((ch * 0.78) / Math.max(1, lineCount * 1.18)),
-    Math.floor((cw * 0.92) / Math.max(3.6, maxChars * 0.66)),
+    Math.floor((ch * 0.78) / Math.max(1, lineCount * 1.45)),
+    Math.floor((cw * 0.90) / Math.max(3.4, maxLineChars * (0.68 + letterGapRatio))),
   );
-  // Cap single short names so 3-4 letter names stay refined like "2027" rather than blowing up giant!
-  fontSize = clamp(fontSize, 42, Math.floor(ch * (lineCount === 1 ? 0.62 : 0.42)));
+  fontSize = clamp(fontSize, 34, Math.floor(ch * (lineCount === 1 ? 0.54 : lineCount === 2 ? 0.34 : 0.24)));
+
+  const measureSpacedLine = (c2d: CanvasRenderingContext2D, line: string, fs: number) => {
+    const gap = fs * letterGapRatio;
+    const spaceW = fs * wordGapRatio;
+    let total = 0;
+    const chars = [...line];
+    for (let i = 0; i < chars.length; i++) {
+      const chStr = chars[i];
+      if (chStr === " ") {
+        total += spaceW;
+      } else {
+        total += c2d.measureText(chStr).width;
+        if (i + 1 < chars.length && chars[i + 1] !== " ") total += gap;
+      }
+    }
+    return total;
+  };
 
   const glyphs: GlyphGroup[] = [];
   if (ctx) {
-    ctx.font = `700 ${fontSize}px ${fontFamily}`;
-    // Fine-tune font size if any line exceeds 92% of canvas width.
-    const widest = Math.max(...lines.map(l => ctx.measureText(l).width), 1);
+    ctx.font = `800 ${fontSize}px ${fontFamily}`;
+    const widest = Math.max(...lines.map(l => measureSpacedLine(ctx, l, fontSize)), 1);
     if (widest > cw * 0.92) {
-      fontSize = Math.max(34, Math.floor((fontSize * (cw * 0.92)) / widest));
-      ctx.font = `700 ${fontSize}px ${fontFamily}`;
+      fontSize = Math.max(30, Math.floor((fontSize * (cw * 0.92)) / widest));
+      ctx.font = `800 ${fontSize}px ${fontFamily}`;
     }
 
-    const lineGap = fontSize * 1.24;
+    const letterGap = fontSize * letterGapRatio;
+    const wordGap = fontSize * wordGapRatio;
+    const lineGap = fontSize * 1.56;
     const totalTextH = lineGap * (lineCount - 1) + fontSize;
-    const startY = (ch - totalTextH) * 0.5 + fontSize * 0.78;
-    const strokePx = Math.max(3, Math.round(fontSize * 0.055));
+    const startY = (ch - totalTextH) * 0.5 + fontSize * 0.80;
 
-    // Scale flowers gracefully so names & multi-line sentences stay crystal clear and never merge into blobs!
-    const flowerScale =
-      totalChars <= 5 ? 0.96 :
-      totalChars <= 10 ? 0.78 :
-      totalChars <= 18 ? 0.62 :
-      totalChars <= 30 ? 0.50 : 0.42;
+    // Keep flowers strictly proportional to letter stroke width so holes inside O, R, A, E, B stay wide open!
+    const strokeWorld = ((fontSize * 0.145) / cw) * usableW;
+    const flowerScale = clamp(strokeWorld / 0.44, 0.26, 0.84);
 
-    // Group per character for short names (<= 11 letters -> rich per-letter flower variety like 2027!),
-    // or per word for longer sentences (harmonious per-word botanical colors + faster click-to-bloom!).
-    const perWord = totalChars > 11;
+    // Group per-word for multi-word phrases (so each word reads as one clear color block!),
+    // or per-letter for single short names <= 7 chars (so each letter blooms its own vibrant botanical species!).
+    const hasSpaces = lines.some(l => l.includes(" "));
+    const perWord = hasSpaces || totalChars > 7;
     let glyphId = 0;
 
     for (let li = 0; li < lineCount; li++) {
       const line = lines[li];
-      const lineW = ctx.measureText(line).width;
+      const lineW = measureSpacedLine(ctx, line, fontSize);
       let cursorX = (cw - lineW) * 0.5;
       const baselineY = startY + li * lineGap;
-      const tokens = perWord ? line.split(/(\s+)/) : [...line];
+      const units = perWord ? line.split(" ") : [...line];
 
-      for (const token of tokens) {
-        const tw = ctx.measureText(token).width;
-        if (!token.trim()) {
-          cursorX += tw;
+      for (let ui = 0; ui < units.length; ui++) {
+        const unit = units[ui];
+        if (!unit.trim()) {
+          cursorX += wordGap;
           continue;
         }
-        ctx.clearRect(0, 0, cw, ch);
-        ctx.font = `700 ${fontSize}px ${fontFamily}`;
-        ctx.fillStyle = "#ffffff";
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = strokePx;
-        ctx.lineJoin = "round";
-        ctx.textBaseline = "alphabetic";
-        ctx.strokeText(token, cursorX, baselineY);
-        ctx.fillText(token, cursorX, baselineY);
+        const unitChars = [...unit];
+        const unitW = measureSpacedLine(ctx, unit, fontSize);
 
-        const padBox = Math.ceil(strokePx + 6);
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.font = `800 ${fontSize}px ${fontFamily}`;
+        ctx.fillStyle = "#ffffff";
+        ctx.textBaseline = "alphabetic";
+
+        let cxDraw = cursorX;
+        for (let ci = 0; ci < unitChars.length; ci++) {
+          const chStr = unitChars[ci];
+          ctx.fillText(chStr, cxDraw, baselineY);
+          cxDraw += ctx.measureText(chStr).width + (ci + 1 < unitChars.length ? letterGap : 0);
+        }
+
+        const padBox = 6;
         const bx0 = clamp(Math.floor(cursorX - padBox), 0, cw - 1);
-        const bx1 = clamp(Math.ceil(cursorX + tw + padBox), 0, cw - 1);
-        const by0 = clamp(Math.floor(baselineY - fontSize * 1.05 - padBox), 0, ch - 1);
-        const by1 = clamp(Math.ceil(baselineY + fontSize * 0.35 + padBox), 0, ch - 1);
+        const bx1 = clamp(Math.ceil(cursorX + unitW + padBox), 0, cw - 1);
+        const by0 = clamp(Math.floor(baselineY - fontSize * 1.02 - padBox), 0, ch - 1);
+        const by1 = clamp(Math.ceil(baselineY + fontSize * 0.28 + padBox), 0, ch - 1);
         const bw = Math.max(1, bx1 - bx0 + 1);
         const bh = Math.max(1, by1 - by0 + 1);
 
         const img = ctx.getImageData(bx0, by0, bw, bh).data;
-        const step = Math.max(2, Math.round(Math.min(cw, ch) / 170));
+        const step = Math.max(2, Math.round(Math.min(cw, ch) / 220));
         const pts: GlyphPoint[] = [];
         let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
         for (let py = 0; py < bh; py += step) {
           for (let px = 0; px < bw; px += step) {
-            if (img[(py * bw + px) * 4 + 3] < 135) continue;
+            if (img[(py * bw + px) * 4 + 3] < 165) continue;
             const gx = bx0 + px;
             const gy = by0 + py;
             const wx = (gx / cw - 0.5) * usableW;
@@ -641,7 +679,7 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
             maxX = Math.max(maxX, wx);
             minZ = Math.min(minZ, wz);
             maxZ = Math.max(maxZ, wz);
-            pts.push({ x: wx, z: wz, o: 0, w: Math.max(0.32, 0.72 * flowerScale) });
+            pts.push({ x: wx, z: wz, o: 0, w: Math.max(0.24, strokeWorld * 0.85) });
           }
         }
         if (pts.length) {
@@ -651,27 +689,27 @@ function sampleCanvasGlyphs(lines: string[], wide: boolean): TextMeadowLayout {
           }
           glyphs.push({
             id: glyphId++,
-            label: token,
+            label: unit,
             cx: (minX + maxX) * 0.5,
             cz: (minZ + maxZ) * 0.5,
-            halfW: (maxX - minX) * 0.5 + 0.85,
-            halfH: (maxZ - minZ) * 0.5 + 0.85,
+            halfW: (maxX - minX) * 0.5 + 0.65,
+            halfH: (maxZ - minZ) * 0.5 + 0.65,
             flowerScale,
             points: pts,
           });
         }
-        cursorX += tw;
+        cursorX += unitW + (perWord ? wordGap : letterGap);
       }
     }
   }
 
   const core = wide
-    ? { x0: -13.4, x1: 13.4, z0: -7.6, z1: 7.4 }
-    : { x0: -8.4, x1: 8.4, z0: -10.5, z1: 10.5 };
+    ? { x0: -(worldW * 0.5 + 1.8), x1: worldW * 0.5 + 1.8, z0: -(worldH * 0.5 + 1.8), z1: worldH * 0.5 + 1.8 }
+    : { x0: -(worldW * 0.5 + 1.4), x1: worldW * 0.5 + 1.4, z0: -(worldH * 0.5 + 1.8), z1: worldH * 0.5 + 1.8 };
   const area = wide
-    ? { x0: -20, x1: 20, z0: -14.5, z1: 9.5 }
-    : { x0: -13, x1: 13, z0: -17, z1: 12.5 };
-  const span: [number, number] = wide ? [24.6, 10.6] : [12.0, 17.0];
+    ? { x0: core.x0 - 6.0, x1: core.x1 + 6.0, z0: core.z0 - 6.5, z1: core.z1 + 4.5 }
+    : { x0: core.x0 - 4.5, x1: core.x1 + 4.5, z0: core.z0 - 5.5, z1: core.z1 + 4.0 };
+  const span: [number, number] = wide ? [worldW + 1.2, worldH + 1.0] : [worldW + 0.8, worldH + 1.2];
 
   return { glyphs, core, area, span, isWide: wide };
 }
@@ -697,7 +735,7 @@ export function buildTextMeadowLayout(text: string, wide: boolean): TextMeadowLa
       glyphs,
       core: wide ? { x0: -13.4, x1: 13.4, z0: -7.6, z1: 7.4 } : { x0: -8.4, x1: 8.4, z0: -10.5, z1: 10.5 },
       area: wide ? { x0: -20, x1: 20, z0: -14.5, z1: 9.5 } : { x0: -13, x1: 13, z0: -17, z1: 12.5 },
-      span: wide ? [24.6, 10.4] : [11.9, 16.9],
+      span: wide ? [26.8, 11.4] : [12.4, 17.4],
       isWide: wide,
     };
   }
@@ -740,14 +778,22 @@ export function scatterGlyphFlowers(glyph: GlyphGroup, s: MeadowSpecies, seed: n
   if (!pts.length) return out;
 
   const baseR = s.R * scale;
-  const jitterRadius = iconic ? 1.0 : 0.22;
-  const budgetBoost = clamp(Math.sqrt(pts.length / 110), 0.75, 2.2);
-  const passes: [number, number, number][] = [
-    [1.02, 1.18, Math.round(380 * budgetBoost)],
-    [0.82, 0.99, Math.round(780 * budgetBoost)],
-    [0.62, 0.78, Math.round(760 * budgetBoost)],
-    [0.46, 0.58, Math.round((s.R > 0.3 ? 420 : 220) * budgetBoost)],
-  ];
+  const jitterRadius = iconic ? 1.0 : 0.04;
+  const budgetBoost = clamp(Math.sqrt(pts.length / 95), 0.85, 2.8);
+  // Tighter packing & smaller maximum radius on letters so every stroke stays crisp and inner holes NEVER plug!
+  const passes: [number, number, number][] = iconic
+    ? [
+        [1.02, 1.18, Math.round(380 * budgetBoost)],
+        [0.82, 0.99, Math.round(780 * budgetBoost)],
+        [0.62, 0.78, Math.round(760 * budgetBoost)],
+        [0.46, 0.58, Math.round((s.R > 0.3 ? 420 : 220) * budgetBoost)],
+      ]
+    : [
+        [0.82, 0.96, Math.round(520 * budgetBoost)],
+        [0.64, 0.80, Math.round(920 * budgetBoost)],
+        [0.48, 0.62, Math.round(880 * budgetBoost)],
+        [0.36, 0.48, Math.round(460 * budgetBoost)],
+      ];
 
   for (const [lo, hi, tries] of passes) {
     for (let t = 0; t < tries; t++) {
@@ -756,15 +802,15 @@ export function scatterGlyphFlowers(glyph: GlyphGroup, s: MeadowSpecies, seed: n
       const r = baseR * mix(lo, hi, R());
       const q = iconic
         ? Math.sqrt(R()) * Math.max(0.05, p.w * 0.5 - r * 0.42)
-        : Math.sqrt(R()) * Math.max(0.02, r * jitterRadius);
+        : Math.sqrt(R()) * r * jitterRadius;
       const x = p.x + Math.cos(a) * q;
       const z = p.z + Math.sin(a) * q;
       if (fits(x, z, r)) add(x, z, r, p.o + (R() - 0.5) * 0.05);
     }
   }
 
-  // A few delicate strays that seeded themselves just outside the edge of the letter.
-  const maxStrays = iconic ? 6 : Math.max(2, Math.round(4 * scale));
+  // Only scatter stray blooms on the iconic oversized 2027 digits — keep custom names/sentences razor-clean!
+  const maxStrays = iconic ? 6 : 0;
   for (let t = 0, n = 0; t < 48 && n < maxStrays; t++) {
     const p = pts[(R() * pts.length) | 0];
     const a = R() * TAU;

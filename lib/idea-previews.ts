@@ -94,6 +94,17 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
 
   // Concise visual feature badges for the right-side preview card
   const tags: string[] = [];
+  if (spec.setting === "meadowtext" && spec.meadowText) {
+    tags.push("Flower letters");
+    const mixLabel: Record<string, string> = {
+      wild: "Wild meadow",
+      clover: "Clover",
+      blueFescue: "Blue fescue",
+      foxtail: "Foxtail",
+      autumnSedge: "Autumn sedge",
+    };
+    tags.push(mixLabel[spec.meadowText.mix] ?? "Wild meadow");
+  }
   if (spec.heroTree) {
     const ht = spec.heroTree;
     tags.push(

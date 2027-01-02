@@ -4437,6 +4437,69 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .studio-layout.is-hero-studio .form-step h3 { font-size: 26px; }
 }
 
+/* ---------- Dedicated Step 01 Flower Words Editor (when meadowtext scene is active) ---------- */
+.meadow-text-editor {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(235, 243, 255, .62);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meadow-text-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--aegean);
+}
+.meadow-text-editor input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--ink);
+  font: 500 15px/1.3 var(--sans);
+}
+.meadow-text-editor input:focus {
+  outline: 2px solid var(--azure);
+  outline-offset: 1px;
+}
+.meadow-editor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.meadow-editor-sub {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.meadow-editor-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.meadow-editor-pills button {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .86);
+  color: var(--aegean);
+  font: 500 11px/1 var(--sans);
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.meadow-editor-pills button[aria-pressed="true"] {
+  background: var(--aegean);
+  border-color: var(--aegean);
+  color: #fff;
+}
+
 /* ---------- Flower Meadow Text HUD (Wild meadow / Clover / Blue fescue / Foxtail / Autumn sedge + Pause) ---------- */
 .meadow-hud {
   position: absolute;

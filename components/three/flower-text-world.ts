@@ -356,29 +356,26 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
   let activeFinishTextures: THREE.Texture[] = [];
   let appliedFinishKey = "";
   const applyPetalFinish = (finish: PetalFinish | undefined, seed: number) => {
-    const key = finish ? `${finish}:${seed}` : "";
+    // Always dress meadow flowers with Aphrodite's own procedural petal textures:
+    // rich botanical texture blend (0.42) by default, and full vivid artistic finish (0.90 + alpha cutouts/glow) when requested!
+    const effectiveFinish: PetalFinish = finish ?? "randomized";
+    const key = `${finish ?? "botanical"}:${seed}`;
     if (key === appliedFinishKey) return;
     appliedFinishKey = key;
     activeFinishTextures.forEach(t => t.dispose());
     activeFinishTextures = [];
-    if (!finish) {
-      for (const m of speciesMats) {
-        m.uniforms.uUseFinish.value = 0;
-        m.uniforms.uAlphaCut.value = 0;
-        m.uniforms.uPetalTex.value = fallbackTex;
-        (m.uniforms.uPetalEmit.value as THREE.Color).setRGB(0, 0, 0);
-      }
-      return;
-    }
+    const blend = finish ? 0.90 : 0.42;
     SPECIES.forEach((sp, idx) => {
       const m = speciesMats[idx];
       const tone = { base: sp.c[0], body: sp.c[1], edge: sp.c[2], vein: sp.c[0], sheen: sp.c[2] };
-      const specTex = createPetalFinishTextures(tone, finish, idx % 3, seed + idx * 13);
+      const specTex = createPetalFinishTextures(tone, effectiveFinish, idx % 3, seed + idx * 13);
       activeFinishTextures.push(specTex.map, specTex.bumpMap);
       m.uniforms.uPetalTex.value = specTex.map;
-      m.uniforms.uUseFinish.value = 1;
-      m.uniforms.uAlphaCut.value = specTex.alphaTest > 0.05 ? 1 : 0;
-      (m.uniforms.uPetalEmit.value as THREE.Color).copy(specTex.emissive).multiplyScalar(specTex.emissiveIntensity * 0.45);
+      m.uniforms.uUseFinish.value = blend;
+      m.uniforms.uAlphaCut.value = finish && specTex.alphaTest > 0.05 ? 1 : 0;
+      (m.uniforms.uPetalEmit.value as THREE.Color)
+        .copy(specTex.emissive)
+        .multiplyScalar(finish ? specTex.emissiveIntensity * 0.55 : specTex.emissiveIntensity * 0.14);
     });
   };
   applyPetalFinish(options.spec.petalFinish, options.spec.seed);
@@ -971,11 +968,11 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
 
     camera.aspect = W / H;
     const kind: "row" | "stack" = W / H > 1.08 ? "row" : "stack";
-    const span = kind === "row" ? [24.6, 10.6] : [12.0, 17.0];
-    const th = Math.tan((camera.fov * Math.PI) / 360);
-    fit = Math.max(span[0] / (2 * th * camera.aspect), span[1] / (2 * th));
     if (kind !== layoutMode) plantAll(kind);
     else thin(true);
+    const span = currentLayout?.span ?? (kind === "row" ? [25.6, 11.2] : [12.8, 17.6]);
+    const th = Math.tan((camera.fov * Math.PI) / 360);
+    fit = Math.max(span[0] / (2 * th * camera.aspect), span[1] / (2 * th));
     shadowDirty = true;
   };
 
@@ -1405,6 +1402,9 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
       if (nextText !== currentText) {
         currentText = nextText;
         plantAll(layoutMode || "row");
+        const span = currentLayout?.span ?? (layoutMode === "stack" ? [12.8, 17.6] : [25.6, 11.2]);
+        const th = Math.tan((camera.fov * Math.PI) / 360);
+        fit = Math.max(span[0] / (2 * th * Math.max(0.4, camera.aspect)), span[1] / (2 * th));
         render(true);
       }
     },

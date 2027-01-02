@@ -30,7 +30,7 @@ import { bouquetFromPrompt, createEmailDraft, createGmailDraft } from "@/lib/bou
 import { COST_QUESTION, costAnswer, faqs, homeSchema } from "@/lib/site";
 import { usePricing } from "@/lib/price-store";
 import { HUB_PATH, MEANINGS_PATH } from "@/lib/seo-pages";
-import { describeSpec, flowerSpec } from "@/lib/flower-spec";
+import { describeSpec, flowerSpec, type MeadowTextMix, type PetalFinish } from "@/lib/flower-spec";
 import { allSamples, randomSample } from "@/lib/samples";
 import { PromptIdeas } from "@/components/prompt-ideas";
 import { ambienceForSpec, SceneAmbience } from "@/lib/ambient-audio";
@@ -718,6 +718,29 @@ export default function Home() {
   // Typing waits until they've stopped for a moment, so the 3D scene doesn't rebuild (or drop a new gift box) on every
   // pause mid-sentence. Picking a sample, a random scene or an idea, and "Grow it" / Enter, grow right away.
   useEffect(() => { const t = setTimeout(() => setSettled(prompt), TYPING_SETTLE_MS); return () => clearTimeout(t); }, [prompt]);
+  const buildMeadowPrompt = (words: string, mix: MeadowTextMix, finish?: PetalFinish) => {
+    const mixPhrase: Record<MeadowTextMix, string> = {
+      wild: "a wild meadow",
+      clover: "a clover meadow",
+      blueFescue: "blue fescue",
+      foxtail: "a foxtail meadow",
+      autumnSedge: "autumn sedge",
+    };
+    const finishPhrase: Record<PetalFinish, string> = {
+      broken: "with broken petals",
+      flame: "with flame petals",
+      autumn: "with autumn petals",
+      kintsugi: "with kintsugi petals",
+      frosted: "with frosted petals",
+      galaxy: "with galaxy petals",
+      marbled: "with marbled petals",
+      pressed: "with pressed petals",
+      randomized: "with randomized petal textures",
+    };
+    const clean = words.trim();
+    const base = clean ? `Flowers spelling "${clean}" in ${mixPhrase[mix]}` : `Name in flowers in ${mixPhrase[mix]}`;
+    return finish ? `${base} ${finishPhrase[finish]}` : base;
+  };
   const growNow = (text: string) => { setPrompt(text); setSettled(text); };
   const spec = useMemo(() => flowerSpec(settled.trim() ? settled : DEFAULT_PROMPT, mood, to.trim()), [settled, mood, to]);
   const ambienceKind = useMemo(() => ambienceForSpec(spec), [spec]);
@@ -1810,6 +1833,70 @@ export default function Home() {
                         </div>
                       </div>
                       <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={2} aria-describedby="prompt-help" />
+                      {spec.setting === "meadowtext" && spec.meadowText && (
+                        <div className="meadow-text-editor" aria-label={t("Customize blooming flower text")}>
+                          <label className="meadow-text-label" htmlFor="meadow-words-input">
+                            {t("Name, date, or short sentence to bloom in flowers")}
+                          </label>
+                          <input
+                            id="meadow-words-input"
+                            type="text"
+                            maxLength={60}
+                            value={spec.meadowText.usesRecipient ? to : spec.meadowText.text}
+                            placeholder={t("e.g. Nura, I love you, Happy 2027…")}
+                            onChange={event => {
+                              const nextWords = event.target.value;
+                              typePrompt(buildMeadowPrompt(nextWords, spec.meadowText!.mix, spec.petalFinish));
+                            }}
+                          />
+                          <div className="meadow-editor-row">
+                            <span className="meadow-editor-sub">{t("Meadow")}</span>
+                            <div className="meadow-editor-pills" role="group" aria-label={t("Meadow grass")}>
+                              {([
+                                ["wild", "Wild meadow"],
+                                ["clover", "Clover"],
+                                ["blueFescue", "Blue fescue"],
+                                ["foxtail", "Foxtail"],
+                                ["autumnSedge", "Autumn sedge"],
+                              ] as const).map(([mixId, label]) => (
+                                <button
+                                  key={mixId}
+                                  type="button"
+                                  aria-pressed={spec.meadowText!.mix === mixId}
+                                  onClick={() => growNow(buildMeadowPrompt(spec.meadowText!.usesRecipient ? "" : spec.meadowText!.text, mixId, spec.petalFinish))}
+                                >
+                                  {t(label)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="meadow-editor-row">
+                            <span className="meadow-editor-sub">{t("Petal texture")}</span>
+                            <div className="meadow-editor-pills" role="group" aria-label={t("Flower petal texture")}>
+                              {([
+                                [undefined, "Botanical"],
+                                ["broken", "Broken"],
+                                ["flame", "Flame"],
+                                ["kintsugi", "Kintsugi"],
+                                ["autumn", "Autumn"],
+                                ["frosted", "Frosted"],
+                                ["galaxy", "Galaxy"],
+                                ["marbled", "Marbled"],
+                                ["pressed", "Pressed"],
+                              ] as const).map(([fin, label]) => (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  aria-pressed={spec.petalFinish === fin}
+                                  onClick={() => growNow(buildMeadowPrompt(spec.meadowText!.usesRecipient ? "" : spec.meadowText!.text, spec.meadowText!.mix, fin))}
+                                >
+                                  {t(label)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                       <div className="palette-chips studio-chips is-featured-row" role="group" aria-label={t("Featured flower scenes")}>
                         {featuredRecipes.map(recipe => (
                           <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>

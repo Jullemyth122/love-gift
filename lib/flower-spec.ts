@@ -1919,6 +1919,14 @@ export function flowerSpec(prompt: string, occasion?: string, fallbackName?: str
   const meadowText = detectMeadowTextSpec(prompt, fallbackName);
   if (meadowText) {
     setting = "meadowtext";
+    // Don't let "blue fescue" grass name hijack the flower letters into monochrome blue unless "blue" was also said for flowers!
+    if (meadowText.mix === "blueFescue") {
+      const withoutBlueFescue = prompt.replace(/\bblue\s*fescue\b/gi, "");
+      if (!/\b(?:blue|azure|cobalt|navy|sapphire|ocean|sky)\b/i.test(withoutBlueFescue)) {
+        const idx = colors.indexOf("blue");
+        if (idx >= 0) colors.splice(idx, 1);
+      }
+    }
   }
 
   return {

@@ -89,11 +89,11 @@ void main(){
     float bl = uBl.x>0. ? 1.-smoothstep(jag-uBl.y, jag+uBl.y, u) : 0.;
     if(uBl.z>.5){ float wh = smoothstep(.25,.75, cos(v*13.)*.5+.5)*smoothstep(.1,.22,u); bl *= alt||uBl.z<.9 ? wh : .55*wh; if(uBl.z<.9) bl = smoothstep(.36,.2,u+.1*abs(v)); }
     c = mix(c, uBlC, bl);
-    if(uUseFinish > .5){
+    if(uUseFinish > .01){
       vec4 ptx = texture2D(uPetalTex, clamp(vec2(v * .5 + .5, u), 0.004, 0.996));
       if(uAlphaCut > .5 && ptx.a < .42) discard;
       vec3 linTex = pow(max(ptx.rgb, 0.), vec3(2.2));
-      c = mix(c, linTex, .84);
+      c = mix(c, linTex, clamp(uUseFinish, 0., 1.));
       emit = uPetalEmit * (.35 + .65 * u);
     }
     c = mix(c, c*c*1.15, .35*(1.-clamp(vM.x,0.,1.)));
