@@ -662,87 +662,188 @@ export function createFlowerTextWorld(host: HTMLElement, options: FlowerTextWorl
   const plantPhotos = () => {
     clearPhotos();
     if (!currentCollage || !currentCollage.photos.length || !currentLayout) return;
-    const { core } = currentLayout;
+    const { span, glyphs, isWide } = currentLayout;
     const photos = currentCollage.photos.slice(0, 8);
     if (!photoGeo) {
-      photoGeo = new THREE.PlaneGeometry(1.75, 2.08);
+      // Unit 1x1 plane scaled per photo's true orientation (landscape / square / portrait) for zero stretching
+      photoGeo = new THREE.PlaneGeometry(1, 1);
       photoGeo.rotateX(-Math.PI / 2);
       ownedGeos.push(photoGeo);
     }
 
-    // Place photos organically along the lush meadow edges around the flower text — NEVER overlapping a single letter!
+    // 1. Guaranteed-visible safe bounds inside the camera frustum so NO photo ever clips off top/bottom/side edges!
+    const baseScale = isWide ? (photos.length > 4 ? 0.88 : 0.98) : (photos.length > 4 ? 0.70 : 0.78);
+    const cardRadius = 1.28 * baseScale;
+    const safeHalfX = Math.max(3.2, span[0] * 0.445 - cardRadius);
+    const safeHalfZ = Math.max(2.6, span[1] * 0.425 - cardRadius);
+
+    // 2. Group glyphs into horizontal text rows so photos naturally hug the left & right flanks beside each row!
+    type RowBand = { z: number; minX: number; maxX: number; minZ: number; maxZ: number };
+    const rows: RowBand[] = [];
+    for (const g of glyphs) {
+      let band = rows.find(b => Math.abs(b.z - g.cz) < 1.8);
+      if (!band) {
+        band = { z: g.cz, minX: g.cx - g.halfW, maxX: g.cx + g.halfW, minZ: g.cz - g.halfH, maxZ: g.cz + g.halfH };
+        rows.push(band);
+      } else {
+        band.minX = Math.min(band.minX, g.cx - g.halfW);
+        band.maxX = Math.max(band.maxX, g.cx + g.halfW);
+        band.minZ = Math.min(band.minZ, g.cz - g.halfH);
+        band.maxZ = Math.max(band.maxZ, g.cz + g.halfH);
+      }
+    }
+    rows.sort((a, b) => a.z - b.z);
+
+    const textMinZ = rows.length ? Math.min(...rows.map(r => r.minZ)) : -2;
+    const textMaxZ = rows.length ? Math.max(...rows.map(r => r.maxZ)) : 2;
+
+    // 3. Score open meadow spots strictly inside the safe visible viewport, prioritizing cozy sides right beside the letters!
     const pr = rng((latestSpec.seed || 7) + 409);
-    const placed: { x: number; z: number }[] = [];
-    const marginX = currentLayout.isWide ? 1.55 : 1.15;
-    const marginZ = currentLayout.isWide ? 1.35 : 1.35;
+    const minLetterGap = isWide ? 1.52 * baseScale : 1.30 * baseScale;
+    const minPhotoSep = isWide ? 2.85 * baseScale : 2.35 * baseScale;
+
+    type Candidate = { x: number; z: number; score: number; side: "left" | "right" | "top" | "bottom" };
+    const candidates: Candidate[] = [];
+    const stepX = isWide ? 0.50 : 0.42;
+    const stepZ = isWide ? 0.50 : 0.42;
+
+    for (let x = -safeHalfX; x <= safeHalfX; x += stepX) {
+      for (let z = -safeHalfZ; z <= safeHalfZ; z += stepZ) {
+        const dLetter = nearFn(x, z);
+        if (dLetter < minLetterGap) continue;
+        // Never squeeze a Polaroid into the narrow gap between adjacent letters inside the same text row!
+        if (rows.some(r => z >= r.minZ - 0.35 && z <= r.maxZ + 0.35 && x >= r.minX - 0.25 && x <= r.maxX + 0.25)) continue;
+
+        let nearestRow = rows[0];
+        let bestRowDz = 1e9;
+        for (const r of rows) {
+          const dz = Math.abs(z - r.z);
+          if (dz < bestRowDz) { bestRowDz = dz; nearestRow = r; }
+        }
+
+        // Cozy hugging distance beside letter strokes (~2.15 world units: right beside letters, never touching!)
+        const idealDist = isWide ? 2.15 : 1.90;
+        let score = -Math.abs(dLetter - idealDist) * 2.5;
+
+        let side: Candidate["side"] = z < (textMinZ + textMaxZ) * 0.5 ? "top" : "bottom";
+        if (nearestRow && Math.abs(z - nearestRow.z) <= (nearestRow.maxZ - nearestRow.minZ) * 0.68) {
+          if (x < nearestRow.minX - 0.55) {
+            side = "left";
+            score += isWide ? 3.5 : 1.4;
+          } else if (x > nearestRow.maxX + 0.55) {
+            side = "right";
+            score += isWide ? 3.5 : 1.4;
+          }
+        }
+        if (!isWide && (z < textMinZ - 0.35 || z > textMaxZ + 0.35)) {
+          score += 2.3;
+        }
+        // Keep away from extreme viewport corners & UI controls (top-left pill, top-right icons, bottom-left grass bar)
+        const edgeMarginX = (safeHalfX - Math.abs(x)) / Math.max(1, safeHalfX);
+        const edgeMarginZ = (safeHalfZ - Math.abs(z)) / Math.max(1, safeHalfZ);
+        score += Math.min(edgeMarginX, 0.35) * 1.4 + Math.min(edgeMarginZ, 0.35) * 1.8;
+        if (x > safeHalfX * 0.52 && z < -safeHalfZ * 0.52) score -= 2.4;
+        if (x < -safeHalfX * 0.52 && z < -safeHalfZ * 0.58) score -= 1.8;
+        if (x < -safeHalfX * 0.38 && z > safeHalfZ * 0.60) score -= 2.2;
+        score += (pr() - 0.5) * 0.22;
+
+        candidates.push({ x, z, score, side });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+
+    // 4. Pick balanced placements alternating left/right flanks beside letters so photos frame the text naturally!
+    const placed: { x: number; z: number; side: Candidate["side"] }[] = [];
+    const desiredOrder: Candidate["side"][] = isWide
+      ? ["left", "right", "right", "left", "left", "right", "top", "bottom"]
+      : ["top", "bottom", "top", "bottom", "left", "right", "top", "bottom"];
+
+    const pickSpot = (preferSide: Candidate["side"], strictSep: number): Candidate | null => {
+      for (const c of candidates) {
+        if (c.side !== preferSide) continue;
+        if (placed.some(q => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < strictSep * strictSep)) continue;
+        return c;
+      }
+      for (const c of candidates) {
+        if (placed.some(q => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < strictSep * strictSep)) continue;
+        return c;
+      }
+      return null;
+    };
+
+    const applyCardDimensions = (mesh: ManagedMesh, matRef: THREE.ShaderMaterial, imgAspect: number, scaleMul: number) => {
+      const clampedAspect = clamp(imgAspect || 1, 0.55, 2.0);
+      // Match Polaroid card shape cleanly to the photo's natural orientation + exact object-fit: cover in shader:
+      // Landscape -> Instax Wide (2.14 x 1.86), Square -> Classic Polaroid (1.76 x 2.06), Portrait -> Tall Polaroid (1.58 x 2.16)
+      let cardW = 1.76;
+      let cardH = 2.06;
+      if (clampedAspect > 1.18) {
+        cardW = 2.14;
+        cardH = 1.86;
+      } else if (clampedAspect < 0.85) {
+        cardW = 1.58;
+        cardH = 2.16;
+      }
+      const frameAspect = (cardW * 0.864) / (cardH * 0.753);
+      matRef.uniforms.uImgAspect.value = clampedAspect;
+      matRef.uniforms.uFrameAspect.value = frameAspect;
+      mesh.scale.set(cardW * scaleMul, 1, cardH * scaleMul);
+      mesh.updateMatrix();
+    };
 
     for (let idx = 0; idx < photos.length; idx++) {
       const p = photos[idx];
-      let chosen: { x: number; z: number } | null = null;
-      // Prefer organic perimeter rings (top/bottom corners and open meadow flanks around the text)
-      for (let attempt = 0; attempt < 90; attempt++) {
-        const edge = (idx + attempt) % 4;
-        let x = 0, z = 0;
-        if (edge === 0) { // top rim
-          x = mix(core.x0 + marginX, core.x1 - marginX, pr());
-          z = mix(core.z0 + marginZ, core.z0 + (core.z1 - core.z0) * 0.24, pr());
-        } else if (edge === 1) { // bottom rim
-          x = mix(core.x0 + marginX, core.x1 - marginX, pr());
-          z = mix(core.z1 - (core.z1 - core.z0) * 0.24, core.z1 - marginZ, pr());
-        } else if (edge === 2) { // left flank
-          x = mix(core.x0 + marginX, core.x0 + (core.x1 - core.x0) * 0.22, pr());
-          z = mix(core.z0 + marginZ, core.z1 - marginZ, pr());
-        } else { // right flank
-          x = mix(core.x1 - (core.x1 - core.x0) * 0.22, core.x1 - marginX, pr());
-          z = mix(core.z0 + marginZ, core.z1 - marginZ, pr());
-        }
-        if (nearFn(x, z) < 1.28) continue;
-        if (placed.some(q => (q.x - x) ** 2 + (q.z - z) ** 2 < 5.6)) continue;
-        chosen = { x, z };
-        break;
-      }
+      const pref = desiredOrder[idx % desiredOrder.length];
+      const chosen = pickSpot(pref, minPhotoSep) || pickSpot(pref, minPhotoSep * 0.78);
       if (!chosen) continue;
-      placed.push(chosen);
+      placed.push({ x: chosen.x, z: chosen.z, side: chosen.side });
 
+      const initAspect = typeof p.ratio === "number" && p.ratio > 0.2 && p.ratio < 5 ? p.ratio : 1.0;
       const photoMat = new THREE.ShaderMaterial({
         vertexShader: S.photoVert,
         fragmentShader: S.photoFrag,
-        uniforms: { ...U, uPhoto: u(fallbackTex), uHasPhoto: u(0) },
+        uniforms: {
+          ...U,
+          uPhoto: u(fallbackTex),
+          uHasPhoto: u(0),
+          uImgAspect: u(initAspect),
+          uFrameAspect: u(0.98),
+        },
         side: THREE.DoubleSide,
       });
       photoMatDisposables.push(photoMat);
 
       const mesh = add(photoGeo, photoMat, photoDepthMat, { dynamicMatrix: true, photoIndex: idx });
-      const s = currentLayout.isWide ? 0.94 + pr() * 0.16 : 0.78 + pr() * 0.12;
-      mesh.position.set(chosen.x, 0.72 + pr() * 0.08, chosen.z);
-      mesh.rotation.set((pr() - 0.5) * 0.14, (pr() - 0.5) * 0.55, (pr() - 0.5) * 0.14);
-      mesh.scale.setScalar(s);
-      mesh.updateMatrix();
+      const s = baseScale * (0.96 + pr() * 0.08);
+      const inwardTilt = (chosen.x < 0 ? 1 : -1) * (0.05 + pr() * 0.11) * (idx % 2 === 0 ? 1 : -0.85);
+      mesh.position.set(chosen.x, 0.78 + pr() * 0.04, chosen.z);
+      mesh.rotation.set(0, inwardTilt, 0);
+      applyCardDimensions(mesh, photoMat, initAspect, s);
       photoMeshes.push(mesh);
 
       if (!p.video && p.url) {
+        const bindLoadedTex = (tex: THREE.Texture) => {
+          if (disposed) { tex.dispose(); return; }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          photoTexDisposables.push(tex);
+          photoMat.uniforms.uPhoto.value = tex;
+          photoMat.uniforms.uHasPhoto.value = 1;
+          const img = tex.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | undefined;
+          const nw = img?.naturalWidth || img?.width || 0;
+          const nh = img?.naturalHeight || img?.height || 0;
+          if (nw > 0 && nh > 0) {
+            applyCardDimensions(mesh, photoMat, nw / nh, s);
+          }
+          shadowDirty = true;
+        };
         texLoader.load(
           p.url,
-          tex => {
-            if (disposed) { tex.dispose(); return; }
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.minFilter = THREE.LinearMipmapLinearFilter;
-            tex.magFilter = THREE.LinearFilter;
-            photoTexDisposables.push(tex);
-            photoMat.uniforms.uPhoto.value = tex;
-            photoMat.uniforms.uHasPhoto.value = 1;
-          },
+          bindLoadedTex,
           undefined,
           () => {
-            if (p.backup) {
-              texLoader.load(p.backup, tex => {
-                if (disposed) { tex.dispose(); return; }
-                tex.colorSpace = THREE.SRGBColorSpace;
-                photoTexDisposables.push(tex);
-                photoMat.uniforms.uPhoto.value = tex;
-                photoMat.uniforms.uHasPhoto.value = 1;
-              });
-            }
+            if (p.backup) texLoader.load(p.backup, bindLoadedTex);
           },
         );
       }

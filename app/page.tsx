@@ -62,7 +62,7 @@ const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } a
 const promptGuide: { label: string; hint: string; examples: string[] }[] = [
   { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies", "dandelions"] },
   { label: "Mythic Blooms", hint: "8 original 3D sculptural flowers invented for Aphrodite — grow them as a single stem, wrapped bouquet, vase, or flower field in any color.", examples: ["solaris blooms", "blue celestias", "phoenix plumes", "white froststars", "lantern bells", "ribbon orchids", "prism roses", "nebula lotuses"] },
-  { label: "Flower Letters", hint: "Bloom ANY lover's name, date, or short sentence in real 3D meadow flowers — works with Wild meadow, Clover, Blue fescue, Foxtail, Autumn sedge, photos, and all petal textures!", examples: ["2027 in flowers", "name in flowers", "flowers spelling I love you", "clover meadow spelling Happy Birthday", "blue fescue spelling Forever Yours", "foxtail meadow spelling Always yours", "autumn sedge spelling Good night", "flowers spelling Nura with broken petals"] },
+  { label: "Flower Letters", hint: "Bloom ANY lover's name, date, or short sentence in real 3D meadow flowers — works with Wild meadow, Clover, Blue fescue, Foxtail, Autumn sedge, Polaroid photos beside the letters, and all petal textures!", examples: ["2027 in flowers", "name in flowers", "flowers spelling I love you with Polaroid photos", "name in flowers with Polaroid photos in a wild meadow", "clover meadow spelling Happy Birthday", "blue fescue spelling Forever Yours", "foxtail meadow spelling Always yours", "autumn sedge spelling Good night", "flowers spelling Nura with broken petals"] },
   { label: "Petal Textures", hint: "Procedural artistic textures that dress ANY flower globally — single flowers, bouquets, meadows, and plucked petals.", examples: ["with broken petals", "with flame petals", "with autumn petals", "with kintsugi petals", "with frosted petals", "with galaxy petals", "with marbled petals", "with pressed petals", "with randomized petal textures"] },
   { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["one big tree", "one big sakura tree", "hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single red rose in a meadow", "two red roses bending into a heart", "a single stem", "in a heart box", "in a hat box"] },
   { label: "Giant Tree", hint: "One towering realistic 3D oak, sakura, autumn, winter, or custom-color tree centered in a rolling flower planet — swipe or tap branches to shake leaves, tap the swing to push it, or carve your initials into the bark.", examples: ["one big tree", "one big oak tree", "one big sakura tree", "one big autumn oak tree", "one big winter tree", "with hanging photos", "with hanging lanterns", "with fairy lights", "with torches", "with a wooden tree swing", "with a carved heart", "with wish ribbons", "with wisteria vines", "with wind chimes", "with firefly mason jars", "with a picnic blanket", "with a campfire", "with stepping stones", "with golden sunbeams"] },
@@ -798,7 +798,7 @@ export default function Home() {
   // photos (only here, in the studio; a gift is never sent with them unless they're chosen in the photo step).
   const samplePreview = useMemo<ShownPhoto[]>(() => sampleLocalPhotos(6).map(p => ({ url: p.sceneUrl, full: p.fullUrl, ratio: p.ratio, caption: p.caption })), []);
   const ownPhotos = withPhotos && scenePhotos.length > 0;
-  const previewPhotos = ownPhotos ? scenePhotos : (spec.setting === "photobouquet" || Boolean(spec.collage?.layout) || spec.heroTree?.hangingPhotos) ? samplePreview : [];
+  const previewPhotos = ownPhotos ? scenePhotos : (spec.setting === "photobouquet" || Boolean(spec.collage?.layout) || spec.heroTree?.hangingPhotos || spec.meadowText?.withPhotos) ? samplePreview : [];
   const studioCollage = useMemo(() => (previewPhotos.length ? { layout: layoutUsed, photos: previewPhotos } : null), [previewPhotos, layoutUsed]);
   const viewStudioPhoto = useCallback((index: number) => setViewing({ photos: withPhotos && shownPhotos.length ? shownPhotos : previewPhotos, index }), [withPhotos, shownPhotos, previewPhotos]);
   const noteFields = useMemo(() => ({
@@ -1666,19 +1666,21 @@ export default function Home() {
                       >
                         {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
                       </button>
-                      <button
-                        type="button"
-                        className="stage-expand-btn glass stage-eye-btn"
-                        onClick={() => {
-                          window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
-                          setSnapDone(true);
-                          window.setTimeout(() => setSnapDone(false), 1800);
-                        }}
-                        aria-label={t("Save postcard snapshot")}
-                        title={t("Save postcard snapshot")}
-                      >
-                        {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
-                      </button>
+                      {paymentUnlocked && (
+                        <button
+                          type="button"
+                          className="stage-expand-btn glass stage-eye-btn"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
+                            setSnapDone(true);
+                            window.setTimeout(() => setSnapDone(false), 1800);
+                          }}
+                          aria-label={t("Save postcard snapshot")}
+                          title={t("Save postcard snapshot")}
+                        >
+                          {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={`stage-expand-btn glass stage-eye-btn${cleanView ? " is-active" : ""}`}
@@ -2351,7 +2353,7 @@ export default function Home() {
       </footer>
 
       {viewing && <PhotoViewer photos={viewing.photos} start={viewing.index} onClose={() => setViewing(null)} />}
-      <Dialog open={preview !== null} onOpenChange={open => { if (!open) { setPreview(null); setPreviewExpanded(false); } }}><DialogContent className={previewExpanded ? "gift-dialog is-expanded inset-0 top-0 left-0 translate-x-0 translate-y-0" : "gift-dialog"}><DialogTitle className="sr-only">{preview === "example" ? t("An example love gift") : t("Preview your love gift")}</DialogTitle><DialogDescription className="sr-only">{t("Open the gift to see the flowers and personal note.")}</DialogDescription><GiftReveal data={preview === "example" ? exampleGift : data} motion={motion} photos={preview === "personal" && withPhotos && shownPhotos.length ? { layout: layoutUsed, photos: shownPhotos } : undefined} music={preview === "personal" ? previewSong : undefined} onExpandedChange={setPreviewExpanded} /></DialogContent></Dialog>
+      <Dialog open={preview !== null} onOpenChange={open => { if (!open) { setPreview(null); setPreviewExpanded(false); } }}><DialogContent className={previewExpanded ? "gift-dialog is-expanded inset-0 top-0 left-0 translate-x-0 translate-y-0" : "gift-dialog"}><DialogTitle className="sr-only">{preview === "example" ? t("An example love gift") : t("Preview your love gift")}</DialogTitle><DialogDescription className="sr-only">{t("Open the gift to see the flowers and personal note.")}</DialogDescription><GiftReveal data={preview === "example" ? exampleGift : data} motion={motion} photos={preview === "personal" && withPhotos && shownPhotos.length ? { layout: layoutUsed, photos: shownPhotos } : undefined} music={preview === "personal" ? previewSong : undefined} onExpandedChange={setPreviewExpanded} allowDownload={false} /></DialogContent></Dialog>
       <PromptIdeas open={ideasOpen} onOpenChange={setIdeasOpen} onPick={text => { growNow(text); setIdeasOpen(false); }} />
 
       <Dialog open={wrapped} onOpenChange={setWrapped}>

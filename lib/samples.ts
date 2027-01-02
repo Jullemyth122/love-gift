@@ -81,6 +81,8 @@ export const sampleGroups: SampleGroup[] = [
     prompts: [
       "2027 in flowers",
       "Name in flowers in a wild meadow",
+      "Flowers spelling I love you with Polaroid photos in a clover meadow",
+      "Name in flowers with Polaroid photos in a wild meadow",
       "Flowers spelling I love you in a clover meadow",
       "Blue fescue meadow spelling Forever Yours",
       "Autumn sedge spelling Happy Birthday my love",

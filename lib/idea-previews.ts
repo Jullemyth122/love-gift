@@ -104,6 +104,7 @@ export function previewForPrompt(prompt: string, groupTitle?: string): PromptPre
       autumnSedge: "Autumn sedge",
     };
     tags.push(mixLabel[spec.meadowText.mix] ?? "Wild meadow");
+    if (spec.meadowText.withPhotos) tags.push("Polaroid photos");
   }
   if (spec.heroTree) {
     const ht = spec.heroTree;

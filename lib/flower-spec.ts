@@ -28,6 +28,8 @@ export interface MeadowTextSpec {
   mix: MeadowTextMix;
   /** True when the prompt asked for the recipient's name ("name in flowers") rather than literal text. */
   usesRecipient?: boolean;
+  /** True when the prompt asks for Polaroid photos nestled beside the flower letters (shows sample photos in Studio preview). */
+  withPhotos?: boolean;
 }
 export type HolidayTreeSpecies = "classicFir" | "frostedPine" | "blueSpruce";
 export type HolidayTreeShape = "slim" | "classic" | "full";
@@ -418,10 +420,13 @@ function detectMeadowTextSpec(rawPrompt: string, fallbackName?: string): MeadowT
     /\bclover\b/i.test(lower) ? "clover" :
     "wild";
 
+  const withPhotos = /\b(?:with\s+(?:our\s+|my\s+|some\s+|polaroid\s+|photo\s+)?(?:photos?|polaroids?|pictures?|memories)|polaroid\s+photos?|photo\s+memories)\b/i.test(lower);
+  const photoFlag = withPhotos ? { withPhotos: true } : {};
+
   const stripModifiers = (s: string) =>
     s
       .replace(/^[\s"'“”‘’:,—–-]+|[\s"'“”‘’:,—–-]+$/g, "")
-      .replace(/\s+(?:with\s+(?:broken|flame|autumn|kintsugi|frosted|galaxy|marbled|pressed|random(?:ized)?|our\s+photos|photos).*|in\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|flowers|blooms).*|on\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|grass|meadow).*|at\s+(?:night|sunset|dawn|dusk|midnight).*|by\s+moonlight.*)$/i, "")
+      .replace(/\s+(?:with\s+(?:broken|flame|autumn|kintsugi|frosted|galaxy|marbled|pressed|random(?:ized)?|our\s+photos?|my\s+photos?|polaroid\s+photos?|photo\s+memories|photos?|polaroids?|pictures?|memories).*|in\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|flowers|blooms).*|on\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|grass|meadow).*|at\s+(?:night|sunset|dawn|dusk|midnight).*|by\s+moonlight.*)$/i, "")
       .replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "")
       .trim()
       .slice(0, 64);
@@ -432,32 +437,32 @@ function detectMeadowTextSpec(rawPrompt: string, fallbackName?: string): MeadowT
   const quoted = prompt.match(/["“]([^"”]{1,64})["”]/);
   if (quoted && hasMeadowTextCue) {
     const clean = stripModifiers(quoted[1]);
-    if (clean) return { text: clean, mix };
+    if (clean) return { text: clean, mix, ...photoFlag };
   }
 
   const spellMatch = prompt.match(/\b(?:spell(?:ing|ed)?|writ(?:e|ing|ten)\s+(?:out\s+)?|saying)\s+["“']?([^"”'\n]+?)(?:["”']|$)/i);
   if (spellMatch) {
     const clean = stripModifiers(spellMatch[1]);
     if (clean && !/^(?:her|his|their|my|your|a|the)?\s*(?:lover'?s?\s+)?name$/i.test(clean)) {
-      return { text: clean, mix };
+      return { text: clean, mix, ...photoFlag };
     }
-    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true, ...photoFlag };
   }
 
   const inFlowersMatch = prompt.match(/^(.{1,64}?)\s+in\s+(?:3d\s+)?flowers\b/i);
   if (inFlowersMatch) {
     const rawCandidate = stripModifiers(inFlowersMatch[1]);
     if (/^(?:her|his|their|my|your|a|the)?\s*(?:lover'?s?\s+)?(?:name|word|words|message|sentence)$/i.test(rawCandidate)) {
-      return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+      return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true, ...photoFlag };
     }
     const isSceneCharacter = /\b(?:wall-?e|eve|snowman|bulbasaur|jirachi|cat|kitten|dog|puppy|bunny|bear|couple|girl|boy|bouquet|vase|box|basket|tree|oak|pond|field|meadow|beach)\b/i.test(rawCandidate);
     if (rawCandidate && !isSceneCharacter) {
-      return { text: rawCandidate, mix };
+      return { text: rawCandidate, mix, ...photoFlag };
     }
   }
 
   if (/\b(?:flower\s*(?:letters?|text|typography|name)|blooming\s*(?:name|letters?|words?)|name\s+in\s+flowers|words?\s+in\s+flowers|message\s+in\s+flowers|sentence\s+in\s+flowers)\b/i.test(lower)) {
-    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true, ...photoFlag };
   }
 
   return undefined;

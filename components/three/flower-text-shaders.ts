@@ -212,7 +212,7 @@ export const soilFrag = `${LIGHT}
 varying vec3 vP; void main(){ float a = texture2D(uNoise,vP.xz*.35).b, b = texture2D(uNoise,vP.xz*.09).g;
   vec3 c = mix(vec3(.012,.017,.008), vec3(.03,.045,.018), a*b*1.6); c *= uSky*.6 + uSunCol*.2*sunShadow(vP,vec3(0.,1.,0.)); gl_FragColor = vec4(haze(c,vP),1.); }`;
 
-// Scattered Polaroid photo prints nestled organically on the meadow grass around the flower text.
+// Scattered Polaroid photo prints nestled organically on the meadow grass beside the flower text.
 export const photoVert = /* glsl */ `
 varying vec3 vP, vN; varying vec2 vUv;
 void main(){
@@ -223,20 +223,32 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 export const photoFrag = `${LIGHT}
-uniform sampler2D uPhoto; uniform float uHasPhoto;
+uniform sampler2D uPhoto; uniform float uHasPhoto, uImgAspect, uFrameAspect;
 varying vec3 vP, vN; varying vec2 vUv;
 void main(){
-  // Classic matte warm-white Polaroid frame with crisp inset photo area
-  float inX = step(.075, vUv.x) * step(vUv.x, .925);
-  float inY = step(.20, vUv.y) * step(vUv.y, .935);
+  // Classic matte archival Polaroid frame with crisp inset photo window & exact object-fit: cover ratio
+  float inX = step(.068, vUv.x) * step(vUv.x, .932);
+  float inY = step(.185, vUv.y) * step(vUv.y, .938);
   float inside = inX * inY;
-  vec3 paper = vec3(.78, .76, .72);
-  vec2 pUv = vec2((vUv.x - .075) / .85, (vUv.y - .20) / .735);
-  vec3 texCol = uHasPhoto > .5 ? pow(max(texture2D(uPhoto, clamp(pUv, 0.002, 0.998)).rgb, 0.), vec3(2.2)) : vec3(.14, .18, .15);
-  // Subtle crisp inner photo border shadow
-  float edge = smoothstep(0., .018, pUv.x) * smoothstep(0., .018, 1. - pUv.x) * smoothstep(0., .018, pUv.y) * smoothstep(0., .018, 1. - pUv.y);
-  vec3 alb = mix(paper, texCol * mix(.85, 1., edge), inside);
-  vec3 c = lit(alb, normalize(vN), vP, .96, .04, mix(.14, .34, inside));
+  // Subtle archival cotton paper grain
+  float grain = (texture2D(uNoise, vUv * 2.4).g - .5) * .03;
+  vec3 paper = vec3(.86, .84, .80) + grain;
+  vec2 pUv = vec2((vUv.x - .068) / .864, (vUv.y - .185) / .753);
+  // True object-fit: cover center-crop so landscape, square & portrait photos NEVER stretch or distort!
+  float ratioDiff = max(uImgAspect, .1) / max(uFrameAspect, .1);
+  vec2 cUv = pUv;
+  if (ratioDiff > 1.0) {
+    cUv.x = (pUv.x - .5) / ratioDiff + .5;
+  } else {
+    cUv.y = (pUv.y - .5) * ratioDiff + .5;
+  }
+  vec3 texCol = uHasPhoto > .5 ? pow(max(texture2D(uPhoto, clamp(cUv, 0.002, 0.998)).rgb, 0.), vec3(2.2)) : vec3(.14, .18, .15);
+  // Subtle crisp inner bezel shadow around the print window
+  float edge = smoothstep(0., .016, pUv.x) * smoothstep(0., .016, 1. - pUv.x) * smoothstep(0., .016, pUv.y) * smoothstep(0., .016, 1. - pUv.y);
+  // Soft outer paper border definition so white Polaroid stands out crisply against grass
+  float outerEdge = smoothstep(0., .014, vUv.x) * smoothstep(0., .014, 1. - vUv.x) * smoothstep(0., .014, vUv.y) * smoothstep(0., .014, 1. - vUv.y);
+  vec3 alb = mix(paper * mix(.88, 1., outerEdge), texCol * mix(.86, 1., edge), inside);
+  vec3 c = lit(alb, normalize(vN), vP, .96, .04, mix(.12, .32, inside));
   gl_FragColor = vec4(haze(c, vP), 1.);
 }`;
 export const photoDepthVert = /* glsl */ `

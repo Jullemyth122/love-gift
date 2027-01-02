@@ -18,7 +18,7 @@ import { wrappedPresents } from "@/lib/lexicon";
 import { formatWords } from "@/lib/plans";
 
 import { t, useLanguage } from "@/lib/i18n";
-export default function GiftReveal({ data, motion, photos: preview, music: previewMusic, onExpandedChange, keepsakeMode = false }: {
+export default function GiftReveal({ data, motion, photos: preview, music: previewMusic, onExpandedChange, keepsakeMode = false, allowDownload = true }: {
   data: GiftData; motion: boolean;
   /** Photos to show instead of the gift's own (the studio's preview, before they're saved to Drive). */
   photos?: { layout: CollageLayout; photos: ShownPhoto[] };
@@ -28,6 +28,8 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   onExpandedChange?: (expanded: boolean) => void;
   /** True when rendered inside the chromeless downloaded 3D keepsake viewer (`/keepsake`). */
   keepsakeMode?: boolean;
+  /** False in unpaid studio/example previews so gifts cannot be downloaded or snapshotted before unlocking. */
+  allowDownload?: boolean;
 }) {
   useLanguage();
   const [opened, setOpened] = useState(false);
@@ -114,7 +116,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   const viewPhoto = useCallback((index: number) => setViewing(index), []);
   const closePhoto = useCallback(() => setViewing(null), []);
   const handleDownloadKeepsake = useCallback(async (kind: "png" | "html") => {
-    if (savingKeepsake) return;
+    if (!allowDownload || savingKeepsake) return;
     setSavingKeepsake(kind);
     try {
       if (kind === "png") await downloadGiftKeepsakePng(data, scene.title);
@@ -123,7 +125,7 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
       window.setTimeout(() => setKeepsakeSaved(cur => (cur === kind ? null : cur)), 2200);
     } catch { /* ignore download errors */ }
     finally { setSavingKeepsake(null); }
-  }, [data, scene.title, collage, savingKeepsake]);
+  }, [allowDownload, data, scene.title, collage, savingKeepsake]);
   // In full screen, the note docks on the right over the 3D view: the gift is framed in the space beside it.
   const letter = useRef<HTMLDivElement>(null);
   const [insetRight, setInsetRight] = useState(0);
@@ -270,6 +272,8 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 >
                   {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
                 </button>
+                {allowDownload && (
+                  <>
                 <button
                   type="button"
                   className="reveal-eye-btn"
@@ -293,6 +297,8 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                 >
                   {keepsakeSaved === "png" ? <Check size={15} strokeWidth={2} /> : <Download size={15} strokeWidth={1.8} />}
                 </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className={`reveal-eye-btn${cleanView ? " is-active" : ""}`}
@@ -403,30 +409,34 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                   >
                     <RotateCcw size={12} /> {t("Experience the reveal again")}
                   </button>
-                  <span className="reveal-footer-sep" aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className="text-button reveal-keepsake-link"
-                    disabled={savingKeepsake !== null}
-                    onClick={() => handleDownloadKeepsake("png")}
-                    title={t("Download keepsake card (PNG)")}
-                  >
-                    {keepsakeSaved === "png" ? <Check size={12} /> : <Download size={12} />}
-                    <span>{savingKeepsake === "png" ? t("Saving…") : keepsakeSaved === "png" ? t("Saved!") : t("Save PNG")}</span>
-                  </button>
-                  {!keepsakeMode && (
+                  {allowDownload && (
                     <>
                       <span className="reveal-footer-sep" aria-hidden="true">·</span>
                       <button
                         type="button"
                         className="text-button reveal-keepsake-link"
                         disabled={savingKeepsake !== null}
-                        onClick={() => handleDownloadKeepsake("html")}
-                        title={t("Download interactive 3D gift (.html)")}
+                        onClick={() => handleDownloadKeepsake("png")}
+                        title={t("Download keepsake card (PNG)")}
                       >
-                        {keepsakeSaved === "html" ? <Check size={12} /> : <FileText size={12} />}
-                        <span>{savingKeepsake === "html" ? t("Saving…") : keepsakeSaved === "html" ? t("Saved!") : t("Save 3D (.html)")}</span>
+                        {keepsakeSaved === "png" ? <Check size={12} /> : <Download size={12} />}
+                        <span>{savingKeepsake === "png" ? t("Saving…") : keepsakeSaved === "png" ? t("Saved!") : t("Save PNG")}</span>
                       </button>
+                      {!keepsakeMode && (
+                        <>
+                          <span className="reveal-footer-sep" aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            className="text-button reveal-keepsake-link"
+                            disabled={savingKeepsake !== null}
+                            onClick={() => handleDownloadKeepsake("html")}
+                            title={t("Download interactive 3D gift (.html)")}
+                          >
+                            {keepsakeSaved === "html" ? <Check size={12} /> : <FileText size={12} />}
+                            <span>{savingKeepsake === "html" ? t("Saving…") : keepsakeSaved === "html" ? t("Saved!") : t("Save 3D (.html)")}</span>
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
