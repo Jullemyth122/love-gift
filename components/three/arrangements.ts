@@ -4169,6 +4169,11 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean, avoidPath?: (x: numb
     const TREE_Z = -0.45;
     const TREE_H = 6.6; // Monumental 7x-10x taller than the realistic meadow flowers & characters underneath!
     const accentColor = toneFor(spec.colors[0] ?? (ht.season === "sakura" ? "pink" : "red"), spec.shade, "rose").body;
+    const heavyStacked =
+      spec.effects.includes("aurora") ||
+      Boolean(spec.fog || spec.weather.includes("mist")) ||
+      (spec.effects.includes("shootingstars") && spec.creatures.length > 0) ||
+      (spec.creatures.length >= 2 && spec.weather.length > 0);
     const heroOak = buildHeroOakTree({
       season: ht.season,
       color: ht.color,
@@ -4190,6 +4195,7 @@ function meadow(spec: FlowerSpec, kit: Kit, dense: boolean, avoidPath?: (x: numb
       accentHex: accentColor,
       height: TREE_H,
       lite: !dense,
+      heavyScene: heavyStacked,
       night: spec.sky === "night",
       sunset: spec.sky === "sunset" || spec.sky === "dawn",
       snow: spec.weather.includes("snow") || ht.season === "winter",

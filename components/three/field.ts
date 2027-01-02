@@ -54,6 +54,8 @@ export type FieldOptions = {
   denseFlowers?: boolean;
   /** Custom flower-field color palette [petalHex, centerHex, weight] matching the user's described flowers! */
   flowerPalette?: [string, string, number][];
+  /** True when stacked with multiple heavy systems (hero oak, aurora, characters): keeps meadow equally lush with leaner distant vertex counts. */
+  heavyScene?: boolean;
 };
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -595,7 +597,9 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   };
 
   // The land: rings closer together near the middle, where it's seen up close, out past the haze.
-  const RINGS = 130, SPOKES = 220, REACH = 52, positions: number[] = [], colors: number[] = [], uvs: number[] = [], index: number[] = [];
+  const RINGS = o.lite ? 68 : (o.heavyScene ? 84 : 96);
+  const SPOKES = o.lite ? 112 : (o.heavyScene ? 140 : 160);
+  const REACH = 52, positions: number[] = [], colors: number[] = [], uvs: number[] = [], index: number[] = [];
   const c = new THREE.Color();
   for (let i = 0; i <= RINGS; i++) {
     const r = REACH * (i / RINGS) ** 1.8;
@@ -630,7 +634,7 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
   // Full-scenery continuous rolling grass carpet covering ALL grassy hills & foreground (zero circular island cutout!):
   // Single GPU InstancedMesh draw call of sculpted curved-normal blades swept by rolling diagonal wind waves.
   const free = (x: number, z: number) => pathAt(x, z, 0.12) < 0.06 && Math.hypot(x, z) > CLEAR && !onShore(x, z, heightAt(x, z));
-  const count = Math.round(o.snow ? 0 : o.lite ? 16000 : 46000);
+  const count = Math.round(o.snow ? 0 : o.lite ? (o.heavyScene ? 10500 : 15000) : (o.heavyScene ? 28000 : 42000));
   const blades = new THREE.InstancedMesh(kit.geometry("meadow:blade", meadowBlade), fieldGrass(kit.wind, kit.photoBoost, kit.nightMode), count);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), at = new THREE.Vector3();
   const tint = new THREE.Color(), ref = new THREE.Color("#5f8a3c");
@@ -666,7 +670,7 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
       * distFade * (1 - path * 3.2) * Math.sqrt(S) * (o.noTrees && o.denseFlowers ? 0.58 * rootTaper : 1);
     // Keep foreground blades slightly fuller & gently leaning naturally
     q.setFromEuler(e.set((rnd() - 0.5) * 0.38, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.38));
-    const wScale = (0.68 + rnd() * 0.28) * Math.sqrt(S) * (1 + smooth(r, band1End, band3End) * 0.45);
+    const wScale = (0.68 + rnd() * 0.28) * Math.sqrt(S) * (1 + smooth(r, band1End, band3End) * 0.45) * (o.heavyScene ? 1.12 : 1);
     blades.setMatrixAt(n, m.compose(at, q, sc.set(wScale, Math.max(0.08, tall), wScale)));
     grassAt(at.x, at.z, tint);
     tint.r /= ref.r; tint.g /= ref.g; tint.b /= ref.b;
@@ -724,8 +728,10 @@ export function openField(kit: Kit, o: FieldOptions): SurroundingsSet {
       ? [["#dc2d44", "#ffd54f", 1.15], ["#f7faff", "#ffd866", 1.0], ["#f2c144", "#d98218", 0.72], ["#ef8da8", "#ffe4ec", 0.68], ["#a99be6", "#f4e18e", 0.55]]
       : [["#f3efe6", "#e2b21f", 1], ["#f1c232", "#c98a18", 0.8], ["#e898b4", "#f4d6e0", 0.6], ["#a596dc", "#e9d27a", 0.5], ["#d6402c", "#2a1812", 0.45]];
     const total = o.denseFlowers
-      ? (o.lite ? 1350 : 3200)
-      : o.winterFlowers ? (o.lite ? 950 : 2200) : (o.lite ? 700 : 1800);
+      ? (o.lite ? (o.heavyScene ? 950 : 1350) : (o.heavyScene ? 2200 : 3200))
+      : o.winterFlowers
+        ? (o.lite ? (o.heavyScene ? 720 : 950) : (o.heavyScene ? 1600 : 2200))
+        : (o.lite ? (o.heavyScene ? 520 : 700) : (o.heavyScene ? 1300 : 1800));
     const weight = kinds.reduce((s, k) => s + k[2], 0);
     const minFlowerR = o.denseFlowers ? Math.max(0.88, CLEAR + 0.1) : o.winterFlowers ? Math.max(2.6, CLEAR + 0.55) : Math.max(0.9, CLEAR + 0.2);
     const maxFlowerSpan = o.denseFlowers ? 14.5 : o.winterFlowers ? 11.5 : 8;
