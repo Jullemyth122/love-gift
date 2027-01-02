@@ -7,7 +7,7 @@ import { accountRequest, markGiftWaiting, openPlans, openSignIn, useAccount } fr
 import { describeLimits, describeSends, describeWait, formatWords, FREE_GIFT_ENABLED, LONGEST_GIFT_DAYS, noteTooLongMessage, planForWords, planSalePct, PLANS, sendBlockedMessage, sendCostLine, timedPlanIds, TRIAL, type PlanId } from "@/lib/plans";
 import { LICENSE, modelCredits, TRADEMARKS } from "@/lib/credits";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Orbit, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, Volume2, VolumeX, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Camera, Check, ChevronDown, ChevronUp, Clock3, Copy, CreditCard, ExternalLink, Eye, EyeOff, Feather, Flower2, Heart, Images, KeyRound, LayoutGrid, Link2, Lock, Mail, Maximize2, Minimize2, Music2, Orbit, Play, Plus, Rotate3D, RotateCcw, ShieldCheck, Shuffle, Smartphone, Sparkles, Unlock, Volume2, VolumeX, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import GiftScene from "@/components/gift-scene";
@@ -28,7 +28,7 @@ import { FIRST_OCCASIONS, occasionsFor, starterLine } from "@/lib/occasions";
 import { bouquetFromPrompt, createEmailDraft, createGmailDraft } from "@/lib/bouquet";
 import { COST_QUESTION, costAnswer, faqs, homeSchema } from "@/lib/site";
 import { usePricing } from "@/lib/price-store";
-import { HUB_PATH, MEANINGS_PATH, occasionPages, occasionPath } from "@/lib/seo-pages";
+import { HUB_PATH, MEANINGS_PATH } from "@/lib/seo-pages";
 import { describeSpec, flowerSpec } from "@/lib/flower-spec";
 import { allSamples, randomSample } from "@/lib/samples";
 import { PromptIdeas } from "@/components/prompt-ideas";
@@ -688,9 +688,7 @@ export default function Home() {
   const [realtimeRecord, setRealtimeRecord] = useState<RealtimeGiftRecord | null>(null);
 
   const stageSlotRef = useRef<HTMLDivElement>(null);
-  const studioStageRef = useRef<HTMLDivElement>(null);
   const [heroInView, setHeroInView] = useState(true);
-  const [studioInView, setStudioInView] = useState(false);
   const stageTimer = useRef<number | null>(null);
   const isFullscreen = stageMode !== "inline";
   const [cleanView, setCleanView] = useState(false);
@@ -1043,26 +1041,22 @@ export default function Home() {
     };
   }, []);
 
-  // Keep at most 1 active WebGL context on the page at a time so mobile Safari/Chrome never evicts contexts into still mode!
+  // Pause the WebGL canvas when scrolled completely off-screen so GPU stays cool and mobile never evicts contexts!
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") {
       setHeroInView(true);
-      setStudioInView(true);
       return;
     }
     const heroEl = stageSlotRef.current;
-    const studioEl = studioStageRef.current;
     const observer = new IntersectionObserver(
       entries => {
         for (const entry of entries) {
           if (entry.target === heroEl) setHeroInView(entry.isIntersecting);
-          if (entry.target === studioEl) setStudioInView(entry.isIntersecting);
         }
       },
       { rootMargin: "220px 0px", threshold: 0.01 },
     );
     if (heroEl) observer.observe(heroEl);
-    if (studioEl) observer.observe(studioEl);
     return () => observer.disconnect();
   }, [ready, recipient]);
 
@@ -1488,13 +1482,6 @@ export default function Home() {
     if (devCodeInput.trim()) activateDevBypass(devCodeInput.trim());
   }
 
-  function growFromHero(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSettled(prompt);
-    goToStep(prompt.trim() ? 1 : 0);
-    requestAnimationFrame(() => document.getElementById("create")?.scrollIntoView({ behavior: motion ? "smooth" : "auto" }));
-  }
-
   function growFromDock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSettled(prompt);
@@ -1526,7 +1513,7 @@ export default function Home() {
           <>
             <nav aria-label={t("Main navigation")} className="nav-links">
               <a href="/#how">{t("How it works")}</a>
-              <a href="/#create" onClick={jumpToStudio}>{t("The studio")}</a>
+              <a href="/#pricing">{t("Pricing")}</a>
               <button type="button" onClick={() => setPreview("example")}>{t("See an example")}</button>
             </nav>
             <div className="nav-actions">
@@ -1545,7 +1532,6 @@ export default function Home() {
               </button>
               <AccountButton />
               <LanguageMenu />
-              <a href="/#create" className="nav-cta" onClick={jumpToStudio}>{t("Send flowers")}{" "}<ArrowRight size={15} /></a>
             </div>
           </>
         ) : (
@@ -1564,256 +1550,176 @@ export default function Home() {
   return (
     <div className="app-shell">{header}
       <main>
-        <section className="hero page-width" aria-labelledby="hero-title">
-          <div className="hero-copy">
-            <h1 id="hero-title">{t("Send your")}<br />{t("loved ones")}<br /><em>{t("a little bloom.")}</em></h1>
-            <p className="hero-description">{t("Describe the flowers and setting you want, watch your digital bouquet grow in 3D, then send it online with a personal love note they can open and keep.")}</p>
-            <form className="hero-prompt" onSubmit={growFromHero}>
-              <label className="sr-only" htmlFor="hero-prompt">{t("Describe their flowers")}</label>
-              <Flower2 size={18} strokeWidth={1.4} aria-hidden="true" />
-              <ScrollHint className="prompt-field" watch={prompt}><input id="hero-prompt" autoComplete="off" maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} /></ScrollHint>
-              <button className="primary-button" type="submit">{t("Write your note")}{" "}<ArrowRight size={16} /></button>
-            </form>
-            <div className="palette-chips" role="group" aria-label={t("Sample flower scenes")}>
-              {featuredRecipes.map(recipe => (
-                <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
-                  <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
-                  {t(recipe.label)}
-                </button>
-              ))}
-              <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
-                <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
-              </button>
-              <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
-                <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
-              </button>
-            </div>
-            <div className="hero-meta"><button className="example-button" onClick={() => setPreview("example")}><span><Play size={11} fill="currentColor" /></span> {t("See a full example with note")}</button><span className="hero-footnote"><Heart size={13} strokeWidth={1.6} /> {t("Free to design ·")}{" "}{pricing.sale.active ? <span className="hero-sale-inline"><em className="sale-mini-pill">{pricing.sale.label}</em>{" "}<span>Passes from <s className="price-strike">${pricing.regularUsd.month}</s> <strong>${pricing.usd.month}</strong>{pricing.local && <> or <s className="price-strike">{pricing.local.regularPrices.month}</s> <strong>{pricing.local.prices.month}</strong></>}</span></span> : sendCostLine(t, pricing)}</span></div>
-          </div>
-          <div className="hero-stage-slot" ref={stageSlotRef}>
-            {isFullscreen && <div className={`stage-scrim${stageMode === "fullscreen" ? " is-active" : ""}`} onClick={closeFullscreen} aria-hidden="true" />}
-            <div
-              className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""}${cleanView ? " is-clean-view" : ""}${spec.style === "vangogh" && spec.sky !== "night" ? " is-impressionism-gallery" : ""} is-${stageMode}`}
-              data-mood={backdrop}
-              style={slotRect && isFullscreen ? ({
-                "--slot-top": `${slotRect.top}px`,
-                "--slot-left": `${slotRect.left}px`,
-                "--slot-width": `${slotRect.width}px`,
-                "--slot-height": `${slotRect.height}px`,
-              } as CSSProperties) : undefined}
-            >
-              <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
-              <div className="hero-scene"><GiftScene gift="roses" motion={motion} spec={spec} stage="hero" active={preview === null && (isFullscreen || heroInView)} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
-              <div className="stage-label glass" aria-live="polite">
-                <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
-                <strong>{scene.title}</strong>
-                <em>{t("Occasion ·")}{" "}{t(mood)}</em>
-              </div>
-              <div className="stage-top-actions">
-                {surprise && motion && (
-                  <button type="button" className="stage-expand-btn glass stage-replay-btn" aria-label={t("Replay the surprise")} onClick={() => setReplayRequest(n => n + 1)}>
-                    <RotateCcw size={14} strokeWidth={1.8} /><span>{t("Replay surprise")}</span>
-                  </button>
-                )}
-                {stageMode === "fullscreen" && (
-                  <button type="button" className="stage-continue-btn" onClick={jumpToNoteEditor}>
-                    {t("Write your love note")}{" "}<ArrowRight size={15} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`stage-expand-btn glass stage-eye-btn${cinemaMode ? " is-active" : ""}`}
-                  onClick={() => {
-                    const next = !cinemaMode;
-                    setCinemaMode(next);
-                    window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: next } }));
-                  }}
-                  aria-pressed={cinemaMode}
-                  aria-label={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
-                  title={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
-                >
-                  <Orbit size={15} strokeWidth={1.8} />
-                </button>
-                <button
-                  type="button"
-                  className={`stage-expand-btn glass stage-eye-btn${ambienceOn ? " is-active" : ""}`}
-                  onClick={() => setAmbienceOn(v => !v)}
-                  aria-pressed={ambienceOn}
-                  aria-label={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
-                  title={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
-                >
-                  {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
-                </button>
-                <button
-                  type="button"
-                  className="stage-expand-btn glass stage-eye-btn"
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
-                    setSnapDone(true);
-                    window.setTimeout(() => setSnapDone(false), 1800);
-                  }}
-                  aria-label={t("Save postcard snapshot")}
-                  title={t("Save postcard snapshot")}
-                >
-                  {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
-                </button>
-                <button
-                  type="button"
-                  className={`stage-expand-btn glass stage-eye-btn${cleanView ? " is-active" : ""}`}
-                  onClick={() => setCleanView(v => !v)}
-                  aria-pressed={cleanView}
-                  aria-label={cleanView ? t("Show controls") : t("Hide controls")}
-                  title={cleanView ? t("Show controls") : t("Hide controls")}
-                >
-                  {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
-                </button>
-                <button
-                  type="button"
-                  className="stage-expand-btn glass"
-                  onClick={stageMode === "fullscreen" ? closeFullscreen : openFullscreen}
-                  aria-label={stageMode === "fullscreen" ? t("Exit full screen preview") : t("Open full screen preview")}
-                >
-                  {stageMode === "fullscreen" ? (
-                    <><Minimize2 size={15} strokeWidth={1.8} /><span>{t("Exit full screen")}</span><kbd>{t("Esc")}</kbd></>
-                  ) : (
-                    <><Maximize2 size={15} strokeWidth={1.8} /><span>{t("Open full screen")}</span></>
-                  )}
-                </button>
-              </div>
-              {isFullscreen && (
-                <div className={`stage-dock glass${dockCollapsed ? " is-collapsed" : ""}${stageMode === "fullscreen" ? " is-visible" : ""}`}>
-                  <div className="stage-dock-bar">
-                    <form className="hero-prompt stage-dock-prompt" onSubmit={growFromDock}>
-                      <label className="sr-only" htmlFor="fullscreen-prompt">{t("Describe their flowers")}</label>
-                      <Flower2 size={18} strokeWidth={1.4} aria-hidden="true" />
-                      <ScrollHint className="prompt-field" watch={prompt}><input id="fullscreen-prompt" autoComplete="off" maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} /></ScrollHint>
-                      <button className="primary-button" type="submit">{t("Grow it")}{" "}<ArrowRight size={16} /></button>
-                    </form>
-                    <button
-                      type="button"
-                      className="stage-dock-toggle"
-                      onClick={() => setDockCollapsed(v => !v)}
-                      aria-expanded={!dockCollapsed}
-                      aria-label={dockCollapsed ? t("Show flower ideas and options") : t("Hide flower ideas and options")}
-                      title={dockCollapsed ? t("Show ideas") : t("Hide ideas")}
-                    >
-                      {dockCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                    </button>
-                  </div>
-                  {!dockCollapsed && (
-                    <div className="stage-dock-body">
-                      <ScrollHint><div className="palette-chips" role="group" aria-label={t("Sample flower scenes")}>
-                        {featuredRecipes.map(recipe => (
-                          <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
-                            <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
-                            {t(recipe.label)}
-                          </button>
-                        ))}
-                        <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
-                          <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
-                        </button>
-                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
-                          <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
-                        </button>
-                      </div></ScrollHint>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="love-note glass">
-                <div className="note-card-header">
-                  <span className="note-to">{greetingLine}</span>
-                  <span className="note-mood-pill">{t(mood)}</span>
-                </div>
-                <p className="note-card-body">{noteExcerpt(activeNote, 400) || t("Your words, your way.")}</p>
-                <div className="note-signature">
-                  <span>{signoffLine}</span>
-                  <button type="button" className="note-edit-trigger" onClick={jumpToNoteEditor}>
-                    <Feather size={12} /> {message.trim() ? t("Edit note") : t("Personalize")}
-                  </button>
-                </div>
-              </div>
-              {rotateHint && stageMode === "fullscreen" && (
-                <button type="button" className="rotate-hint glass" title={t("Close")} onClick={() => setRotateHint(false)} onAnimationEnd={event => { if (event.animationName === "rotate-hint-life") setRotateHint(false); }}>
-                  <Smartphone className="rotate-hint-phone" size={18} strokeWidth={1.7} aria-hidden="true" />
-                  <span role="status">{t("Turn your phone sideways for a bigger view")}</span>
-                  <X size={14} strokeWidth={2} aria-hidden="true" />
-                </button>
-              )}
-              <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull the ribbon bow · Click a flower to hold it") : t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="how-section page-width" id="how" aria-labelledby="how-title">
-          <div className="how-heading"><p className="eyebrow">{t("FLOWERS & A LOVE NOTE")}</p><h2 id="how-title">{t("It starts with a thought.")}<br /><em>{t("It ends with your words.")}</em></h2></div>
-          <ol className="how-steps">
-            <li><span className="step-number">01</span><h3>{t("Dream up their 3D scene")}</h3><p>{t("Combine any flowers, colors, setting, sky, and creatures. Watch it grow in real time for free.")}</p></li>
-            <li><span className="step-number">02</span><h3>{t("Write your love note")}</h3><p>{t("Pair your flowers with a heartfelt letter. Start from an occasion or write every word yourself.")}</p></li>
-            <li><span className="step-number">03</span><h3>{t("Sign in & send")}</h3><p>{FREE_GIFT_ENABLED ? t("Your first gift is on us. After that, a pass from ${0} lets you send more, with links that stay open longer.", { 0: pricing.usd.month }) : t("Choose a pass from ${0} and send your gift, with a link that stays open for days.", { 0: pricing.usd.month })}</p></li>
-          </ol>
-        </section>
-
-        <section className="pricing-section page-width" id="pricing" aria-labelledby="pricing-title">
-          <div className="pricing-heading">
-            <p className="eyebrow">
-              {pricing.sale.active
-                ? <span className="pricing-sale-eyebrow"><Sparkles size={12} strokeWidth={2} aria-hidden="true" /> CHRISTMAS SALE · UP TO {Math.max(...timedPlanIds.map(id => planSalePct(id, pricing.usd, pricing.regularUsd)))}% OFF</span>
-                : t("SIMPLE PRICING")}
-            </p>
-            {FREE_GIFT_ENABLED ? (
-              <>
-                <h2 id="pricing-title">{t("Your first gift is free.")}<br /><em>{t("Then keep the love going.")}</em></h2>
-                <p>{t("Designing is always free. Sign in for one free gift per account. Its link stays open for")}{" "}{TRIAL.giftDays} {t("days from sending. After that one gift, choose a pass from $")}{pricing.usd.month}{pricing.local && <> {t("or")}{" "}{pricing.local.prices.month}</>} {t("to send more. Bigger passes keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</p>
-              </>
-            ) : (
-              <>
-                <h2 id="pricing-title">{t("Choose your pass.")}<br /><em>{pricing.sale.active ? "Holiday prices are live." : t("Keep the love going.")}</em></h2>
-                {/* (On a phone, the short version: each pass card below says the rest.) */}
-                <p>
-                  <span className="pricing-intro-long">
-                    {t("Designing is always free. To send a gift, choose a pass from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(", with room for")}{" "}{formatWords(PLANS.month.words)} {t("words in every note. Bigger passes hold up to")}{" "}{formatWords(MESSAGE_WORDS_MAX)} {t("words and keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}
-                  </span>
-                  <span className="pricing-intro-short">
-                    {t("Designing is always free. Pay once to send, from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(". No subscriptions.")}
-                  </span>
-                </p>
-              </>
-            )}
-          </div>
-          <div className="pricing-body">
-            {FREE_GIFT_ENABLED && (
-              <div className="trial-card">
-                <span className="plan-card-label">{t("Your first gift")}</span>
-                <strong className="plan-card-price">{t("Free")}</strong>
-                <span className="plan-card-note">{describeLimits(TRIAL)} {t("· once per account")}</span>
-                {user
-                  ? <p className="trial-card-status">{accessLabel(account) || t("Signed in")}</p>
-                  : <button type="button" className="secondary-button" onClick={() => openSignIn()}>{t("Sign in & start free")}</button>}
-              </div>
-            )}
-            <PlanCards value={pricingPlan} onChange={setPricingPlan} />
-            <button type="button" className="primary-button pricing-cta" onClick={() => openPlans(pricingPlan)}>
-              {pricingPlan === "lifetime" ? t("Become a lifetime supporter") : t("Get the {0} pass", { 0: t(PLANS[pricingPlan].label) })}
-              {" · "}
-              {pricing.sale.active && planSalePct(pricingPlan, pricing.usd, pricing.regularUsd) > 0 && <s className="pricing-cta-strike">${pricing.regularUsd[pricingPlan]}</s>}
-              {" "}${pricing.usd[pricingPlan]}
-              <ArrowRight size={16} />
-            </button>
-            <details className="support-note">
-              <summary><Heart size={15} strokeWidth={1.6} aria-hidden="true" /><strong>{t("Aphrodite is a small, independent project.")}</strong><span className="support-note-more">{t("Why passes?")}<ChevronDown size={14} aria-hidden="true" /></span></summary>
-              <p>{t("Growing your flowers and keeping your links open costs real money in servers every month. Every pass is really a donation that keeps the site alive for everyone, and the lifetime pass most of all. If Aphrodite made someone smile, thank you for helping it stay.")}</p>
-            </details>
-          </div>
-        </section>
-
-        <section className="studio-section" id="create" aria-labelledby="studio-title">
+        <section className="hero-studio-section" id="create" aria-labelledby="hero-title">
           <div className="page-width">
-            <div className="section-heading"><div><p className="eyebrow">{t("THE GIFT STUDIO")}</p><h2 id="studio-title">{t("Their flowers &")}{" "}<em>{t("your love note.")}</em></h2></div><ArrowDown size={24} strokeWidth={1} aria-hidden="true" /></div>
-            <div className="studio-layout">
+            <div className="hero-studio-head">
+              <div className="hero-studio-copy">
+                <h1 id="hero-title">{t("Send your loved ones")} <em>{t("a little bloom.")}</em></h1>
+                <p className="hero-studio-sub">{t("Describe the flowers and setting you want, watch your digital bouquet grow in 3D, then send it online with a personal love note.")}</p>
+              </div>
+              <div className="hero-studio-meta">
+                <button type="button" className="example-button" onClick={() => setPreview("example")}><span><Play size={11} fill="currentColor" /></span> {t("See a full example with note")}</button>
+                <span className="hero-footnote"><Heart size={13} strokeWidth={1.6} /> {t("Free to design ·")}{" "}{pricing.sale.active ? <span className="hero-sale-inline"><em className="sale-mini-pill">{pricing.sale.label}</em>{" "}<span>Passes from <s className="price-strike">${pricing.regularUsd.month}</s> <strong>${pricing.usd.month}</strong>{pricing.local && <> or <s className="price-strike">{pricing.local.regularPrices.month}</s> <strong>{pricing.local.prices.month}</strong></>}</span></span> : sendCostLine(t, pricing)}</span>
+              </div>
+            </div>
+
+            <div className="studio-layout is-hero-studio">
               <aside className={`bouquet-preview mood-${backdrop}`} aria-label={t("Your digital bouquet and love note preview")}>
-                <div className="preview-topline"><span>{t("LIVE GIFT PREVIEW")}</span><span className="preview-actions">{surprise && motion && <button type="button" className="studio-expand-btn" onClick={() => setReplayRequest(n => n + 1)}><RotateCcw size={13} strokeWidth={1.7} /> {t("Replay surprise")}</button>}<button type="button" className="studio-expand-btn" onClick={openFullscreen}><Maximize2 size={13} strokeWidth={1.7} /> {t("Full screen")}</button></span></div>
-                <div className="studio-scene" ref={studioStageRef}><GiftScene gift={gift} motion={motion} spec={spec} stage="studio" active={preview === null && !isFullscreen && studioInView} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
+                <div className="hero-stage-slot is-studio-stage" ref={stageSlotRef}>
+                  {isFullscreen && <div className={`stage-scrim${stageMode === "fullscreen" ? " is-active" : ""}`} onClick={closeFullscreen} aria-hidden="true" />}
+                  <div
+                    className={`hero-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !dockCollapsed ? " has-open-dock" : ""}${cleanView ? " is-clean-view" : ""}${spec.style === "vangogh" && spec.sky !== "night" ? " is-impressionism-gallery" : ""} is-${stageMode}`}
+                    data-mood={backdrop}
+                    style={slotRect && isFullscreen ? ({
+                      "--slot-top": `${slotRect.top}px`,
+                      "--slot-left": `${slotRect.left}px`,
+                      "--slot-width": `${slotRect.width}px`,
+                      "--slot-height": `${slotRect.height}px`,
+                    } as CSSProperties) : undefined}
+                  >
+                    <div className="stage-backdrop" aria-hidden="true">{(["tender", "apology", "longing", "passion", "joy", "gratitude", "serene", "night", "sunset", "dawn", "overcast"] as const).map(m => <span key={m} className={`mood-layer mood-${m}`} />)}<span className="stage-ring" /><span className="stage-ring" /></div>
+                    <div className="hero-scene"><GiftScene gift={gift} motion={motion} spec={spec} stage="hero" active={preview === null && (isFullscreen || heroInView)} replayRequest={replayRequest} collage={studioCollage} onPhoto={viewStudioPhoto} typing={growing} sceneTitle={scene.title} carvedLabel={to.trim() && from.trim() ? `${to.trim()[0].toUpperCase()} ♥ ${from.trim()[0].toUpperCase()}` : undefined} /></div>
+                    <div className="stage-label glass" aria-live="polite">
+                      <span>{growing ? t("Growing…") : t("3D Gift Preview")}</span>
+                      <strong>{scene.title}</strong>
+                      <em>{t("Occasion ·")}{" "}{t(mood)}</em>
+                    </div>
+                    <div className="stage-top-actions">
+                      {surprise && motion && (
+                        <button type="button" className="stage-expand-btn glass stage-replay-btn" aria-label={t("Replay the surprise")} onClick={() => setReplayRequest(n => n + 1)}>
+                          <RotateCcw size={14} strokeWidth={1.8} /><span>{t("Replay surprise")}</span>
+                        </button>
+                      )}
+                      {stageMode === "fullscreen" && (
+                        <button type="button" className="stage-continue-btn" onClick={jumpToNoteEditor}>
+                          {t("Write your love note")}{" "}<ArrowRight size={15} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`stage-expand-btn glass stage-eye-btn${cinemaMode ? " is-active" : ""}`}
+                        onClick={() => {
+                          const next = !cinemaMode;
+                          setCinemaMode(next);
+                          window.dispatchEvent(new CustomEvent("aphrodite:cinema", { detail: { enabled: next } }));
+                        }}
+                        aria-pressed={cinemaMode}
+                        aria-label={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                        title={cinemaMode ? t("Stop cinema orbit") : t("Cinema auto-orbit")}
+                      >
+                        <Orbit size={15} strokeWidth={1.8} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`stage-expand-btn glass stage-eye-btn${ambienceOn ? " is-active" : ""}`}
+                        onClick={() => setAmbienceOn(v => !v)}
+                        aria-pressed={ambienceOn}
+                        aria-label={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                        title={ambienceOn ? t("Mute scene ambience") : t("Play scene ambience")}
+                      >
+                        {ambienceOn ? <Volume2 size={15} strokeWidth={1.8} /> : <VolumeX size={15} strokeWidth={1.8} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="stage-expand-btn glass stage-eye-btn"
+                        onClick={() => {
+                          window.dispatchEvent(new CustomEvent("aphrodite:snapshot", { detail: { title: scene.title } }));
+                          setSnapDone(true);
+                          window.setTimeout(() => setSnapDone(false), 1800);
+                        }}
+                        aria-label={t("Save postcard snapshot")}
+                        title={t("Save postcard snapshot")}
+                      >
+                        {snapDone ? <Check size={15} strokeWidth={2} /> : <Camera size={15} strokeWidth={1.8} />}
+                      </button>
+                      <button
+                        type="button"
+                        className={`stage-expand-btn glass stage-eye-btn${cleanView ? " is-active" : ""}`}
+                        onClick={() => setCleanView(v => !v)}
+                        aria-pressed={cleanView}
+                        aria-label={cleanView ? t("Show controls") : t("Hide controls")}
+                        title={cleanView ? t("Show controls") : t("Hide controls")}
+                      >
+                        {cleanView ? <EyeOff size={15} strokeWidth={1.8} /> : <Eye size={15} strokeWidth={1.8} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="stage-expand-btn glass"
+                        onClick={stageMode === "fullscreen" ? closeFullscreen : openFullscreen}
+                        aria-label={stageMode === "fullscreen" ? t("Exit full screen preview") : t("Open full screen preview")}
+                      >
+                        {stageMode === "fullscreen" ? (
+                          <><Minimize2 size={15} strokeWidth={1.8} /><span>{t("Exit full screen")}</span><kbd>{t("Esc")}</kbd></>
+                        ) : (
+                          <><Maximize2 size={15} strokeWidth={1.8} /><span>{t("Full screen")}</span></>
+                        )}
+                      </button>
+                    </div>
+                    {isFullscreen && (
+                      <div className={`stage-dock glass${dockCollapsed ? " is-collapsed" : ""}${stageMode === "fullscreen" ? " is-visible" : ""}`}>
+                        <div className="stage-dock-bar">
+                          <form className="hero-prompt stage-dock-prompt" onSubmit={growFromDock}>
+                            <label className="sr-only" htmlFor="fullscreen-prompt">{t("Describe their flowers")}</label>
+                            <Flower2 size={18} strokeWidth={1.4} aria-hidden="true" />
+                            <ScrollHint className="prompt-field" watch={prompt}><input id="fullscreen-prompt" autoComplete="off" maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} /></ScrollHint>
+                            <button className="primary-button" type="submit">{t("Grow it")}{" "}<ArrowRight size={16} /></button>
+                          </form>
+                          <button
+                            type="button"
+                            className="stage-dock-toggle"
+                            onClick={() => setDockCollapsed(v => !v)}
+                            aria-expanded={!dockCollapsed}
+                            aria-label={dockCollapsed ? t("Show flower ideas and options") : t("Hide flower ideas and options")}
+                            title={dockCollapsed ? t("Show ideas") : t("Hide ideas")}
+                          >
+                            {dockCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                          </button>
+                        </div>
+                        {!dockCollapsed && (
+                          <div className="stage-dock-body">
+                            <ScrollHint><div className="palette-chips" role="group" aria-label={t("Sample flower scenes")}>
+                              {featuredRecipes.map(recipe => (
+                                <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                                  <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                                  {t(recipe.label)}
+                                </button>
+                              ))}
+                              <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
+                                <Shuffle size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
+                              </button>
+                              <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
+                                <LayoutGrid size={13} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
+                              </button>
+                            </div></ScrollHint>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {isFullscreen && (
+                      <div className="love-note glass">
+                        <div className="note-card-header">
+                          <span className="note-to">{greetingLine}</span>
+                          <span className="note-mood-pill">{t(mood)}</span>
+                        </div>
+                        <p className="note-card-body">{noteExcerpt(activeNote, 400) || t("Your words, your way.")}</p>
+                        <div className="note-signature">
+                          <span>{signoffLine}</span>
+                          <button type="button" className="note-edit-trigger" onClick={jumpToNoteEditor}>
+                            <Feather size={12} /> {message.trim() ? t("Edit note") : t("Personalize")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {rotateHint && stageMode === "fullscreen" && (
+                      <button type="button" className="rotate-hint glass" title={t("Close")} onClick={() => setRotateHint(false)} onAnimationEnd={event => { if (event.animationName === "rotate-hint-life") setRotateHint(false); }}>
+                        <Smartphone className="rotate-hint-phone" size={18} strokeWidth={1.7} aria-hidden="true" />
+                        <span role="status">{t("Turn your phone sideways for a bigger view")}</span>
+                        <X size={14} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
+                    <span className="drag-chip glass" aria-hidden="true"><Rotate3D size={14} strokeWidth={1.6} /> {stageMode === "fullscreen" ? <span><span className="hint-mouse">{t("Drag to orbit · Scroll to zoom · Double-click to reset")}</span><span className="hint-touch">{t("Drag to orbit · Pinch to zoom")}</span><span className="tap-hint-inline">{spec.setting === "bouquet" && !spec.bare && !spec.popup && spec.wrapShape !== "lying" && !spec.surface ? t("Pull the ribbon bow · Click a flower to hold it") : t("Tap the flowers")}</span></span> : <span><span className="hint-mouse">{t("Drag to look around")}</span><span className="hint-touch">{t("Swipe sideways to look around")}</span></span>}</span>
+                  </div>
+                </div>
                 <div className="preview-caption">
                   <p>{scene.title}<span><Rotate3D size={13} /> <span className="hint-mouse">{t("Move over the 3D scene to look around")}</span><span className="hint-touch">{t("Drag the 3D scene to look around")}</span></span></p>
                   <label className="motion-control"><Switch checked={motion} onCheckedChange={setMotion} /> {t("Gentle motion")}</label>
@@ -1879,7 +1785,21 @@ export default function Home() {
                           <button type="button" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} /> {t("Browse")}{" "}{Math.floor(allSamples.length / 10) * 10}{t("+ describe ideas")}</button>
                         </div>
                       </div>
-                      <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={3} aria-describedby="prompt-help" />
+                      <textarea id="flower-prompt" required maxLength={300} value={prompt} onChange={event => typePrompt(event.target.value)} placeholder={`${DEFAULT_PROMPT}…`} rows={2} aria-describedby="prompt-help" />
+                      <div className="palette-chips studio-chips is-featured-row" role="group" aria-label={t("Featured flower scenes")}>
+                        {featuredRecipes.map(recipe => (
+                          <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
+                            <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
+                            {t(recipe.label)}
+                          </button>
+                        ))}
+                        <button type="button" className="chip-action" onClick={() => growNow(randomSample(prompt))}>
+                          <Shuffle size={12} strokeWidth={1.8} aria-hidden="true" /> {t("Surprise me")}
+                        </button>
+                        <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}>
+                          <LayoutGrid size={12} strokeWidth={1.8} aria-hidden="true" /> {t("Describe Ideas")}
+                        </button>
+                      </div>
                       <div className="composer-accordions" id="prompt-help">
                         <ComposerSection
                           title={t("Scene building blocks")}
@@ -1923,21 +1843,6 @@ export default function Home() {
                                 );
                               })}
                             </div>
-                          </div>
-                        </ComposerSection>
-                        <ComposerSection
-                          title={t("Quick scene presets")}
-                          summary={t("{0} featured", { 0: featuredRecipes.length })}
-                          icon={<Flower2 size={14} strokeWidth={1.8} />}
-                        >
-                          <div className="palette-chips studio-chips" role="group" aria-label={t("Or start from a scene")}>
-                            {featuredRecipes.map(recipe => (
-                              <button type="button" key={recipe.label} aria-pressed={prompt === recipe.prompt} onClick={() => chooseRecipe(recipe)}>
-                                <span className={`swatch swatch-${recipe.swatch}`} aria-hidden="true" />
-                                {t(recipe.label)}
-                              </button>
-                            ))}
-                            <button type="button" className="chip-action" onClick={() => setIdeasOpen(true)}><LayoutGrid size={12} aria-hidden="true" /> {t("Describe Ideas")}</button>
                           </div>
                         </ComposerSection>
                       </div>
@@ -2228,15 +2133,66 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="occasions-section page-width" aria-labelledby="occasions-title">
-          <div>
-            <p className="eyebrow">{t("FOR EVERY KIND OF LOVE")}</p>
-            <h2 id="occasions-title">{t("Flowers for")}{" "}<em>{t("every occasion.")}</em></h2>
+        <section className="how-section page-width" id="how" aria-labelledby="how-title">
+          <div className="how-heading"><p className="eyebrow">{t("FLOWERS & A LOVE NOTE")}</p><h2 id="how-title">{t("It starts with a thought.")}<br /><em>{t("It ends with your words.")}</em></h2></div>
+          <ol className="how-steps">
+            <li><span className="step-number">01</span><h3>{t("Dream up their 3D scene")}</h3><p>{t("Combine any flowers, colors, setting, sky, and creatures. Watch it grow in real time for free.")}</p></li>
+            <li><span className="step-number">02</span><h3>{t("Write your love note")}</h3><p>{t("Pair your flowers with a heartfelt letter. Start from an occasion or write every word yourself.")}</p></li>
+            <li><span className="step-number">03</span><h3>{t("Sign in & send")}</h3><p>{FREE_GIFT_ENABLED ? t("Your first gift is on us. After that, a pass from ${0} lets you send more, with links that stay open longer.", { 0: pricing.usd.month }) : t("Choose a pass from ${0} and send your gift, with a link that stays open for days.", { 0: pricing.usd.month })}</p></li>
+          </ol>
+        </section>
+
+        <section className="pricing-section page-width" id="pricing" aria-labelledby="pricing-title">
+          <div className="pricing-heading">
+            <p className="eyebrow">
+              {pricing.sale.active
+                ? <span className="pricing-sale-eyebrow"><Sparkles size={12} strokeWidth={2} aria-hidden="true" /> CHRISTMAS SALE · UP TO {Math.max(...timedPlanIds.map(id => planSalePct(id, pricing.usd, pricing.regularUsd)))}% OFF</span>
+                : t("SIMPLE PRICING")}
+            </p>
+            {FREE_GIFT_ENABLED ? (
+              <>
+                <h2 id="pricing-title">{t("Your first gift is free.")}<br /><em>{t("Then keep the love going.")}</em></h2>
+                <p>{t("Designing is always free. Sign in for one free gift per account. Its link stays open for")}{" "}{TRIAL.giftDays} {t("days from sending. After that one gift, choose a pass from $")}{pricing.usd.month}{pricing.local && <> {t("or")}{" "}{pricing.local.prices.month}</>} {t("to send more. Bigger passes keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}</p>
+              </>
+            ) : (
+              <>
+                <h2 id="pricing-title">{t("Choose your pass.")}<br /><em>{pricing.sale.active ? "Holiday prices are live." : t("Keep the love going.")}</em></h2>
+                {/* (On a phone, the short version: each pass card below says the rest.) */}
+                <p>
+                  <span className="pricing-intro-long">
+                    {t("Designing is always free. To send a gift, choose a pass from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(", with room for")}{" "}{formatWords(PLANS.month.words)} {t("words in every note. Bigger passes hold up to")}{" "}{formatWords(MESSAGE_WORDS_MAX)} {t("words and keep links open for up to")}{" "}{LONGEST_GIFT_DAYS} {t("days. No subscriptions, nothing renews by itself.")}
+                  </span>
+                  <span className="pricing-intro-short">
+                    {t("Designing is always free. Pay once to send, from ")}{pricing.sale.active && <><s className="price-strike">${pricing.regularUsd.month}</s>{" "}</>}<strong>${pricing.usd.month}</strong>{pricing.local && <> {t("or")}{" "}{pricing.sale.active && <><s className="price-strike">{pricing.local.regularPrices.month}</s>{" "}</>}<strong>{pricing.local.prices.month}</strong></>}{t(". No subscriptions.")}
+                  </span>
+                </p>
+              </>
+            )}
           </div>
-          <nav className="occasion-links" aria-label={t("Digital flowers by occasion")}>
-            {occasionPages.map(p => <Link key={p.slug} href={occasionPath(p.slug)}>{p.label}</Link>)}
-            <Link href={MEANINGS_PATH}>{t("What flowers mean")}</Link>
-          </nav>
+          <div className="pricing-body">
+            {FREE_GIFT_ENABLED && (
+              <div className="trial-card">
+                <span className="plan-card-label">{t("Your first gift")}</span>
+                <strong className="plan-card-price">{t("Free")}</strong>
+                <span className="plan-card-note">{describeLimits(TRIAL)} {t("· once per account")}</span>
+                {user
+                  ? <p className="trial-card-status">{accessLabel(account) || t("Signed in")}</p>
+                  : <button type="button" className="secondary-button" onClick={() => openSignIn()}>{t("Sign in & start free")}</button>}
+              </div>
+            )}
+            <PlanCards value={pricingPlan} onChange={setPricingPlan} />
+            <button type="button" className="primary-button pricing-cta" onClick={() => openPlans(pricingPlan)}>
+              {pricingPlan === "lifetime" ? t("Become a lifetime supporter") : t("Get the {0} pass", { 0: t(PLANS[pricingPlan].label) })}
+              {" · "}
+              {pricing.sale.active && planSalePct(pricingPlan, pricing.usd, pricing.regularUsd) > 0 && <s className="pricing-cta-strike">${pricing.regularUsd[pricingPlan]}</s>}
+              {" "}${pricing.usd[pricingPlan]}
+              <ArrowRight size={16} />
+            </button>
+            <details className="support-note">
+              <summary><Heart size={15} strokeWidth={1.6} aria-hidden="true" /><strong>{t("Aphrodite is a small, independent project.")}</strong><span className="support-note-more">{t("Why passes?")}<ChevronDown size={14} aria-hidden="true" /></span></summary>
+              <p>{t("Growing your flowers and keeping your links open costs real money in servers every month. Every pass is really a donation that keeps the site alive for everyone, and the lifetime pass most of all. If Aphrodite made someone smile, thank you for helping it stay.")}</p>
+            </details>
+          </div>
         </section>
 
         <section className="faq-section page-width" id="faq" aria-labelledby="faq-title">

@@ -4136,3 +4136,180 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   background: #382510;
   color: #fbf2d8;
 }
+
+/* ---------- Unified Hero Studio (Above-the-Fold, Zero-Scroll Start) ---------- */
+.hero-studio-section {
+  padding: 20px 0 44px;
+}
+.hero-studio-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 28px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.hero-studio-copy {
+  min-width: 0;
+  max-width: 680px;
+}
+.hero-studio-copy h1 {
+  margin: 0;
+  font: 400 clamp(32px, 3.2vw, 48px)/1.05 var(--serif);
+  letter-spacing: -.9px;
+  color: var(--ink);
+}
+.hero-studio-copy h1 em {
+  padding-right: .08em;
+  background: linear-gradient(100deg, var(--aegean) 10%, var(--azure) 55%, #8eabe0 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hero-studio-sub {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+.hero-studio-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+
+.studio-layout.is-hero-studio {
+  grid-template-columns: 1.02fr .98fr;
+  border-radius: 28px;
+}
+.studio-layout.is-hero-studio .bouquet-preview {
+  padding: 18px;
+  gap: 12px;
+}
+.hero-stage-slot.is-studio-stage {
+  position: relative;
+  width: 100%;
+  min-height: 410px;
+  flex: 1 1 410px;
+  align-self: stretch;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-backdrop,
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .hero-scene {
+  border-radius: 22px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label {
+  top: 12px;
+  left: 12px;
+  max-width: min(210px, 46%);
+  padding: 9px 12px;
+  border-radius: 14px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label span {
+  font-size: 9px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label strong {
+  font-size: 16px;
+  line-height: 1.15;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label em {
+  font-size: 11.5px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-top-actions {
+  top: 12px;
+  right: 12px;
+  gap: 6px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-expand-btn {
+  padding: 7px 11px;
+  font-size: 11.5px;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-eye-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .drag-chip {
+  left: 12px;
+  bottom: 12px;
+  padding: 6px 11px;
+  font-size: 11px;
+}
+.studio-layout.is-hero-studio .preview-caption {
+  padding-top: 10px;
+  margin-bottom: 0;
+}
+.studio-layout.is-hero-studio .preview-caption p {
+  font-size: 19px;
+}
+.studio-layout.is-hero-studio .studio-love-note {
+  padding: 14px 16px 12px;
+  border-radius: 18px;
+}
+.studio-layout.is-hero-studio .composer {
+  padding: 24px 30px 22px;
+}
+.studio-layout.is-hero-studio .composer-progress {
+  margin-bottom: 20px;
+}
+.studio-layout.is-hero-studio .form-step h3 {
+  font-size: 30px;
+  margin-bottom: 6px;
+}
+.studio-layout.is-hero-studio .step-description {
+  margin-bottom: 14px;
+  font-size: 13.5px;
+}
+.studio-layout.is-hero-studio #flower-prompt {
+  font-size: 19px;
+  padding: 12px 15px;
+  min-height: 76px;
+}
+.palette-chips.studio-chips.is-featured-row {
+  margin-top: 10px;
+  gap: 6px;
+}
+.palette-chips.studio-chips.is-featured-row button {
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+
+@media (min-width: 1550px) {
+  .hero-studio-section { padding: 24px 0 52px; }
+  .hero-stage-slot.is-studio-stage { min-height: 460px; flex-basis: 460px; }
+}
+
+@media (max-width: 1100px) {
+  .studio-layout.is-hero-studio { grid-template-columns: 1fr 1fr; }
+  .studio-layout.is-hero-studio .composer { padding: 22px; }
+  .hero-stage-slot.is-studio-stage { min-height: 360px; flex-basis: 360px; }
+}
+
+@media (max-width: 900px) {
+  .studio-layout.is-hero-studio { grid-template-columns: 1fr; }
+  .hero-stage-slot.is-studio-stage { min-height: 360px; flex: none; height: 360px; }
+}
+
+@media (max-width: 760px) {
+  .hero-studio-section { padding: 14px 0 36px; }
+  .hero-studio-head { margin-bottom: 14px; gap: 10px; }
+  .hero-studio-copy h1 { font-size: clamp(28px, 7.6vw, 38px); }
+  .hero-studio-sub { font-size: 13px; }
+  .studio-layout.is-hero-studio { border-radius: 22px; }
+  .studio-layout.is-hero-studio .bouquet-preview { padding: 14px; gap: 10px; }
+  .hero-stage-slot.is-studio-stage { min-height: 320px; height: 320px; width: 100%; }
+  .hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label {
+    max-width: calc(100% - 130px);
+    padding: 7px 10px;
+  }
+  .hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-label strong { font-size: 14.5px; }
+  .hero-stage-slot.is-studio-stage .hero-stage:not(.is-fullscreen) .stage-expand-btn span { display: none; }
+  .studio-layout.is-hero-studio .composer { padding: 18px 16px 18px; }
+  .studio-layout.is-hero-studio .form-step h3 { font-size: 26px; }
+}
