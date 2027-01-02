@@ -18,7 +18,7 @@ import { wrappedPresents } from "@/lib/lexicon";
 import { formatWords } from "@/lib/plans";
 
 import { t, useLanguage } from "@/lib/i18n";
-export default function GiftReveal({ data, motion, photos: preview, music: previewMusic, onExpandedChange }: {
+export default function GiftReveal({ data, motion, photos: preview, music: previewMusic, onExpandedChange, keepsakeMode = false }: {
   data: GiftData; motion: boolean;
   /** Photos to show instead of the gift's own (the studio's preview, before they're saved to Drive). */
   photos?: { layout: CollageLayout; photos: ShownPhoto[] };
@@ -26,6 +26,8 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
   music?: ShownMusic;
   /** Told when the full-screen 3D view opens or closes, so a dialog holding the reveal can stop centering itself. */
   onExpandedChange?: (expanded: boolean) => void;
+  /** True when rendered inside the chromeless downloaded 3D keepsake viewer (`/keepsake`). */
+  keepsakeMode?: boolean;
 }) {
   useLanguage();
   const [opened, setOpened] = useState(false);
@@ -116,12 +118,12 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
     setSavingKeepsake(kind);
     try {
       if (kind === "png") await downloadGiftKeepsakePng(data, scene.title);
-      else await downloadGiftKeepsakeHtml(data, scene.title);
+      else await downloadGiftKeepsakeHtml(data, scene.title, collage ?? undefined);
       setKeepsakeSaved(kind);
       window.setTimeout(() => setKeepsakeSaved(cur => (cur === kind ? null : cur)), 2200);
     } catch { /* ignore download errors */ }
     finally { setSavingKeepsake(null); }
-  }, [data, scene.title, savingKeepsake]);
+  }, [data, scene.title, collage, savingKeepsake]);
   // In full screen, the note docks on the right over the 3D view: the gift is framed in the space beside it.
   const letter = useRef<HTMLDivElement>(null);
   const [insetRight, setInsetRight] = useState(0);
@@ -413,17 +415,21 @@ export default function GiftReveal({ data, motion, photos: preview, music: previ
                     {keepsakeSaved === "png" ? <Check size={12} /> : <Download size={12} />}
                     <span>{savingKeepsake === "png" ? t("Saving…") : keepsakeSaved === "png" ? t("Saved!") : t("Save PNG")}</span>
                   </button>
-                  <span className="reveal-footer-sep" aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className="text-button reveal-keepsake-link"
-                    disabled={savingKeepsake !== null}
-                    onClick={() => handleDownloadKeepsake("html")}
-                    title={t("Save permanent offline HTML copy")}
-                  >
-                    {keepsakeSaved === "html" ? <Check size={12} /> : <FileText size={12} />}
-                    <span>{savingKeepsake === "html" ? t("Saving…") : keepsakeSaved === "html" ? t("Saved!") : t("Offline copy")}</span>
-                  </button>
+                  {!keepsakeMode && (
+                    <>
+                      <span className="reveal-footer-sep" aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        className="text-button reveal-keepsake-link"
+                        disabled={savingKeepsake !== null}
+                        onClick={() => handleDownloadKeepsake("html")}
+                        title={t("Download interactive 3D gift (.html)")}
+                      >
+                        {keepsakeSaved === "html" ? <Check size={12} /> : <FileText size={12} />}
+                        <span>{savingKeepsake === "html" ? t("Saving…") : keepsakeSaved === "html" ? t("Saved!") : t("Save 3D (.html)")}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}

@@ -1,7 +1,9 @@
 // Client only. Exports any Aphrodite 3D gift + personal love note as:
 //  1) A high-resolution keepsake card PNG (1200x1600) with the live 3D bouquet snapshot + styled love note
-//  2) A single self-contained offline HTML keepsake file that preserves the bouquet art & unlimited-length letter forever
-import { defaultNoteStyle, noteGreeting, noteSignoff, type GiftData, type NoteStyle } from "./gift";
+//  2) A full-immersive downloadable 3D HTML gift that opens the complete interactive 3D scene, love note,
+//     music, and photos directly in any browser with ZERO navbar/chrome and ZERO expiry (plus offline fallback).
+import { defaultNoteStyle, encodeGift, noteGreeting, noteSignoff, type GiftData, type NoteStyle } from "./gift";
+import type { CollageLayout, ShownPhoto } from "./collage";
 
 type PaperPalette = {
   bg: string;
@@ -350,11 +352,54 @@ const esc = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+const safeJsonForScript = (value: unknown) =>
+  JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+/** Best-effort inline image snapshot so downloaded HTML keepsakes preserve user photos even after link/Drive expiry. */
+async function tryInlinePhotoUrl(url: string): Promise<string> {
+  if (!url || url.startsWith("data:")) return url;
+  try {
+    const img = await new Promise<HTMLImageElement | null>(resolve => {
+      const el = new Image();
+      el.crossOrigin = "anonymous";
+      const timer = window.setTimeout(() => resolve(null), 3500);
+      el.onload = () => { window.clearTimeout(timer); resolve(el); };
+      el.onerror = () => { window.clearTimeout(timer); resolve(null); };
+      el.src = url;
+    });
+    if (!img || !img.naturalWidth || !img.naturalHeight) return url;
+    const maxEdge = 960;
+    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    if (!ctx) return url;
+    ctx.drawImage(img, 0, 0, w, h);
+    return c.toDataURL("image/jpeg", 0.84);
+  } catch {
+    return url;
+  }
+}
+
 /**
- * Downloads a single self-contained offline HTML keepsake file with the embedded 3D bouquet artwork
- * and the complete, unlimited-length love note (works offline forever even after link expiry).
+ * Downloads a full-immersive interactive 3D HTML gift file:
+ *  - Double-clicking it in any browser opens the FULL interactive 3D Aphrodite scene (orbit, zoom, gift box reveal,
+ *    interactive flowers/characters/trees, love note, music & photos) with ZERO navbar, ZERO chrome, and ZERO expiry.
+ *  - Also embeds the captured 3D artwork + full styled love note + inlined photos as a graceful offline fallback.
  */
-export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: string): Promise<void> {
+export async function downloadGiftKeepsakeHtml(
+  data: GiftData,
+  sceneTitle: string,
+  collage?: { layout: CollageLayout; photos: ShownPhoto[] },
+): Promise<void> {
   const style: NoteStyle = { ...defaultNoteStyle, ...(data.note || {}) };
   const palette = PAPER_PALETTES[style.paper] || PAPER_PALETTES.classic;
   const inkColor =
@@ -363,30 +408,111 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
       : palette.ink;
   const fontFamily = FONT_FAMILIES[style.font] || FONT_FAMILIES.serif;
   const frameUrl = await captureLiveGiftFrame();
+
+  // Best-effort inline up to 8 non-video photos so they never break after link expiry.
+  let embeddedPhotos: { layout: CollageLayout; photos: ShownPhoto[] } | null = null;
+  if (collage && collage.photos.length) {
+    const inlined = await Promise.all(
+      collage.photos.map(async (p, idx) => {
+        if (p.video || idx >= 8) return p;
+        const dataUrl = await tryInlinePhotoUrl(p.url);
+        return dataUrl !== p.url ? { ...p, url: dataUrl, backup: p.url } : p;
+      }),
+    );
+    embeddedPhotos = { layout: collage.layout, photos: inlined };
+  }
+
   const greeting = noteGreeting(data);
   const signoff = noteSignoff(data);
   const dateLabel = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const ytMusic = data.music && "youtube" in data.music ? data.music : null;
   const ytLink = ytMusic ? `https://www.youtube.com/watch?v=${encodeURIComponent(ytMusic.youtube)}` : "";
 
+  const liveOrigin =
+    typeof window !== "undefined" &&
+    window.location.protocol.startsWith("http") &&
+    !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)
+      ? window.location.origin
+      : "https://aphrodite-gift.vercel.app";
+
+  let encoded = "";
+  try {
+    encoded = encodeGift(data);
+  } catch { /* fallback to postMessage-only for huge/custom gifts */ }
+
+  // Pass compact hash #g=... directly on the viewer URL so even strict file:// sandboxes boot instantaneously,
+  // AND hand the complete GiftData + inlined base64 photos over postMessage (supports unlimited length & photos!).
+  const hashPart = encoded && encoded.length <= 12000 ? `#g=${encoded}` : "";
+  const viewerUrl = `${liveOrigin}/keepsake${hashPart}`;
+
+  const payloadJson = safeJsonForScript({
+    gift: data,
+    encoded,
+    photos: embeddedPhotos,
+  });
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Aphrodite Keepsake${data.to ? ` — For ${esc(data.to)}` : ""}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>${data.to ? `Aphrodite 3D Gift — For ${esc(data.to)}` : "Aphrodite 3D Gift"}</title>
 <style>
   * { box-sizing: border-box; }
-  body {
+  html, body {
     margin: 0;
-    min-height: 100vh;
-    padding: clamp(16px, 4vw, 44px) 16px 56px;
+    padding: 0;
+    width: 100%;
+    height: 100%;
     background: ${palette.bg};
     color: ${inkColor};
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  #live-stage {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    display: block;
+    background: transparent;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    z-index: 5;
+  }
+  #live-stage.is-ready { opacity: 1; }
+  #boot-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 6;
     display: grid;
+    place-items: center;
+    padding: 24px;
+    background: ${palette.bg};
+    transition: opacity 0.35s ease;
+  }
+  #boot-veil.is-hidden { opacity: 0; pointer-events: none; }
+  .boot-card {
+    text-align: center;
+    max-width: 360px;
+  }
+  .boot-card h1 {
+    margin: 0 0 8px;
+    font: italic 500 28px/1.2 Georgia, "Times New Roman", serif;
+    color: ${palette.accent};
+  }
+  .boot-card p {
+    margin: 0;
+    font-size: 13.5px;
+    color: ${palette.muted};
+  }
+  #offline-fallback {
+    display: none;
+    min-height: 100vh;
+    padding: clamp(16px, 4vw, 44px) 16px 56px;
     place-items: start center;
   }
+  #offline-fallback.is-visible { display: grid; }
   .keepsake {
     width: 100%;
     max-width: 760px;
@@ -396,16 +522,8 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     overflow: hidden;
     box-shadow: 0 28px 64px -32px rgba(14, 26, 46, 0.28);
   }
-  .art {
-    position: relative;
-    background: #13223b;
-  }
-  .art img {
-    display: block;
-    width: 100%;
-    max-height: 520px;
-    object-fit: cover;
-  }
+  .art { position: relative; background: #13223b; }
+  .art img { display: block; width: 100%; max-height: 520px; object-fit: cover; }
   .art-caption {
     display: flex;
     justify-content: space-between;
@@ -416,12 +534,9 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     background: rgba(12, 20, 44, 0.92);
     color: #f4f7ff;
   }
-  .art-caption strong { font: italic 500 22px/1.25 Georgia, "Times New Roman", serif; }
-  .art-caption span { font: italic 500 18px Georgia, "Times New Roman", serif; opacity: 0.85; }
-  .letter {
-    padding: clamp(24px, 5vw, 46px);
-    text-align: ${style.align};
-  }
+  .art-caption strong { font: italic 500 21px/1.25 Georgia, "Times New Roman", serif; }
+  .art-caption span { font: italic 500 17px Georgia, "Times New Roman", serif; opacity: 0.85; }
+  .letter { padding: clamp(24px, 5vw, 46px); text-align: ${style.align}; }
   .eyebrow {
     margin: 0 0 12px;
     font-size: 11px;
@@ -430,7 +545,7 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     text-transform: uppercase;
     color: ${palette.accent};
   }
-  h1 {
+  .letter h2 {
     margin: 0 0 18px;
     font: italic 500 clamp(28px, 4.5vw, 40px)/1.2 ${fontFamily};
     color: ${inkColor};
@@ -446,6 +561,19 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     font: italic 500 24px/1.3 ${fontFamily};
     color: ${palette.accent};
   }
+  .photos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 10px;
+    margin-top: 24px;
+  }
+  .photos img {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 12px;
+    border: 1px solid ${palette.border};
+  }
   .song {
     margin-top: 22px;
     padding: 12px 16px;
@@ -459,7 +587,7 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
     margin-top: 28px;
     padding-top: 18px;
@@ -467,40 +595,130 @@ export async function downloadGiftKeepsakeHtml(data: GiftData, sceneTitle: strin
     font-size: 12.5px;
     color: ${palette.muted};
   }
-  .print-btn {
-    padding: 8px 16px;
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
     border-radius: 999px;
     border: 1px solid ${palette.border};
     background: transparent;
     color: ${palette.accent};
-    font: 600 12.5px system-ui, sans-serif;
+    font: 600 12px system-ui, sans-serif;
+    text-decoration: none;
     cursor: pointer;
   }
   @media print {
-    body { padding: 0; background: #fff; }
+    #live-stage, #boot-veil { display: none !important; }
+    #offline-fallback { display: grid !important; padding: 0; background: #fff; }
     .keepsake { box-shadow: none; border: 0; }
-    .print-btn { display: none; }
+    .btn-row { display: none; }
   }
 </style>
 </head>
 <body>
-  <article class="keepsake">
-    ${frameUrl ? `<div class="art"><img src="${frameUrl}" alt="${esc(sceneTitle)}" /><div class="art-caption"><strong>${esc(sceneTitle)}</strong><span>aphrodite.</span></div></div>` : ""}
-    <div class="letter">
-      <p class="eyebrow">${esc(data.mood || "Just because")}</p>
-      ${greeting ? `<h1>${esc(greeting)}</h1>` : ""}
-      <p class="message">${esc(data.message)}</p>
-      ${signoff ? `<p class="signoff">${esc(signoff)}</p>` : ""}
-      ${ytLink ? `<p class="song">Attached song: <a href="${ytLink}" target="_blank" rel="noopener noreferrer">${esc(ytMusic?.title || "Listen on YouTube")}</a></p>` : ""}
-      <div class="footer">
-        <span>Saved ${esc(dateLabel)} · Offline Aphrodite Keepsake</span>
-        <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
-      </div>
+  <iframe
+    id="live-stage"
+    src="${esc(viewerUrl)}"
+    title="Aphrodite Interactive 3D Gift"
+    allow="autoplay; fullscreen; accelerometer; gyroscope"
+    allowfullscreen
+  ></iframe>
+
+  <div id="boot-veil" role="status" aria-live="polite">
+    <div class="boot-card">
+      <h1>Opening your 3D gift…</h1>
+      <p>Preparing your interactive flowers and love note.</p>
     </div>
-  </article>
+  </div>
+
+  <div id="offline-fallback">
+    <article class="keepsake">
+      ${frameUrl ? `<div class="art"><img src="${frameUrl}" alt="${esc(sceneTitle)}" /><div class="art-caption"><strong>${esc(sceneTitle)}</strong><span>aphrodite.</span></div></div>` : ""}
+      <div class="letter">
+        <p class="eyebrow">${esc(data.mood || "Just because")}</p>
+        ${greeting ? `<h2>${esc(greeting)}</h2>` : ""}
+        <p class="message">${esc(data.message)}</p>
+        ${signoff ? `<p class="signoff">${esc(signoff)}</p>` : ""}
+        ${embeddedPhotos && embeddedPhotos.photos.length ? `<div class="photos">${embeddedPhotos.photos.filter(p => !p.video).map(p => `<img src="${esc(p.url)}" alt="${esc(p.caption || "Gift photo")}" />`).join("")}</div>` : ""}
+        ${ytLink ? `<p class="song">Attached song: <a href="${ytLink}" target="_blank" rel="noopener noreferrer">${esc(ytMusic?.title || "Listen on YouTube")}</a></p>` : ""}
+        <div class="footer">
+          <span>Saved ${esc(dateLabel)} · Permanent Aphrodite Keepsake</span>
+          <div class="btn-row">
+            <a class="action-btn" href="${esc(viewerUrl)}" target="_blank" rel="noopener noreferrer">Open interactive 3D</a>
+            <button class="action-btn" onclick="window.print()">Print / Save PDF</button>
+          </div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <script>
+    (function () {
+      var PAYLOAD = ${payloadJson};
+      var frame = document.getElementById("live-stage");
+      var veil = document.getElementById("boot-veil");
+      var fallback = document.getElementById("offline-fallback");
+      var mounted = false;
+
+      function sendGift() {
+        try {
+          if (frame && frame.contentWindow) {
+            frame.contentWindow.postMessage({
+              type: "aphrodite:keepsake-data",
+              gift: PAYLOAD.gift,
+              encoded: PAYLOAD.encoded,
+              photos: PAYLOAD.photos
+            }, "*");
+          }
+        } catch (e) {}
+      }
+
+      function reveal3D() {
+        if (mounted) return;
+        mounted = true;
+        if (frame) frame.classList.add("is-ready");
+        if (veil) veil.classList.add("is-hidden");
+        if (fallback) fallback.classList.remove("is-visible");
+      }
+
+      function showOffline() {
+        if (mounted) return;
+        if (frame) frame.style.display = "none";
+        if (veil) veil.classList.add("is-hidden");
+        if (fallback) fallback.classList.add("is-visible");
+      }
+
+      window.addEventListener("message", function (ev) {
+        if (!ev || !ev.data || !ev.data.type) return;
+        if (ev.data.type === "aphrodite:keepsake-ready") {
+          sendGift();
+        } else if (ev.data.type === "aphrodite:keepsake-mounted") {
+          reveal3D();
+        }
+      });
+
+      if (frame) {
+        frame.addEventListener("load", function () {
+          sendGift();
+          setTimeout(sendGift, 250);
+          setTimeout(sendGift, 700);
+        });
+      }
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        showOffline();
+      } else {
+        setTimeout(function () {
+          if (!mounted) showOffline();
+        }, 7500);
+      }
+    })();
+  </script>
 </body>
 </html>`;
 
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  triggerDownload(blob, `aphrodite-keepsake-${safeSlug(data.to || sceneTitle)}.html`);
+  triggerDownload(blob, `aphrodite-3d-gift-${safeSlug(data.to || sceneTitle)}.html`);
 }

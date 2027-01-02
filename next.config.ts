@@ -6,9 +6,10 @@ const nextConfig: NextConfig = {
     const noIndex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
       { source: "/models/:file*.glb", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
-      // Gifts are private: robots.ts asks crawlers not to visit them, and this keeps out any that do.
+      // Gifts and private keepsake viewers are never indexed by search crawlers.
       { source: "/", has: [{ type: "query", key: "tx" }], headers: noIndex },
       { source: "/", has: [{ type: "query", key: "id" }], headers: noIndex },
+      { source: "/keepsake", headers: noIndex },
     ];
   },
 };

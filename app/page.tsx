@@ -1512,8 +1512,9 @@ export default function Home() {
     setSavingShareKeepsake(kind);
     try {
       const targetGift = encodedPayload ? decodeGift(encodedPayload) : data;
+      const shareCollage = withPhotos && shownPhotos.length ? { layout: layoutUsed, photos: shownPhotos } : undefined;
       if (kind === "png") await downloadGiftKeepsakePng(targetGift, scene.title);
-      else await downloadGiftKeepsakeHtml(targetGift, scene.title);
+      else await downloadGiftKeepsakeHtml(targetGift, scene.title, shareCollage);
       setShareKeepsakeDone(kind);
       window.setTimeout(() => setShareKeepsakeDone(cur => (cur === kind ? null : cur)), 2200);
     } catch { /* ignore */ }
@@ -2362,7 +2363,7 @@ export default function Home() {
                 </button>
                 <button type="button" className="keepsake-btn" disabled={savingShareKeepsake !== null} onClick={() => downloadWrappedKeepsake("html")}>
                   {shareKeepsakeDone === "html" ? <Check size={14} /> : <FileText size={14} />}
-                  <span>{savingShareKeepsake === "html" ? t("Saving file…") : shareKeepsakeDone === "html" ? t("Saved!") : t("Save offline (.html)")}</span>
+                  <span>{savingShareKeepsake === "html" ? t("Saving 3D gift…") : shareKeepsakeDone === "html" ? t("Saved!") : t("Save 3D gift (.html)")}</span>
                 </button>
               </div>
               <p className="share-note">{t("When")}{" "}{to.trim() || t("your recipient")} {t("opens this link, your 3D flowers & love note are revealed.")}{realtimeRecord?.expiresAt ? <> {t("The link stays open until")}{" "}<strong>{new Date(realtimeRecord.expiresAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</strong>{t(", then the gift is deleted (downloaded keepsakes stay yours forever).")} </> : null}</p>
