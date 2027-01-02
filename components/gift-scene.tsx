@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, Stars, Undo2 } from "lucide-react";
+import { BookOpen, Check, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed, Minus, Plus, RotateCcw, SlidersHorizontal, Stars, Undo2 } from "lucide-react";
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
 import type { BouquetPhysicsState } from "@/components/three/bouquet-physics";
+import { getQualityPreset, QUALITY_CHANGE_EVENT, setQualityPreset, type QualityPreset } from "@/components/three/device-profile";
 
 export default function GiftScene({
   gift,
@@ -79,7 +80,39 @@ export default function GiftScene({
   const [ready, setReady] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [qualityPreset, setQualityState] = useState<QualityPreset>("auto");
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const qualityMenuRef = useRef<HTMLDivElement>(null);
   const autoRetriesRef = useRef(0);
+
+  useEffect(() => {
+    setQualityState(getQualityPreset());
+    const onQualityChange = (ev: Event) => {
+      const next = (ev as CustomEvent<{ preset?: QualityPreset }>).detail?.preset ?? getQualityPreset();
+      setQualityState(next);
+      setQualityOpen(false);
+    };
+    window.addEventListener(QUALITY_CHANGE_EVENT, onQualityChange);
+    return () => window.removeEventListener(QUALITY_CHANGE_EVENT, onQualityChange);
+  }, []);
+
+  useEffect(() => {
+    if (!qualityOpen) return;
+    const onDocDown = (e: PointerEvent) => {
+      if (qualityMenuRef.current && !qualityMenuRef.current.contains(e.target as Node)) {
+        setQualityOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setQualityOpen(false);
+    };
+    document.addEventListener("pointerdown", onDocDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onDocDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [qualityOpen]);
   // An open pop-up book of several rooms: how many, and which one faces the viewer.
   const [pages, setPages] = useState<{ count: number; at: number } | null>(null);
   // Wrapped-bouquet Rapier3D physics state ("tied" | "pulling" | "untied" | "retying" | null).
@@ -196,7 +229,7 @@ export default function GiftScene({
       world.current?.dispose();
       world.current = null;
     };
-  }, [gift, motion, stage, opening, active, retryNonce]);
+  }, [gift, motion, stage, opening, active, retryNonce, qualityPreset]);
 
   useEffect(() => { if (openRequest) world.current?.open(); }, [openRequest]);
   useEffect(() => { if (replayRequest) world.current?.replay(); }, [replayRequest]);
@@ -281,6 +314,56 @@ export default function GiftScene({
             </button>
           )}
           <button type="button" aria-label="Reset the view" title="Reset view (double-tap)" onClick={() => world.current?.resetView()}><LocateFixed size={15} strokeWidth={1.9} aria-hidden="true" /></button>
+          <div className="scene-quality-wrap" ref={qualityMenuRef}>
+            <button
+              type="button"
+              className={`scene-quality-btn${qualityOpen ? " is-open" : ""}${qualityPreset !== "auto" ? " is-forced" : ""}`}
+              aria-label={`3D quality (${qualityPreset})`}
+              title={`3D Quality: ${qualityPreset[0].toUpperCase()}${qualityPreset.slice(1)}`}
+              aria-haspopup="menu"
+              aria-expanded={qualityOpen}
+              onClick={() => setQualityOpen(v => !v)}
+            >
+              <SlidersHorizontal size={14} strokeWidth={1.9} aria-hidden="true" />
+              {qualityPreset !== "auto" && <span className="scene-quality-dot" aria-hidden="true" />}
+            </button>
+            {qualityOpen && (
+              <div className="scene-quality-menu" role="menu" aria-label="3D render quality">
+                <p className="scene-quality-title">3D Quality</p>
+                {([
+                  ["auto", "Auto", "Device default"],
+                  ["high", "High", "Max detail"],
+                  ["medium", "Medium", "Balanced"],
+                  ["low", "Low", "Fast & cool"],
+                ] as const).map(([key, label, hint]) => {
+                  const activeOpt = qualityPreset === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={activeOpt}
+                      className={`scene-quality-opt${activeOpt ? " is-active" : ""}`}
+                      onClick={() => {
+                        setQualityOpen(false);
+                        if (key !== qualityPreset) {
+                          setQualityPreset(key);
+                        } else {
+                          setRetryNonce(n => n + 1);
+                        }
+                      }}
+                    >
+                      <span className="scene-quality-opt-copy">
+                        <strong>{label}</strong>
+                        <small>{hint}</small>
+                      </span>
+                      {activeOpt && <Check size={13} strokeWidth={2.2} aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
       {failed && (

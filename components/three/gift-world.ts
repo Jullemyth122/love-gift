@@ -565,6 +565,8 @@ export function createGiftWorld(host: HTMLElement, options: {
   let sceneHeavy = false;
   let shadowTick = 0;
   const isHeavyStackedScene = (s: FlowerSpec) => {
+    // When user explicitly forced High Quality, never downgrade heavy scenes automatically!
+    if (gpuProfile.forced && gpuProfile.preset === "high") return false;
     let w = 0;
     if (s.heroTree) w += 2;
     if (s.effects.includes("aurora")) w += 2;
@@ -4245,8 +4247,10 @@ export function createGiftWorld(host: HTMLElement, options: {
     // Adaptive FPS & Thermal Watchdog (ZERO flicker — NEVER turns off bloom/postprocessing!):
     // Reacts within ~0.6–0.9s (36 frames) when OBS/recording or heavy stacking increases GPU load: first drops heavy GTAO,
     // then smoothly scales internal resolution down so hot phones, integrated GPUs & 4K recordings stay silky smooth!
-    if (dt > 0 && dt < 0.048) { slowFrames.sum += dt; slowFrames.count++; }
-    if (slowFrames.count >= 36) {
+    // (Skipped when the user explicitly forced High quality so their override stays locked at crisp maximum detail.)
+    const watchdogActive = !(gpuProfile.forced && gpuProfile.preset === "high");
+    if (watchdogActive && dt > 0 && dt < 0.048) { slowFrames.sum += dt; slowFrames.count++; }
+    if (watchdogActive && slowFrames.count >= 36) {
       const average = slowFrames.sum / slowFrames.count;
       const pacedTarget = (1 / Math.max(20, desiredFps)) * 1.28;
       const slowThreshold = Math.max(gpuProfile.targetFrameMs / 1000, pacedTarget);

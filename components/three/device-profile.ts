@@ -5,10 +5,41 @@
 import type * as THREE from "three";
 
 export type GpuTier = "ultra" | "high" | "balanced" | "lite";
+export type QualityPreset = "auto" | "high" | "medium" | "low";
 export type RenderBackendMode = "webgpu-compute+webgl2" | "webgl2-adaptive";
+
+export const QUALITY_STORAGE_KEY = "aphrodite:quality";
+export const QUALITY_CHANGE_EVENT = "aphrodite:quality-change";
+
+export function getQualityPreset(): QualityPreset {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const param = new URLSearchParams(window.location.search).get("quality")?.toLowerCase();
+    if (param === "high" || param === "medium" || param === "low" || param === "auto") return param;
+    const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY)?.toLowerCase();
+    if (saved === "high" || saved === "medium" || saved === "low" || saved === "auto") return saved;
+  } catch {
+    // Ignore storage/URL access errors in sandboxed iframes.
+  }
+  return "auto";
+}
+
+export function setQualityPreset(preset: QualityPreset): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (preset === "auto") window.localStorage.removeItem(QUALITY_STORAGE_KEY);
+    else window.localStorage.setItem(QUALITY_STORAGE_KEY, preset);
+  } catch {
+    // Ignore storage errors in private/sandboxed contexts.
+  }
+  window.dispatchEvent(new CustomEvent(QUALITY_CHANGE_EVENT, { detail: { preset } }));
+}
 
 export interface DeviceGpuProfile {
   tier: GpuTier;
+  preset: QualityPreset;
+  /** True when the user manually forced High / Medium / Low instead of Auto detection. */
+  forced: boolean;
   backendMode: RenderBackendMode;
   gpuName: string;
   isMobile: boolean;
@@ -150,10 +181,92 @@ export function detectDeviceGpuProfile(
   }
 
   const heroOrReveal = stage === "hero" || stage === "reveal";
+  const preset = getQualityPreset();
+
+  if (preset === "high") {
+    return {
+      tier: "ultra",
+      preset,
+      forced: true,
+      backendMode: "webgl2-adaptive",
+      gpuName,
+      isMobile,
+      isAppleSilicon,
+      isSoftwareRenderer,
+      isMobileTileGpu,
+      webgpuComputeReady: false,
+      // Force High Quality: full crisp DPR, 2048px shadows, full leaf/aurora density, full AO & 60 FPS!
+      maxDpr: 1.75,
+      maxPixels: 2_800_000,
+      shadowMapSize: heroOrReveal ? 2048 : 1536,
+      msaaSamples: isMobileTileGpu ? 0 : 2,
+      aoEnabled: true,
+      aoSamples: 12,
+      lite: false,
+      minResScale: 0.88,
+      targetFrameMs: 28,
+      targetFps: 60,
+      idleFps: 60,
+    };
+  }
+
+  if (preset === "medium") {
+    return {
+      tier: "high",
+      preset,
+      forced: true,
+      backendMode: "webgl2-adaptive",
+      gpuName,
+      isMobile,
+      isAppleSilicon,
+      isSoftwareRenderer,
+      isMobileTileGpu,
+      webgpuComputeReady: false,
+      maxDpr: 1.35,
+      maxPixels: 1_450_000,
+      shadowMapSize: 1024,
+      msaaSamples: 0,
+      aoEnabled: !isMobileTileGpu,
+      aoSamples: 8,
+      lite: isMobile,
+      minResScale: 0.70,
+      targetFrameMs: 26,
+      targetFps: isMobile ? 45 : 60,
+      idleFps: isMobile ? 28 : 45,
+    };
+  }
+
+  if (preset === "low") {
+    return {
+      tier: "lite",
+      preset,
+      forced: true,
+      backendMode: "webgl2-adaptive",
+      gpuName,
+      isMobile,
+      isAppleSilicon,
+      isSoftwareRenderer,
+      isMobileTileGpu,
+      webgpuComputeReady: false,
+      maxDpr: 1.05,
+      maxPixels: 720_000,
+      shadowMapSize: 512,
+      msaaSamples: 0,
+      aoEnabled: false,
+      aoSamples: 0,
+      lite: true,
+      minResScale: 0.65,
+      targetFrameMs: 36,
+      targetFps: 30,
+      idleFps: 20,
+    };
+  }
 
   if (tier === "ultra") {
     return {
       tier,
+      preset: "auto",
+      forced: false,
       backendMode: "webgl2-adaptive",
       gpuName,
       isMobile,
@@ -179,6 +292,8 @@ export function detectDeviceGpuProfile(
   if (tier === "high") {
     return {
       tier,
+      preset: "auto",
+      forced: false,
       backendMode: "webgl2-adaptive",
       gpuName,
       isMobile,
@@ -204,6 +319,8 @@ export function detectDeviceGpuProfile(
   if (tier === "balanced") {
     return {
       tier,
+      preset: "auto",
+      forced: false,
       backendMode: "webgl2-adaptive",
       gpuName,
       isMobile,
@@ -228,6 +345,8 @@ export function detectDeviceGpuProfile(
 
   return {
     tier: "lite",
+    preset: "auto",
+    forced: false,
     backendMode: "webgl2-adaptive",
     gpuName,
     isMobile,
