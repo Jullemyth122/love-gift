@@ -19,7 +19,16 @@ export type AuroraColor = "green" | "red" | "pink" | "blue" | "lavender" | "yell
  * bouquet on the sand; with none, the fish are the gift. Nothing that lives on land comes down there (no cats, people,
  * robots or gifts on the floor), and no weather.
  */
-export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterfall" | "meadow" | "moonpond" | "photobouquet" | "conebouquet" | "conecup" | "flowerbox" | "heartbox" | "christmas" | "diorama" | "holidaytree" | "underwater" | "lanternhill" | "portrait";
+export type Setting = "bouquet" | "vase" | "pond" | "single" | "spray" | "waterfall" | "meadow" | "meadowtext" | "moonpond" | "photobouquet" | "conebouquet" | "conecup" | "flowerbox" | "heartbox" | "christmas" | "diorama" | "holidaytree" | "underwater" | "lanternhill" | "portrait";
+export type MeadowTextMix = "wild" | "clover" | "blueFescue" | "foxtail" | "autumnSedge";
+export interface MeadowTextSpec {
+  /** The name, date, phrase, or short sentence blooming in real 3D meadow flowers. */
+  text: string;
+  /** The botanical grass/plant carpet mix underneath the blooming letters. */
+  mix: MeadowTextMix;
+  /** True when the prompt asked for the recipient's name ("name in flowers") rather than literal text. */
+  usesRecipient?: boolean;
+}
 export type HolidayTreeSpecies = "classicFir" | "frostedPine" | "blueSpruce";
 export type HolidayTreeShape = "slim" | "classic" | "full";
 export type HolidayTreeWorld = "village" | "house" | "studio";
@@ -296,6 +305,8 @@ export type FlowerSpec = {
   fog?: { kind: FogKind; color?: string };
   /** Global procedural artistic petal texture finish applied across every bloom, single flower, bouquet & plucked petal. */
   petalFinish?: PetalFinish;
+  /** Optional interactive top-down botanical meadow spelling a custom name, date, or short sentence in real 3D flowers. */
+  meadowText?: MeadowTextSpec;
 };
 
 /** A wrapping or ribbon color: the words used for it, its color, and whether it should shine like metal. */
@@ -359,8 +370,8 @@ const defaultColor: Record<FlowerKind, ColorName> = {
 };
 const accents: ColorName[] = ["pink", "yellow", "orange", "lavender", "white", "blue"];
 // The moonlit pond has one flower of its own; the little ones around it come with the photos, one for each.
-const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, diorama: 5, holidaytree: 6, underwater: 12, lanternhill: 15, portrait: 1 };
-const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 15], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], holidaytree: [1, 10], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
+const defaultCount: Record<Setting, number> = { bouquet: 15, vase: 7, pond: 5, single: 1, spray: 3, waterfall: 5, meadow: 11, meadowtext: 12, moonpond: 1, photobouquet: 12, conebouquet: 15, conecup: 5, flowerbox: 19, heartbox: 24, christmas: 5, diorama: 5, holidaytree: 6, underwater: 12, lanternhill: 15, portrait: 1 };
+const countRange: Record<Setting, [number, number]> = { bouquet: [3, 21], vase: [1, 15], pond: [1, 9], single: [1, 1], spray: [2, 6], waterfall: [1, 9], meadow: [1, 24], meadowtext: [4, 24], moonpond: [1, 1], photobouquet: [3, 21], conebouquet: [3, 21], conecup: [1, 9], flowerbox: [7, 37], heartbox: [9, 40], christmas: [1, 9], diorama: [1, 9], holidaytree: [1, 10], underwater: [1, 21], lanternhill: [1, 24], portrait: [1, 7] };
 const settingPriority: Setting[] = ["underwater", "holidaytree", "diorama", "christmas", "photobouquet", "conecup", "conebouquet", "heartbox", "flowerbox", "lanternhill", "moonpond", "waterfall", "pond", "meadow", "portrait", "spray", "single", "vase", "bouquet"];
 /** Words that may sit between a color and its flower without breaking the link: "pink and red roses", "a few soft white tulips". */
 const colorJoiners = new Set(["and", "or", "n", "a", "an", "few", "some", "little", "small", "big", "tiny", "bright", "pale", "light", "pastel", "fresh", "lovely", "beautiful", "pretty", "long", "stemmed", "garden", "wild"]);
@@ -395,7 +406,64 @@ function hash(text: string) {
   return h >>> 0;
 }
 
-export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
+function detectMeadowTextSpec(rawPrompt: string, fallbackName?: string): MeadowTextSpec | undefined {
+  const prompt = rawPrompt.trim();
+  if (!prompt) return undefined;
+  const lower = prompt.toLowerCase();
+
+  const mix: MeadowTextMix =
+    /\bblue\s*fescue\b/i.test(lower) ? "blueFescue" :
+    /\bautumn\s*sedge\b|\bsedge\s+meadow\b/i.test(lower) ? "autumnSedge" :
+    /\bfoxtail\b/i.test(lower) ? "foxtail" :
+    /\bclover\b/i.test(lower) ? "clover" :
+    "wild";
+
+  const stripModifiers = (s: string) =>
+    s
+      .replace(/^[\s"'“”‘’:,—–-]+|[\s"'“”‘’:,—–-]+$/g, "")
+      .replace(/\s+(?:with\s+(?:broken|flame|autumn|kintsugi|frosted|galaxy|marbled|pressed|random(?:ized)?|our\s+photos|photos).*|in\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|flowers|blooms).*|on\s+(?:a\s+)?(?:wild\s+meadow|clover|blue\s+fescue|foxtail|autumn\s+sedge|grass|meadow).*|at\s+(?:night|sunset|dawn|dusk|midnight).*|by\s+moonlight.*)$/i, "")
+      .replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "")
+      .trim()
+      .slice(0, 64);
+
+  const hasMeadowTextCue =
+    /\b(?:flower\s*(?:letters?|text|words?|name|typography|writing|spelling)|blooming\s*(?:name|letters?|words?|text)|name\s+in\s+flowers|words?\s+in\s+flowers|sentence\s+in\s+flowers|message\s+in\s+flowers|spell(?:ing|ed)?|in\s+flowers\b|blue\s*fescue|autumn\s*sedge|foxtail\s+meadow|clover\s+meadow)\b/i.test(lower);
+
+  const quoted = prompt.match(/["“]([^"”]{1,64})["”]/);
+  if (quoted && hasMeadowTextCue) {
+    const clean = stripModifiers(quoted[1]);
+    if (clean) return { text: clean, mix };
+  }
+
+  const spellMatch = prompt.match(/\b(?:spell(?:ing|ed)?|writ(?:e|ing|ten)\s+(?:out\s+)?|saying)\s+["“']?([^"”'\n]+?)(?:["”']|$)/i);
+  if (spellMatch) {
+    const clean = stripModifiers(spellMatch[1]);
+    if (clean && !/^(?:her|his|their|my|your|a|the)?\s*(?:lover'?s?\s+)?name$/i.test(clean)) {
+      return { text: clean, mix };
+    }
+    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+  }
+
+  const inFlowersMatch = prompt.match(/^(.{1,64}?)\s+in\s+(?:3d\s+)?flowers\b/i);
+  if (inFlowersMatch) {
+    const rawCandidate = stripModifiers(inFlowersMatch[1]);
+    if (/^(?:her|his|their|my|your|a|the)?\s*(?:lover'?s?\s+)?(?:name|word|words|message|sentence)$/i.test(rawCandidate)) {
+      return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+    }
+    const isSceneCharacter = /\b(?:wall-?e|eve|snowman|bulbasaur|jirachi|cat|kitten|dog|puppy|bunny|bear|couple|girl|boy|bouquet|vase|box|basket|tree|oak|pond|field|meadow|beach)\b/i.test(rawCandidate);
+    if (rawCandidate && !isSceneCharacter) {
+      return { text: rawCandidate, mix };
+    }
+  }
+
+  if (/\b(?:flower\s*(?:letters?|text|typography|name)|blooming\s*(?:name|letters?|words?)|name\s+in\s+flowers|words?\s+in\s+flowers|message\s+in\s+flowers|sentence\s+in\s+flowers)\b/i.test(lower)) {
+    return { text: (fallbackName || "").trim() || "2027", mix, usesRecipient: true };
+  }
+
+  return undefined;
+}
+
+export function flowerSpec(prompt: string, occasion?: string, fallbackName?: string): FlowerSpec {
   const text = ` ${prompt.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ")} `;
   const matches = readConcepts(prompt);
 
@@ -1848,6 +1916,11 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ? (/\b(?:girl|woman|lady|girlfriend|wife|daughter|mom|mother|sister|she|her|queen|princess)\b/i.test(lowerAll) ? "girl" : "boy")
     : undefined;
 
+  const meadowText = detectMeadowTextSpec(prompt, fallbackName);
+  if (meadowText) {
+    setting = "meadowtext";
+  }
+
   return {
     flowers: entries, kinds: entries.map(f => f.kind), colors, colorful,
     shade: deep ? "deep" : soft ? "soft" : "true",
@@ -1889,6 +1962,7 @@ export function flowerSpec(prompt: string, occasion?: string): FlowerSpec {
     ...(effects.has("aurora") && auroraColor ? { auroraColor } : {}),
     ...(weather.has("mist") ? { fog: { kind: fogKind ?? "mist", ...(fogColor ? { color: fogColor } : {}) } } : {}),
     ...(petalFinish ? { petalFinish } : {}),
+    ...(meadowText ? { meadowText } : {}),
     seed: hash(text.trim() || "aphrodite"),
   };
 }
@@ -1966,7 +2040,7 @@ const moodWords: Record<Mood, { label: string; feeling: string; note: [string, s
 };
 const settingPhrases: Record<Setting, [string, string]> = {
   bouquet: ["Hand-tied bouquet", ""], vase: ["In a glass vase", " in a glass vase"], pond: ["On a still pond", " on a still pond"],
-  single: ["A single stem", ""], spray: ["One branching stem", " on one branching stem"], waterfall: ["Beneath a waterfall", " beneath a waterfall"], meadow: ["Growing in a meadow", " in a meadow"],
+  single: ["A single stem", ""], spray: ["One branching stem", " on one branching stem"], waterfall: ["Beneath a waterfall", " beneath a waterfall"], meadow: ["Growing in a meadow", " in a meadow"], meadowtext: ["Blooming in flowers", " blooming in a meadow"],
   moonpond: ["Moonlit pond", " on a moonlit pond"],
   photobouquet: ["Photo bouquet", " in a photo bouquet"], conebouquet: ["Paper cone bouquet", " in a paper cone bouquet"],
   conecup: ["Cup of paper cones", " in a cup of paper cones"],
@@ -2111,7 +2185,9 @@ export function describeSpec(spec: FlowerSpec) {
     : [colorPhrase, kindPhrase].filter(Boolean).join(" ");
   // A flower named for its color says it once: "lavender", not "lavender lavender".
   flowers = flowers.replace(/\b([\w-]+) \1\b/g, "$1");
-  const title = spec.heartStems
+  const title = spec.setting === "meadowtext" && spec.meadowText
+    ? `“${spec.meadowText.text}” in ${spec.meadowText.mix === "clover" ? "a clover meadow" : spec.meadowText.mix === "blueFescue" ? "blue fescue" : spec.meadowText.mix === "foxtail" ? "a foxtail meadow" : spec.meadowText.mix === "autumnSedge" ? "autumn sedge" : "a wild meadow"}`
+    : spec.heartStems
     ? `${spec.flowers.length > 1 ? capitalize(flowers) : `Two ${flowers}`} bending into a heart${spec.setting === "meadow" ? " in a meadow" : settingPhrases[spec.setting][1]}`
     : spec.setting === "meadow" && spec.count === 1 ? `A single ${flowers} in a meadow`
     : spec.setting === "single" ? `A single ${flowers}`
@@ -2342,6 +2418,6 @@ function holidayTreeTitle(cfg?: HolidayTreeSpec) {
 const paletteWords: Record<string, string> = { blush: "pink", rouge: "red", ivory: "ivory", lavender: "lavender", azure: "ocean blue" };
 
 /** The recipe for a received gift. Links made before free-form prompts only carry a rose palette. */
-export function specForGift(gift: { flowers?: string; bouquet?: string; mood: string }) {
-  return flowerSpec(gift.flowers ?? `${paletteWords[gift.bouquet ?? "blush"] ?? "pink"} roses`, gift.mood);
+export function specForGift(gift: { flowers?: string; bouquet?: string; mood: string; to?: string }) {
+  return flowerSpec(gift.flowers ?? `${paletteWords[gift.bouquet ?? "blush"] ?? "pink"} roses`, gift.mood, gift.to);
 }

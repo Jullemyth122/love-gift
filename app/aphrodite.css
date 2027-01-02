@@ -4437,6 +4437,111 @@ details.ideas-recipe .ideas-recipe-example { margin-bottom: 12px; }
   .studio-layout.is-hero-studio .form-step h3 { font-size: 26px; }
 }
 
+/* ---------- Flower Meadow Text HUD (Wild meadow / Clover / Blue fescue / Foxtail / Autumn sedge + Pause) ---------- */
+.meadow-hud {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  transition: right .44s cubic-bezier(.22, 1, .36, 1), opacity .25s ease;
+}
+.hero-stage.is-clean-view .meadow-hud,
+.hero-stage.is-clean-view .meadow-flower-tag,
+.reveal.is-clean-view .meadow-hud,
+.reveal.is-clean-view .meadow-flower-tag {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.meadow-mix-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(12, 20, 14, .58);
+  border: 1px solid rgba(255, 255, 255, .16);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  overflow-x: auto;
+  max-width: calc(100% - 110px);
+  scrollbar-width: none;
+}
+.meadow-mix-bar::-webkit-scrollbar { display: none; }
+.meadow-mix-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(240, 245, 236, .78);
+  font: 500 11.5px/1 var(--sans);
+  padding: 7px 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .16s ease, color .16s ease;
+}
+.meadow-mix-btn:hover { color: #fff; }
+.meadow-mix-btn.is-active {
+  background: #edf0e3;
+  color: #182319;
+  font-weight: 600;
+}
+.meadow-turn-btn {
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(12, 20, 14, .52);
+  color: rgba(240, 245, 236, .88);
+  font: 500 11.5px/1 var(--sans);
+  padding: 8px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: background .16s ease, color .16s ease;
+}
+.meadow-turn-btn:hover { background: rgba(18, 30, 20, .74); color: #fff; }
+.meadow-flower-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  pointer-events: none;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(12, 20, 14, .78);
+  border: 1px solid rgba(255, 255, 255, .18);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #f4f7f0;
+  white-space: nowrap;
+}
+.meadow-flower-tag strong { font: 600 11.5px/1.15 var(--sans); }
+.meadow-flower-tag em { font: italic 400 10px/1.15 var(--serif); opacity: .76; }
+/* Keep Meadow HUD neatly above the fullscreen dock when editing in Hero fullscreen */
+.hero-stage.is-fullscreen .meadow-hud { bottom: 118px; }
+@media (max-width: 760px) {
+  .meadow-hud { left: 8px; right: 8px; bottom: 8px; gap: 5px; }
+  .meadow-mix-bar { max-width: calc(100% - 92px); }
+  .meadow-mix-btn { font-size: 10.5px; padding: 6px 9px; }
+  .meadow-turn-btn { font-size: 10.5px; padding: 7px 9px; }
+  .meadow-flower-tag { display: none; }
+}
+@media (max-width: 440px) {
+  .meadow-mix-bar { max-width: calc(100% - 82px); }
+  .meadow-mix-btn { font-size: 10px; padding: 5px 8px; }
+  .meadow-turn-btn { font-size: 10px; padding: 6px 8px; }
+}
+
 /* ---------- Standalone Chromeless 3D Keepsake Viewer (/keepsake) ---------- */
 .keepsake-viewer-shell {
   min-height: 100dvh;

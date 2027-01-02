@@ -62,6 +62,7 @@ const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } a
 const promptGuide: { label: string; hint: string; examples: string[] }[] = [
   { label: "Flowers", hint: "Name any flowers, with their colors.", examples: ["deep red roses", "soft pink peonies", "blue lotuses", "lavender tulips", "golden sunflowers", "white lilies", "daisies", "dandelions"] },
   { label: "Mythic Blooms", hint: "8 original 3D sculptural flowers invented for Aphrodite — grow them as a single stem, wrapped bouquet, vase, or flower field in any color.", examples: ["solaris blooms", "blue celestias", "phoenix plumes", "white froststars", "lantern bells", "ribbon orchids", "prism roses", "nebula lotuses"] },
+  { label: "Flower Letters", hint: "Bloom ANY lover's name, date, or short sentence in real 3D meadow flowers — works with Wild meadow, Clover, Blue fescue, Foxtail, Autumn sedge, photos, and all petal textures!", examples: ["2027 in flowers", "name in flowers", "flowers spelling I love you", "clover meadow spelling Happy Birthday", "blue fescue spelling Forever Yours", "foxtail meadow spelling Always yours", "autumn sedge spelling Good night", "flowers spelling Nura with broken petals"] },
   { label: "Petal Textures", hint: "Procedural artistic textures that dress ANY flower globally — single flowers, bouquets, meadows, and plucked petals.", examples: ["with broken petals", "with flame petals", "with autumn petals", "with kintsugi petals", "with frosted petals", "with galaxy petals", "with marbled petals", "with pressed petals", "with randomized petal textures"] },
   { label: "Setting", hint: "Where they grow, or how they’re given.", examples: ["one big tree", "one big sakura tree", "hand-tied bouquet", "in a glass vase", "on a still pond", "beneath a waterfall", "in a meadow", "a single red rose in a meadow", "two red roses bending into a heart", "a single stem", "in a heart box", "in a hat box"] },
   { label: "Giant Tree", hint: "One towering realistic 3D oak, sakura, autumn, winter, or custom-color tree centered in a rolling flower planet — swipe or tap branches to shake leaves, tap the swing to push it, or carve your initials into the bark.", examples: ["one big tree", "one big oak tree", "one big sakura tree", "one big autumn oak tree", "one big winter tree", "with hanging photos", "with hanging lanterns", "with fairy lights", "with torches", "with a wooden tree swing", "with a carved heart", "with wish ribbons", "with wisteria vines", "with wind chimes", "with firefly mason jars", "with a picnic blanket", "with a campfire", "with stepping stones", "with golden sunbeams"] },
@@ -114,7 +115,14 @@ const DEFAULT_PROMPT = "Roses, peonies, tulips and lilies in ocean blue with bab
 
 /** Ready-made scenes. The `featured` highlights show directly as chips on the page; the rest are in “Describe Ideas” (lib/samples.ts). */
 const starterRecipes: { label: string; swatch: string; occasion: Occasion; prompt: string; featured?: true }[] = [
-  // (7 curated front-page highlights — realistic 3D oak swing & photos, broken-petal roses, mythic flame blooms, Van Gogh impasto, Jirachi shooting stars, New Year photo lanterns & playful Bulbasaur.)
+  // (7 curated front-page highlights — blooming name/words in flowers, oak swing & photos, broken-petal roses, mythic flame blooms, Van Gogh impasto, Jirachi shooting stars & New Year photo lanterns.)
+  {
+    label: "Name in flowers",
+    featured: true,
+    swatch: "blue",
+    occasion: "I love you",
+    prompt: "Name in flowers in a wild meadow",
+  },
   {
     label: "Oak swing & photos",
     featured: true,
@@ -159,7 +167,6 @@ const starterRecipes: { label: string; swatch: string; occasion: Occasion; promp
   },
   {
     label: "Playful Bulbasaur & heart",
-    featured: true,
     swatch: "pine",
     occasion: "I love you",
     prompt: "Bulbasaur in love with a vine heart",
@@ -712,7 +719,7 @@ export default function Home() {
   // pause mid-sentence. Picking a sample, a random scene or an idea, and "Grow it" / Enter, grow right away.
   useEffect(() => { const t = setTimeout(() => setSettled(prompt), TYPING_SETTLE_MS); return () => clearTimeout(t); }, [prompt]);
   const growNow = (text: string) => { setPrompt(text); setSettled(text); };
-  const spec = useMemo(() => flowerSpec(settled.trim() ? settled : DEFAULT_PROMPT, mood), [settled, mood]);
+  const spec = useMemo(() => flowerSpec(settled.trim() ? settled : DEFAULT_PROMPT, mood, to.trim()), [settled, mood, to]);
   const ambienceKind = useMemo(() => ambienceForSpec(spec), [spec]);
   useEffect(() => {
     const onCinemaState = (ev: Event) => {

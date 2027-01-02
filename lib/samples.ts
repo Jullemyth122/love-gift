@@ -77,8 +77,13 @@ export const sampleGroups: SampleGroup[] = [
   {
     // The studio's ready-made scenes (its highlights are chips on the page; these lead Favorites).
     title: "Favorites",
-    tip: "Mix any flower + petal texture + setting + sky + magic + style in plain words. Try “broken petals”, “flame petals”, “autumn petals”, “randomized petal textures”, mythic blooms like “solaris blooms”, “prism roses”, “celestias”, or “one big oak tree with a wooden tree swing”.",
+    tip: "Mix any flower + petal texture + setting + sky + magic + style in plain words. Try “2027 in flowers”, “name in flowers”, “flowers spelling I love you”, “broken petals”, “flame petals”, “randomized petal textures”, mythic blooms like “solaris blooms”, or “one big oak tree with a wooden tree swing”.",
     prompts: [
+      "2027 in flowers",
+      "Name in flowers in a wild meadow",
+      "Flowers spelling I love you in a clover meadow",
+      "Blue fescue meadow spelling Forever Yours",
+      "Autumn sedge spelling Happy Birthday my love",
       "A bouquet of red roses with broken petals in black paper with a gold ribbon",
       "Solaris blooms and phoenix plumes with flame petals in a glass vase by moonlight",
       "A bouquet of prism roses and celestias with randomized petal textures",

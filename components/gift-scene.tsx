@@ -4,6 +4,7 @@ import { BookOpen, Check, ChevronLeft, ChevronRight, Flower2, Gift, LocateFixed,
 import type { GiftData } from "@/lib/gift";
 import type { FlowerSpec } from "@/lib/flower-spec";
 import type { CollageInput, GiftWorld, Stage } from "@/components/three/gift-world";
+import type { MeadowHudState } from "@/components/three/flower-text-world";
 import type { BouquetPhysicsState } from "@/components/three/bouquet-physics";
 import { getQualityPreset, QUALITY_CHANGE_EVENT, setQualityPreset, type QualityPreset } from "@/components/three/device-profile";
 
@@ -56,8 +57,9 @@ export default function GiftScene({
   onFailed?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const world = useRef<GiftWorld | null>(null);
+  const world = useRef<(GiftWorld & { setMeadowMix?: (i: number) => void; toggleMeadowTurn?: () => void }) | null>(null);
   const latest = useRef(spec);
+  const isMeadowText = spec.setting === "meadowtext";
   const opened = useRef(onOpened);
   useEffect(() => { opened.current = onOpened; }, [onOpened]);
   const failedCb = useRef(onFailed);
@@ -119,6 +121,7 @@ export default function GiftScene({
   const [bouquetState, setBouquetState] = useState<BouquetPhysicsState | null>(null);
   const [holdingFlower, setHoldingFlower] = useState(false);
   const [hasPluckedPetals, setHasPluckedPetals] = useState(false);
+  const [meadowHud, setMeadowHud] = useState<MeadowHudState | null>(null);
 
   // Declared first so the newest recipe is in place before the world is created; later changes regrow the scene.
   useEffect(() => {
@@ -143,6 +146,7 @@ export default function GiftScene({
     setBouquetState(null);
     setHoldingFlower(false);
     setHasPluckedPetals(false);
+    setMeadowHud(null);
 
     const scheduleRecovery = (delayMs: number) => {
       if (disposed) return;
@@ -172,10 +176,31 @@ export default function GiftScene({
       }
     };
 
-    import("@/components/three/gift-world")
-      .then(({ createGiftWorld }) => {
-        if (disposed) return;
-        try {
+    const loader = isMeadowText
+      ? import("@/components/three/flower-text-world").then(({ createFlowerTextWorld }) => {
+          if (disposed) return;
+          world.current = createFlowerTextWorld(element, {
+            spec: latest.current,
+            stage,
+            motion,
+            collage: latestCollage.current,
+            onPhoto: tapped.current ? (i: number) => tapped.current?.(i) : undefined,
+            onOpened: () => opened.current?.(),
+            onShown: () => {
+              if (!disposed) {
+                autoRetriesRef.current = 0;
+                setFailed(false);
+                setReady(true);
+                setSwitching(false);
+              }
+            },
+            onSwitching: next => { if (!disposed) setSwitching(next); },
+            onMeadowHud: next => { if (!disposed) setMeadowHud(next); },
+          });
+          world.current.setInsetRight(inset.current);
+        })
+      : import("@/components/three/gift-world").then(({ createGiftWorld }) => {
+          if (disposed) return;
           world.current = createGiftWorld(element, {
             gift, spec: latest.current, stage, motion, opening, onOpened: () => opened.current?.(),
             collage: latestCollage.current, onPhoto: tapped.current ? (i: number) => tapped.current?.(i) : undefined,
@@ -196,12 +221,11 @@ export default function GiftScene({
           });
           world.current.setInsetRight(inset.current);
           world.current.setCarvedLabel(carved.current);
-        } catch (err) {
-          console.error("[GiftScene] createGiftWorld failed:", err);
-          // Transient GPU pool contention (e.g. closing another tab/modal): retry once before falling back.
-          scheduleRecovery(380);
-          return;
-        }
+        });
+
+    loader
+      .then(() => {
+        if (disposed) return;
         const canvas = element.querySelector("canvas");
         canvas?.addEventListener("webglcontextlost", e => {
           e.preventDefault();
@@ -219,7 +243,8 @@ export default function GiftScene({
           setRetryNonce(n => n + 1);
         });
       })
-      .catch(() => {
+      .catch(err => {
+        console.error("[GiftScene] world init failed:", err);
         if (!disposed) scheduleRecovery(380);
       });
     return () => {
@@ -229,7 +254,7 @@ export default function GiftScene({
       world.current?.dispose();
       world.current = null;
     };
-  }, [gift, motion, stage, opening, active, retryNonce, qualityPreset]);
+  }, [gift, motion, stage, opening, active, retryNonce, qualityPreset, isMeadowText]);
 
   useEffect(() => { if (openRequest) world.current?.open(); }, [openRequest]);
   useEffect(() => { if (replayRequest) world.current?.replay(); }, [replayRequest]);
@@ -300,6 +325,42 @@ export default function GiftScene({
             </button>
           )}
         </div>
+      )}
+      {ready && !switching && !failed && isMeadowText && meadowHud && (
+        <>
+          {meadowHud.hoveredFlower && (
+            <div
+              className="meadow-flower-tag"
+              style={{ transform: `translate(${Math.max(8, meadowHud.hoveredFlower.x + 16)}px, ${Math.max(8, meadowHud.hoveredFlower.y - 34)}px)` }}
+              aria-hidden="true"
+            >
+              <strong>{meadowHud.hoveredFlower.name}</strong>
+              <em>{meadowHud.hoveredFlower.latin}</em>
+            </div>
+          )}
+          <div className="meadow-hud" style={insetRight ? { right: insetRight + 14 } : undefined}>
+            <div className="meadow-mix-bar" role="group" aria-label="Meadow grass style">
+              {meadowHud.mixNames.map((name, idx) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`meadow-mix-btn${meadowHud.mixIndex === idx ? " is-active" : ""}`}
+                  aria-pressed={meadowHud.mixIndex === idx}
+                  onClick={() => world.current?.setMeadowMix?.(idx)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="meadow-turn-btn"
+              onClick={() => world.current?.toggleMeadowTurn?.()}
+            >
+              {meadowHud.turning ? "Pause flowers" : "Rotate flowers"}
+            </button>
+          </div>
+        </>
       )}
       {ready && !switching && !failed && controls && (
         <div className="scene-controls" role="toolbar" aria-label="Move the 3D view" style={insetRight ? { right: insetRight + 12 } : undefined}>
