@@ -457,6 +457,7 @@ export async function downloadGiftKeepsakeHtml(
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${data.to ? `Aphrodite 3D Gift — For ${esc(data.to)}` : "Aphrodite 3D Gift"}</title>
+<script>document.documentElement.classList.add("has-js");</script>
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -474,23 +475,25 @@ export async function downloadGiftKeepsakeHtml(
     width: 100vw;
     height: 100dvh;
     border: 0;
-    display: block;
+    display: none;
     background: transparent;
     opacity: 0;
     transition: opacity 0.35s ease;
     z-index: 5;
   }
+  html.has-js #live-stage { display: block; }
   #live-stage.is-ready { opacity: 1; }
   #boot-veil {
     position: fixed;
     inset: 0;
     z-index: 6;
-    display: grid;
+    display: none;
     place-items: center;
     padding: 24px;
     background: ${palette.bg};
     transition: opacity 0.35s ease;
   }
+  html.has-js #boot-veil { display: grid; }
   #boot-veil.is-hidden { opacity: 0; pointer-events: none; }
   .boot-card {
     text-align: center;
@@ -506,13 +509,16 @@ export async function downloadGiftKeepsakeHtml(
     font-size: 13.5px;
     color: ${palette.muted};
   }
+  /* Visible by default when JS/iframes are blocked (e.g. iPhone Files QuickLook or Android HTML Viewer),
+     so phone users IMMEDIATELY see their keepsake card + a 1-tap "Open interactive 3D" button! */
   #offline-fallback {
-    display: none;
+    display: grid;
     min-height: 100vh;
     padding: clamp(16px, 4vw, 44px) 16px 56px;
     place-items: start center;
   }
-  #offline-fallback.is-visible { display: grid; }
+  html.has-js #offline-fallback { display: none; }
+  html.has-js #offline-fallback.is-visible { display: grid; }
   .keepsake {
     width: 100%;
     max-width: 760px;
@@ -527,15 +533,25 @@ export async function downloadGiftKeepsakeHtml(
   .art-caption {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
+    align-items: center;
+    gap: 10px;
     flex-wrap: wrap;
-    padding: 16px 24px;
+    padding: 14px 20px;
     background: rgba(12, 20, 44, 0.92);
     color: #f4f7ff;
   }
-  .art-caption strong { font: italic 500 21px/1.25 Georgia, "Times New Roman", serif; }
-  .art-caption span { font: italic 500 17px Georgia, "Times New Roman", serif; opacity: 0.85; }
+  .art-caption strong { font: italic 500 20px/1.25 Georgia, "Times New Roman", serif; }
+  .open-3d-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #13223b;
+    font: 600 12px system-ui, sans-serif;
+    text-decoration: none;
+  }
   .letter { padding: clamp(24px, 5vw, 46px); text-align: ${style.align}; }
   .eyebrow {
     margin: 0 0 12px;
@@ -635,7 +651,7 @@ export async function downloadGiftKeepsakeHtml(
 
   <div id="offline-fallback">
     <article class="keepsake">
-      ${frameUrl ? `<div class="art"><img src="${frameUrl}" alt="${esc(sceneTitle)}" /><div class="art-caption"><strong>${esc(sceneTitle)}</strong><span>aphrodite.</span></div></div>` : ""}
+      ${frameUrl ? `<div class="art"><img src="${frameUrl}" alt="${esc(sceneTitle)}" /><div class="art-caption"><strong>${esc(sceneTitle)}</strong><a class="open-3d-pill" href="${esc(viewerUrl)}" target="_blank" rel="noopener noreferrer">Open interactive 3D →</a></div></div>` : ""}
       <div class="letter">
         <p class="eyebrow">${esc(data.mood || "Just because")}</p>
         ${greeting ? `<h2>${esc(greeting)}</h2>` : ""}
